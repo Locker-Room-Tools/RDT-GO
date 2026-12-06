@@ -100,8 +100,9 @@ func TestValidation(t *testing.T) {
 		{name: "strict default", manifest: localManifest + "parameters: {port: {type: integer, default: '42'}}", want: "default must be a YAML integer", overrides: map[string]string{"port": "42"}},
 		{name: "strict boolean", manifest: localManifest + "parameters: {enabled: {type: boolean}}", want: "must be a boolean", overrides: map[string]string{"enabled": "hidden-value"}},
 		{name: "unknown override", manifest: localManifest, want: "unknown parameter", overrides: map[string]string{"other": "hidden-value"}},
-		{name: "missing template key", manifest: localManifest, compose: "{{ .Params.missing }}", want: "cannot execute template"},
-		{name: "secret path", manifest: localManifest + "parameters: {token: {type: string, secret: true}}\nfiles: {output: {source: service.tmpl, path: '{{ .Params.token }}'}}", want: "cannot render output path", overrides: map[string]string{"token": "hidden-value"}},
+		{name: "missing template key", manifest: localManifest, compose: "\n{{ .Params.missing }}", want: `template "service.tmpl": cannot execute template at line 2`},
+		{name: "template syntax", manifest: localManifest, compose: "\n\n{{ hiddenValue }}", want: `template "service.tmpl": invalid template syntax at line 3`},
+		{name: "secret path", manifest: localManifest + "parameters: {token: {type: string, secret: true}}\nfiles: {output: {source: service.tmpl, path: '{{ .Params.token }}'}}", want: "preset.yaml files.output.path: cannot execute template at line 1", overrides: map[string]string{"token": "hidden-value"}},
 		{name: "secret template error", manifest: localManifest + "parameters: {token: {type: string, secret: true}}", compose: "{{ call .Params.token }}", want: "cannot execute template", overrides: map[string]string{"token": "hidden-value"}},
 		{name: "duplicate normalized path", manifest: localManifest + "files: {a: {source: service.tmpl, path: './file'}, b: {source: service.tmpl, path: file}}", want: "duplicate file output path"},
 		{name: "overlapping paths", manifest: localManifest + "files: {a: {source: service.tmpl, path: file}, b: {source: service.tmpl, path: file/child}}", want: "contains another file output path"},
@@ -109,11 +110,59 @@ func TestValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			catalog := localPreset(t, tc.manifest, tc.compose)
 			result, err := Render("local", catalog, tc.overrides)
-			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "hidden-value") {
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "hidden-value") || strings.Contains(err.Error(), "hiddenValue") {
 				t.Fatalf("expected error containing %q without parameter values, got %v", tc.want, err)
 			}
 			if len(result.Compose) != 0 || len(result.Files) != 0 {
 				t.Error("invalid preset returned output")
+			}
+		})
+	}
+}
+
+func TestIntegerBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name, declaration, input, want string
+	}{
+		{"lower endpoint", "type: integer, min: 1, max: 65535", "1", ""},
+		{"upper endpoint", "type: integer, min: 1, max: 65535", "65535", ""},
+		{"above range", "type: integer, min: 1, max: 65535", "70000", "must be between 1 and 65535 (inclusive)"},
+		{"below range", "type: integer, min: 1, max: 65535", "0", "must be between 1 and 65535 (inclusive)"},
+		{"min only", "type: integer, min: -2", "-3", "must be at least -2"},
+		{"max only", "type: integer, max: 0", "1", "must be at most 0"},
+		{"equal limits", "type: integer, min: 0, max: 0", "", ""},
+		{"signed endpoints", "type: integer, min: -9223372036854775808, max: 9223372036854775807", "-9223372036854775808", ""},
+		{"optional zero outside range", "type: integer, min: 1", "", "must be at least 1"},
+		{"invalid default with override", "type: integer, min: 1, default: 0", "2", "default must be at least 1"},
+		{"reversed limits", "type: integer, min: 2, max: 1", "", "min must be less than or equal to max"},
+		{"fractional bound", "type: integer, min: 1.5", "", "min must be a YAML integer"},
+		{"quoted bound", "type: integer, min: '1'", "", "min must be a YAML integer"},
+		{"null bound", "type: integer, max: null", "", "max must be a YAML integer"},
+		{"bound outside signed range", "type: integer, max: 9223372036854775808", "", "max must be a YAML integer"},
+		{"string with bound", "type: string, min: 1", "", "min and max are only supported on integer parameters"},
+		{"secret range", "type: integer, secret: true, min: 54321, max: 54321", "987654", "is outside the allowed integer range"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := localManifest + "parameters: {port: {" + tc.declaration + "}}\n"
+			catalog := localPreset(t, manifest, "{{ .Params.port }}")
+			overrides := make(map[string]string)
+			if tc.input != "" {
+				overrides["port"] = tc.input
+			}
+			result, err := Render("local", catalog, overrides)
+			if tc.want == "" {
+				want := tc.input
+				if want == "" {
+					want = "0"
+				}
+				if err != nil || string(result.Compose) != want {
+					t.Fatalf("want value %q, got %q and %v", want, result.Compose, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), `parameter "port" `+tc.want) ||
+				strings.Contains(err.Error(), "987654") || strings.Contains(err.Error(), "54321") {
+				t.Fatalf("want safe parameter error %q, got %v", tc.want, err)
 			}
 		})
 	}

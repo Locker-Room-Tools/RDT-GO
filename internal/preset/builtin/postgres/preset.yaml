@@ -7,4 +7,6 @@ parameters:
     default: postgres:16-alpine
   port:
     type: integer
+    min: 1
+    max: 65535
     default: 5432

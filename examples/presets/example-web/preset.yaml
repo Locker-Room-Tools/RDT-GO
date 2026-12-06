@@ -7,6 +7,8 @@ parameters:
     default: nginx:stable-alpine
   port:
     type: integer
+    min: 1
+    max: 65535
     default: 8080
   config_dir:
     type: string

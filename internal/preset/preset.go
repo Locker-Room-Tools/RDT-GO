@@ -50,6 +50,8 @@ type manifest struct {
 type parameter struct {
 	Type     string    `yaml:"type"`
 	Default  yaml.Node `yaml:"default"`
+	Min      yaml.Node `yaml:"min"`
+	Max      yaml.Node `yaml:"max"`
 	Required bool      `yaml:"required"`
 	Secret   bool      `yaml:"secret"`
 }
@@ -147,7 +149,7 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 		}
 		output, err := execute(config.Files[key].Path, pathValues)
 		if err != nil {
-			return Result{}, fmt.Errorf("cannot render output path for file %q", key)
+			return Result{}, fmt.Errorf("cannot render output path in preset.yaml files.%s.path: %w", key, err)
 		}
 		name, ok := outputPath(string(output))
 		if !ok {
@@ -188,21 +190,18 @@ func (p parameter) value(raw string, supplied bool) (any, error) {
 	case "string":
 		tag, value = "!!str", ""
 	case "integer":
-		tag, value = "!!int", int64(0)
+		return p.integerValue(raw, supplied)
 	case "boolean":
 		tag, value = "!!bool", false
 	default:
 		return nil, errors.New("has an invalid type")
 	}
+	if p.Min.Kind != 0 || p.Max.Kind != 0 {
+		return nil, errors.New("min and max are only supported on integer parameters")
+	}
 	if p.Default.Kind != 0 {
 		if p.Default.Kind != yaml.ScalarNode || p.Default.ShortTag() != tag || p.Default.Decode(&value) != nil {
 			return nil, fmt.Errorf("default must be a YAML %s", p.Type)
-		}
-		if integer, ok := value.(int); ok {
-			value = int64(integer)
-		}
-		if _, ok := value.(uint64); ok {
-			return nil, errors.New("default integer is out of range")
 		}
 	} else if !supplied && p.Required {
 		return nil, errors.New("is required")
@@ -213,16 +212,64 @@ func (p parameter) value(raw string, supplied bool) (any, error) {
 	switch p.Type {
 	case "string":
 		return raw, nil
-	case "integer":
-		if integer, err := strconv.ParseInt(raw, 10, 64); err == nil {
-			return integer, nil
-		}
 	case "boolean":
 		if raw == "true" || raw == "false" {
 			return raw == "true", nil
 		}
 	}
 	return nil, fmt.Errorf("must be a %s", p.Type)
+}
+
+func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
+	var min, max, value int64
+	if p.Min.Kind != 0 && !decodeInteger(p.Min, &min) {
+		return 0, errors.New("min must be a YAML integer within the signed 64-bit range")
+	}
+	if p.Max.Kind != 0 && !decodeInteger(p.Max, &max) {
+		return 0, errors.New("max must be a YAML integer within the signed 64-bit range")
+	}
+	if p.Min.Kind != 0 && p.Max.Kind != 0 && min > max {
+		return 0, errors.New("min must be less than or equal to max")
+	}
+	if p.Default.Kind != 0 {
+		if !decodeInteger(p.Default, &value) {
+			return 0, errors.New("default must be a YAML integer within the signed 64-bit range")
+		}
+		if err := p.checkIntegerBounds(value, min, max); err != nil {
+			return 0, fmt.Errorf("default %w", err)
+		}
+	} else if !supplied && p.Required {
+		return 0, errors.New("is required")
+	}
+	if supplied {
+		var err error
+		value, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return 0, errors.New("must be an integer")
+		}
+	}
+	return value, p.checkIntegerBounds(value, min, max)
+}
+
+func decodeInteger(node yaml.Node, value *int64) bool {
+	return node.Kind == yaml.ScalarNode && node.ShortTag() == "!!int" && node.Decode(value) == nil
+}
+
+func (p parameter) checkIntegerBounds(value, min, max int64) error {
+	hasMin, hasMax := p.Min.Kind != 0, p.Max.Kind != 0
+	if (!hasMin || value >= min) && (!hasMax || value <= max) {
+		return nil
+	}
+	switch {
+	case p.Secret:
+		return errors.New("is outside the allowed integer range")
+	case hasMin && hasMax:
+		return fmt.Errorf("must be between %d and %d (inclusive)", min, max)
+	case hasMin:
+		return fmt.Errorf("must be at least %d", min)
+	default:
+		return fmt.Errorf("must be at most %d", max)
+	}
 }
 
 func outputPath(name string) (string, bool) {
@@ -256,24 +303,41 @@ func readRegular(source fs.FS, name string) ([]byte, error) {
 func renderFile(source fs.FS, name string, values templateData) ([]byte, error) {
 	data, err := readRegular(source, name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("template %q: %w", name, err)
 	}
-	return execute(string(data), values)
+	rendered, err := execute(string(data), values)
+	if err != nil {
+		return nil, fmt.Errorf("template %q: %w", name, err)
+	}
+	return rendered, nil
 }
+
+const templateName = "preset"
 
 func execute(source string, values templateData) ([]byte, error) {
 	functions := template.FuncMap{"quote": func(value any) (string, error) {
 		quoted, err := json.Marshal(fmt.Sprint(value))
 		return string(quoted), err
 	}}
-	tmpl, err := template.New("preset").Option("missingkey=error").Funcs(functions).Parse(source)
+	tmpl, err := template.New(templateName).Option("missingkey=error").Funcs(functions).Parse(source)
 	if err != nil {
-		return nil, errors.New("invalid template syntax")
+		return nil, safeTemplateError("invalid template syntax", err)
 	}
 	var output bytes.Buffer
-	if tmpl.Execute(&output, values) != nil {
-		// Template execution errors can contain parameter values.
-		return nil, errors.New("cannot execute template")
+	if err := tmpl.Execute(&output, values); err != nil {
+		return nil, safeTemplateError("cannot execute template", err)
 	}
 	return output.Bytes(), nil
+}
+
+func safeTemplateError(message string, err error) error {
+	// shortcut: the standard library exposes template positions in error text, so keep only the numeric line and fall back when the prefix changes.
+	if location, ok := strings.CutPrefix(err.Error(), "template: "+templateName+":"); ok {
+		if field, _, ok := strings.Cut(location, ":"); ok {
+			if line, err := strconv.Atoi(field); err == nil && line > 0 {
+				return fmt.Errorf("%s at line %d", message, line)
+			}
+		}
+	}
+	return errors.New(message)
 }

@@ -23,6 +23,16 @@ env -i PATH= "$rdt" add nginx-proxy -f "$workspace/nginx.yaml" --set config_dir=
 test -s "$workspace/custom/nginx.conf"
 grep -Fq './custom/nginx.conf' "$workspace/nginx.yaml"
 
+if env -i PATH= "$rdt" add nginx-proxy -f "$workspace/invalid.yaml" \
+    --set config_dir=./invalid --set port=70000 > "$workspace/invalid.out" 2> "$workspace/invalid.err"; then
+    printf '%s\n' 'Expected an out-of-range port to fail.' >&2
+    exit 1
+fi
+grep -Fq 'parameter "port" must be between 1 and 65535' "$workspace/invalid.err"
+test ! -s "$workspace/invalid.out"
+test ! -e "$workspace/invalid.yaml"
+test ! -e "$workspace/invalid"
+
 if docker compose version >/dev/null 2>&1; then
     docker compose -f "$workspace/example.yaml" config --quiet
     docker compose -f "$workspace/nginx.yaml" config --quiet

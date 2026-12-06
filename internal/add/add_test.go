@@ -196,9 +196,14 @@ func TestRenderErrorsAndSecretsDoNotWrite(t *testing.T) {
 	}
 	requireMissing(t, filepath.Join(project, "private"))
 
-	writeFixture(t, config, "{{ .Params.unknown }}\n")
-	if err := Run(compose, "private", catalog, options, false, &diff); err == nil || strings.Contains(err.Error(), options["token"]) {
-		t.Fatalf("want safe render error, got %v", err)
+	writeFixture(t, config, "token={{ .Params.token }}\n{{ .Params.unknown }}\n")
+	for _, dryRun := range []bool{false, true} {
+		diff.Reset()
+		err := Run(compose, "private", catalog, options, dryRun, &diff)
+		if err == nil || !strings.Contains(err.Error(), `template "config.tmpl": cannot execute template at line 2`) ||
+			strings.Contains(err.Error(), options["token"]) || strings.Contains(err.Error(), ".Params.unknown") || diff.Len() != 0 {
+			t.Fatalf("want safe render error and no output, got %v and %q", err, &diff)
+		}
 	}
 	requireMissing(t, filepath.Join(project, "private"))
 	if got := readFixture(t, compose); got != original {
