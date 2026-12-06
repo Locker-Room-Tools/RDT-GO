@@ -160,6 +160,8 @@ The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% ove
 
 `make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite exercises Postgres, Redis, Prometheus, RabbitMQ, the Caddy and WireMock pair, MySQL and Core NATS with JetStream. It also checks the Nginx and Apache sites, SPA routing through Traefik, a MariaDB application query, and persistence across Kafka and Valkey restarts. Docker may pull the images. Use `RDT_TEST_<SERVICE>_IMAGE` to select an image or mirror. For example, set `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`.
 
+Run the additional catalog smoke tests sequentially with `./scripts/runtime-remaining.sh`. Pass preset IDs to rerun selected cases. Each test starts its required dependency in an isolated Compose project, binds HTTP probes to a temporary loopback port, and removes its containers and volumes before continuing. The script prints the location of its TSV summary and per-preset logs. It accepts the same `RDT_TEST_<SERVICE>_IMAGE` overrides as the runtime suite. Set `MSSQL_ACCEPT_EULA=Y` and `SEQ_ACCEPT_EULA=Y` only after accepting the respective licenses. The SQL Server and Oracle XE cases request Linux amd64, which may require emulation on an ARM64 Docker host.
+
 To run the Linux executable in a scratch container with no shell, network, Python or Docker CLI, use the commands below on an arm64 Docker host. Set `GOARCH=amd64` for an x86-64 Docker host.
 
 ```sh
