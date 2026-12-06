@@ -1,0 +1,27 @@
+services:
+  nats:
+    image: {{ .Params.image | quote }}
+    command: ["-c", "/etc/nats/nats-server.conf"]
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:4222" .Params.port | quote }}
+    {{- end }}
+    volumes:
+      - type: bind
+        source: {{ .Files.config | quote }}
+        target: /etc/nats/nats-server.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      {{- if .Params.jetstream }}
+      - nats-data:/data
+      {{- end }}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+{{- if .Params.jetstream }}
+volumes:
+  nats-data: {}
+{{- end }}

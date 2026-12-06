@@ -1,0 +1,25 @@
+format_version: 1
+id: nats
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: nats:2.15-alpine
+  publish:
+    type: boolean
+    default: false
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 4222
+  jetstream:
+    type: boolean
+    default: false
+  config_dir:
+    type: string
+    default: nats
+files:
+  config:
+    source: nats.conf.tmpl
+    path: '{{ .Params.config_dir }}/nats.conf'

@@ -1,0 +1,28 @@
+services:
+  mysql:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:3306" .Params.port | quote }}
+    {{- end }}
+    environment:
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD: '${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}'
+      MYSQL_DATABASE: '${MYSQL_DATABASE:?set MYSQL_DATABASE}'
+      MYSQL_USER: '${MYSQL_USER:?set MYSQL_USER}'
+      MYSQL_PASSWORD: '${MYSQL_PASSWORD:?set MYSQL_PASSWORD}'
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$${MYSQL_PASSWORD}" mysql --protocol=TCP --host=127.0.0.1
+          --user="$${MYSQL_USER}" --database="$${MYSQL_DATABASE}"
+          --connect-timeout=3 --execute='SELECT 1' > /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+volumes:
+  mysql-data: {}

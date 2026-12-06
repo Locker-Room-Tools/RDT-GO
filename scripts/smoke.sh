@@ -56,8 +56,34 @@ env -i PATH= "$rdt" add rabbitmq -f "$workspace/rabbit-rpc.yaml" \
 grep -Fq 'definitions.local.path = /etc/rabbitmq/definitions.json' "$workspace/rabbit-rpc/rabbitmq.conf"
 grep -Fq './rpc-definitions.json' "$workspace/rabbit-rpc.yaml"
 test ! -e "$workspace/rpc-definitions.json"
-if grep -Fq 'ports:' "$workspace/redis.yaml" "$workspace/rabbitmq.yaml" "$workspace/rabbit-rpc.yaml"; then
-    printf '%s\n' 'Redis and RabbitMQ ports must be internal by default.' >&2
+
+env -i PATH= "$rdt" add caddy -f "$workspace/caddy.yaml" --set upstream=wiremock:8080
+grep -Fq '127.0.0.1:8081:80' "$workspace/caddy.yaml"
+grep -Fq './caddy/Caddyfile' "$workspace/caddy.yaml"
+grep -Fq 'reverse_proxy "wiremock:8080"' "$workspace/caddy/Caddyfile"
+env -i PATH= "$rdt" add caddy -f "$workspace/caddy-public.yaml" --set config_dir=./public-caddy \
+    --set domain=app.example.test
+grep -Fq '443:443' "$workspace/caddy-public.yaml"
+grep -Fq 'app.example.test' "$workspace/public-caddy/Caddyfile"
+
+env -i PATH= "$rdt" add mysql -f "$workspace/mysql.yaml"
+grep -Fq 'mysql-data:/var/lib/mysql' "$workspace/mysql.yaml"
+env -i PATH= "$rdt" add wiremock -f "$workspace/wiremock.yaml"
+grep -Fq './wiremock/hello.json' "$workspace/wiremock.yaml"
+grep -Fq '/hello' "$workspace/wiremock/hello.json"
+env -i PATH= "$rdt" add nats -f "$workspace/nats.yaml"
+grep -Fq '127.0.0.1:8222' "$workspace/nats/nats.conf"
+if grep -Fq 'jetstream {' "$workspace/nats/nats.conf"; then
+    printf '%s\n' 'JetStream must be enabled explicitly.' >&2
+    exit 1
+fi
+env -i PATH= "$rdt" add nats -f "$workspace/jetstream.yaml" --set config_dir=./jetstream --set jetstream=true
+grep -Fq 'nats-data:/data' "$workspace/jetstream.yaml"
+grep -Fq 'store_dir: "/data"' "$workspace/jetstream/nats.conf"
+
+if grep -Fq 'ports:' "$workspace/redis.yaml" "$workspace/rabbitmq.yaml" "$workspace/rabbit-rpc.yaml" \
+    "$workspace/mysql.yaml" "$workspace/wiremock.yaml" "$workspace/nats.yaml" "$workspace/jetstream.yaml"; then
+    printf '%s\n' 'Data, messaging and test services must stay internal by default.' >&2
     exit 1
 fi
 
@@ -94,6 +120,13 @@ if docker compose version >/dev/null 2>&1; then
     RABBITMQ_USER=smoke RABBITMQ_PASSWORD=smoke \
         docker compose -f "$workspace/rabbitmq.yaml" config --quiet
     docker compose -f "$workspace/rabbit-rpc.yaml" config --quiet
+    docker compose -f "$workspace/caddy.yaml" config --quiet
+    docker compose -f "$workspace/caddy-public.yaml" config --quiet
+    MYSQL_ROOT_PASSWORD=smoke-root MYSQL_DATABASE=smoke MYSQL_USER=smoke MYSQL_PASSWORD=smoke-app \
+        docker compose -f "$workspace/mysql.yaml" config --quiet
+    docker compose -f "$workspace/wiremock.yaml" config --quiet
+    docker compose -f "$workspace/nats.yaml" config --quiet
+    docker compose -f "$workspace/jetstream.yaml" config --quiet
     docker compose -f "$project/compose.yaml" -f "$project/compose.dev.yaml" config --quiet
     services=$(docker compose -f "$project/compose.yaml" -f "$project/compose.dev.yaml" config --services)
     printf '%s\n' "$services" | grep -Fxq 'app'

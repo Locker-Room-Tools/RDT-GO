@@ -1,0 +1,24 @@
+format_version: 1
+id: caddy
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: caddy:2.11.9-alpine
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 8081
+  domain:
+    type: string
+  upstream:
+    type: string
+    default: app:8000
+  config_dir:
+    type: string
+    default: caddy
+files:
+  caddyfile:
+    source: Caddyfile.tmpl
+    path: '{{ .Params.config_dir }}/Caddyfile'

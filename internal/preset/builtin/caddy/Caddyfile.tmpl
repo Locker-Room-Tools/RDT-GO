@@ -1,0 +1,3 @@
+{{ or .Params.domain ":80" | quote }} {
+	reverse_proxy {{ .Params.upstream | quote }}
+}

@@ -1,0 +1,15 @@
+format_version: 1
+id: mysql
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: mysql:8.4
+  publish:
+    type: boolean
+    default: false
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 3306

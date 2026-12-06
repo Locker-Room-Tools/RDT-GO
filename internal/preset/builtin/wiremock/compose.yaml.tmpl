@@ -1,0 +1,14 @@
+services:
+  wiremock:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:8080" .Params.port | quote }}
+    {{- end }}
+    volumes:
+      - type: bind
+        source: {{ .Files.hello | quote }}
+        target: /home/wiremock/mappings/hello.json
+        read_only: true
+        bind:
+          create_host_path: false

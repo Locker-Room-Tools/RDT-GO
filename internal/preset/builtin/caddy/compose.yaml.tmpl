@@ -1,0 +1,27 @@
+services:
+  caddy:
+    image: {{ .Params.image | quote }}
+    ports:
+      {{- if .Params.domain }}
+      - "80:80"
+      - "443:443"
+      {{- else }}
+      - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
+      {{- end }}
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+      - type: bind
+        source: {{ .Files.caddyfile | quote }}
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:2019/config/"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+volumes:
+  caddy-data: {}
+  caddy-config: {}

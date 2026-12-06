@@ -45,11 +45,28 @@ Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Sup
 | --- | --- |
 | `postgres` | Named data volume and loopback host port. |
 | `nginx-proxy` | Read-only config mount and a published HTTP port for proxy traffic. |
+| `caddy` | Reverse proxy on loopback HTTP by default. An explicit `domain` enables public HTTP and HTTPS. |
+| `mysql` | Named data volume, explicit root and application credentials, and network-only MySQL access by default. |
 | `redis` | AOF on a named volume. Access stays on the Compose network unless `publish=true` is set. This config assumes a trusted network. Configure Redis ACLs for shared networks. |
 | `prometheus` | Named data volume, read-only self-scrape config and loopback UI. Set `publish=false` for Compose-network-only access. |
 | `rabbitmq` | Named data volume and Compose-network-only AMQP. Use `publish=true` for loopback access. |
+| `nats` | Core NATS on the project network. Enable `jetstream=true` to store streams on a named volume. |
+| `wiremock` | Mock HTTP server with a generated `GET /hello` stub. Accessible on the project network by default. |
 
 Compose requires `RABBITMQ_USER` and `RABBITMQ_PASSWORD` when starting RabbitMQ in single-user development mode. To provision multiple users and vhosts, use `--set definitions_file=./rpc-definitions.json` and supply the file before starting the service. See the [RPC permissions example](examples/rabbitmq-rpc/README.md).
+
+MySQL initializes `MYSQL_DATABASE` and the application account `MYSQL_USER` using distinct `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` values provided through the Compose environment. Use the application account for requests from other containers. Set `publish=true` on MySQL, WireMock or NATS to publish its client port on loopback. WireMock and the generated NATS configuration assume a trusted project network. The NATS monitoring endpoint listens only on loopback inside its container.
+
+To try the proxy and test stub together:
+
+```sh
+./bin/rdt add wiremock
+./bin/rdt add caddy --set upstream=wiremock:8080
+docker compose up -d --wait
+curl http://127.0.0.1:8081/hello
+```
+
+Set `domain` to a public hostname to use Caddy's automatic HTTPS. Point its DNS records at the host and make TCP ports 80 and 443 reachable. Preserve the Caddy data volume across container recreation. When an editor replaces the mounted Caddyfile atomically, recreate the container to load the new inode. See [Caddy's automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https) and the [official image's bind-mount notes](https://hub.docker.com/_/caddy).
 
 ## Use a local preset
 
@@ -89,7 +106,7 @@ npx --yes --package=@fission-ai/openspec@2.3.0 openspec validate bootstrap-go-pr
 
 The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% overall statement coverage, and reachable Go vulnerabilities via govulncheck. The smoke test runs the compiled CLI with an empty environment and validates generated files when Docker Compose is installed. Developer checks can download tools and vulnerability data. The executable does not download tools at runtime.
 
-`make runtime-test` uses Docker Compose to start an isolated project and removes its containers and volumes after testing. It checks a Postgres query, HTTP through Nginx to the local example, Redis persistence after restart, Prometheus config and self-scrape, and RabbitMQ RPC authorization over AMQP. Docker may pull the images. Set `RDT_TEST_POSTGRES_IMAGE`, `RDT_TEST_NGINX_IMAGE`, `RDT_TEST_REDIS_IMAGE`, `RDT_TEST_PROMETHEUS_IMAGE`, or `RDT_TEST_RABBITMQ_IMAGE` to test an explicit local image or registry mirror.
+`make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite checks Postgres, Nginx, Redis, Prometheus and RabbitMQ, plus HTTP through Caddy to WireMock, a MySQL application query, Core NATS request/reply and JetStream persistence after restart. Docker may pull the images. Set `RDT_TEST_<SERVICE>_IMAGE` to use an explicit local image or registry mirror, for example `RDT_TEST_MYSQL_IMAGE`. The two Nginx presets share `RDT_TEST_NGINX_IMAGE`.
 
 To run the Linux executable in a scratch container with no shell, network, Python or Docker CLI, use the commands below on an arm64 Docker host. Set `GOARCH=amd64` for an x86-64 Docker host.
 
