@@ -16,7 +16,7 @@ services:
         - CMD-SHELL
         - >-
           curl -fksS -u "admin:$${OPENSEARCH_INITIAL_ADMIN_PASSWORD}"
-                              'https://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null
+          'https://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null
       interval: 5s
       timeout: 5s
       retries: 6

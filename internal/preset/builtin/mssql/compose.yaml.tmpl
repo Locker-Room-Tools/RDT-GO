@@ -16,7 +16,7 @@ services:
         - CMD-SHELL
         - >-
           SQLCMDPASSWORD="$${MSSQL_SA_PASSWORD}" /opt/mssql-tools18/bin/sqlcmd
-                              -S localhost -U sa -C -Q 'SELECT 1' -b > /dev/null
+          -S localhost -U sa -C -Q 'SELECT 1' -b > /dev/null
       interval: 5s
       timeout: 5s
       retries: 6

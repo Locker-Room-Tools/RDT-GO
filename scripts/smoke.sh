@@ -187,6 +187,15 @@ ENV
     for compose in "$workspace/catalog"/*/compose.yaml "$alternate"/*.yaml; do
         docker compose --env-file "$workspace/catalog.env" -f "$compose" config --quiet
     done
+    for id in elasticsearch mssql opensearch; do
+        docker compose --env-file "$workspace/catalog.env" -f "$workspace/catalog/$id/compose.yaml" \
+            config --format json > "$workspace/$id.json"
+        probe=$(grep -E 'curl -fk?sS|/opt/mssql-tools18/bin/sqlcmd' "$workspace/$id.json")
+        if printf '%s\n' "$probe" | grep -Fq '\n'; then
+            printf '%s does not have a single healthcheck command.\n' "$id" >&2
+            exit 1
+        fi
+    done
     docker compose -f "$workspace/example.yaml" config --quiet
     docker compose -f "$workspace/rabbit-rpc.yaml" config --quiet
     docker compose -f "$workspace/caddy-public.yaml" config --quiet

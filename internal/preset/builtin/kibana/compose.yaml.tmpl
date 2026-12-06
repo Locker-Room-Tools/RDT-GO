@@ -6,7 +6,7 @@ services:
       - {{ printf "127.0.0.1:%d:5601" .Params.port | quote }}
     {{- end }}
     environment:
-      ELASTICSEARCH_HOSTS: {{ .Params.elasticsearch_url | quote }}
+      ELASTICSEARCH_HOSTS: {{ printf "[%s]" (.Params.elasticsearch_url | quote) | quote }}
       ELASTICSEARCH_USERNAME: kibana_system
       ELASTICSEARCH_PASSWORD: '${KIBANA_SYSTEM_PASSWORD:?set KIBANA_SYSTEM_PASSWORD}'
       XPACK_SECURITY_ENCRYPTIONKEY: '${KIBANA_ENCRYPTION_KEY:?set KIBANA_ENCRYPTION_KEY}'
