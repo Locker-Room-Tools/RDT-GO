@@ -1,0 +1,17 @@
+format_version: 1
+id: example-web
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: nginx:stable-alpine
+  port:
+    type: integer
+    default: 8080
+  config_dir:
+    type: string
+    default: example-web
+files:
+  site_config:
+    source: default.conf.tmpl
+    path: '{{ .Params.config_dir }}/default.conf'

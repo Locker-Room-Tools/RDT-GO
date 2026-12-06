@@ -1,0 +1,10 @@
+services:
+  nginx-proxy:
+    image: {{ .Params.image | quote }}
+    ports:
+      - {{ printf "%d:80" .Params.port | quote }}
+    volumes:
+      - type: bind
+        source: {{ .Files.nginx_config | quote }}
+        target: /etc/nginx/nginx.conf
+        read_only: true

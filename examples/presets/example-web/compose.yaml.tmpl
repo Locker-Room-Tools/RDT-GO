@@ -1,0 +1,10 @@
+services:
+  example-web:
+    image: {{ .Params.image | quote }}
+    ports:
+      - {{ printf "%d:80" .Params.port | quote }}
+    volumes:
+      - type: bind
+        source: {{ .Files.site_config | quote }}
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true

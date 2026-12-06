@@ -1,0 +1,10 @@
+format_version: 1
+id: postgres
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: postgres:16-alpine
+  port:
+    type: integer
+    default: 5432

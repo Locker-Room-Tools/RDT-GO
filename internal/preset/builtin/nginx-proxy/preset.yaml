@@ -1,0 +1,23 @@
+format_version: 1
+id: nginx-proxy
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: nginx:stable-alpine
+  port:
+    type: integer
+    default: 80
+  config_dir:
+    type: string
+    default: nginx
+  upstream:
+    type: string
+    default: app:8000
+  server_name:
+    type: string
+    default: localhost
+files:
+  nginx_config:
+    source: nginx.conf.tmpl
+    path: '{{ .Params.config_dir }}/nginx.conf'

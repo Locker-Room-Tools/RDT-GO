@@ -1,0 +1,181 @@
+package preset
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+func TestPostgres(t *testing.T) {
+	result, err := Render("postgres", "", map[string]string{"port": "15432"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compose struct {
+		Services map[string]struct {
+			Ports       []string
+			Environment map[string]string
+			Volumes     []string
+			Healthcheck struct{ Test []string }
+		}
+		Volumes map[string]any
+	}
+	if err := yaml.Unmarshal(result.Compose, &compose); err != nil {
+		t.Fatal(err)
+	}
+	service := compose.Services["postgres"]
+	if len(service.Ports) != 1 || service.Ports[0] != "15432:5432" {
+		t.Errorf("unexpected ports %v", service.Ports)
+	}
+	for _, key := range []string{"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} {
+		if service.Environment[key] != "${"+key+"}" {
+			t.Errorf("missing Compose environment reference for %s", key)
+		}
+	}
+	if _, ok := compose.Volumes["postgres-data"]; !ok || len(service.Volumes) != 1 || service.Volumes[0] != "postgres-data:/var/lib/postgresql/data" {
+		t.Errorf("unexpected volumes %v and %v", compose.Volumes, service.Volumes)
+	}
+	if len(service.Healthcheck.Test) != 2 || !strings.Contains(service.Healthcheck.Test[1], "pg_isready") {
+		t.Errorf("unexpected healthcheck %v", service.Healthcheck.Test)
+	}
+}
+
+func TestMountUsesRenderedFile(t *testing.T) {
+	for _, tc := range []struct {
+		id, catalog, file, target, content string
+	}{
+		{"nginx-proxy", "", "nginx.conf", "/etc/nginx/nginx.conf", `set $backend "http://app:8000";`},
+		{"example-web", filepath.Join("..", "..", "examples", "presets"), "default.conf", "/etc/nginx/conf.d/default.conf", `return 200 "Hello from example-web\n";`},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			result, err := Render(tc.id, tc.catalog, map[string]string{
+				"config_dir": "./custom", "image": "nginx:1.28-alpine", "port": "8081",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := "custom/" + tc.file
+			if len(result.Files) != 1 || result.Files[0].Path != file || !strings.Contains(string(result.Files[0].Data), tc.content) {
+				t.Fatalf("unexpected rendered files %v", result.Files)
+			}
+			var compose struct {
+				Services map[string]struct {
+					Image   string
+					Ports   []string
+					Volumes []struct {
+						Type, Source, Target string
+						ReadOnly             bool `yaml:"read_only"`
+					}
+				}
+			}
+			if err := yaml.Unmarshal(result.Compose, &compose); err != nil {
+				t.Fatal(err)
+			}
+			service := compose.Services[tc.id]
+			if service.Image != "nginx:1.28-alpine" || len(service.Ports) != 1 || service.Ports[0] != "8081:80" || len(service.Volumes) != 1 {
+				t.Fatalf("unexpected service %+v", service)
+			}
+			mount := service.Volumes[0]
+			if mount.Type != "bind" || mount.Source != "./"+file || mount.Target != tc.target || !mount.ReadOnly {
+				t.Errorf("unexpected mount %+v", mount)
+			}
+		})
+	}
+}
+
+const localManifest = "format_version: 1\nid: local\ncompose: service.tmpl\n"
+
+func TestValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name, manifest, compose, want string
+		overrides                     map[string]string
+	}{
+		{name: "version", manifest: strings.Replace(localManifest, "version: 1", "version: 2", 1), want: "format_version"},
+		{name: "unknown field", manifest: localManifest + "hooks: {}\n", want: "valid manifest"},
+		{name: "multiple documents", manifest: localManifest + "---\n{}\n", want: "valid manifest"},
+		{name: "missing required", manifest: localManifest + "parameters: {port: {type: integer, required: true}}", want: "is required"},
+		{name: "strict default", manifest: localManifest + "parameters: {port: {type: integer, default: '42'}}", want: "default must be a YAML integer", overrides: map[string]string{"port": "42"}},
+		{name: "strict boolean", manifest: localManifest + "parameters: {enabled: {type: boolean}}", want: "must be a boolean", overrides: map[string]string{"enabled": "hidden-value"}},
+		{name: "unknown override", manifest: localManifest, want: "unknown parameter", overrides: map[string]string{"other": "hidden-value"}},
+		{name: "missing template key", manifest: localManifest, compose: "{{ .Params.missing }}", want: "cannot execute template"},
+		{name: "secret path", manifest: localManifest + "parameters: {token: {type: string, secret: true}}\nfiles: {output: {source: service.tmpl, path: '{{ .Params.token }}'}}", want: "cannot render output path", overrides: map[string]string{"token": "hidden-value"}},
+		{name: "secret template error", manifest: localManifest + "parameters: {token: {type: string, secret: true}}", compose: "{{ call .Params.token }}", want: "cannot execute template", overrides: map[string]string{"token": "hidden-value"}},
+		{name: "duplicate normalized path", manifest: localManifest + "files: {a: {source: service.tmpl, path: './file'}, b: {source: service.tmpl, path: file}}", want: "duplicate file output path"},
+		{name: "overlapping paths", manifest: localManifest + "files: {a: {source: service.tmpl, path: file}, b: {source: service.tmpl, path: file/child}}", want: "contains another file output path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			catalog := localPreset(t, tc.manifest, tc.compose)
+			result, err := Render("local", catalog, tc.overrides)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "hidden-value") {
+				t.Fatalf("expected error containing %q without parameter values, got %v", tc.want, err)
+			}
+			if len(result.Compose) != 0 || len(result.Files) != 0 {
+				t.Error("invalid preset returned output")
+			}
+		})
+	}
+}
+
+func TestRejectsUnsafeOutputPaths(t *testing.T) {
+	manifest := localManifest + "parameters: {output: {type: string}}\nfiles: {out: {source: service.tmpl, path: '{{ .Params.output }}'}}"
+	catalog := localPreset(t, manifest, "")
+	for _, name := range []string{"", ".", "../hidden-value", "sub/../hidden-value", "/hidden-value", `C:\hidden-value`, "C:/hidden-value", "${hidden-value}/file", "hidden-value\n"} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Render("local", catalog, map[string]string{"output": name})
+			if err == nil || !strings.Contains(err.Error(), "invalid output path") || strings.Contains(err.Error(), "hidden-value") {
+				t.Fatalf("expected safe output-path error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSecretAndYAMLQuote(t *testing.T) {
+	manifest := localManifest + "parameters: {token: {type: string, required: true, secret: true}, enabled: {type: boolean, default: true}}\n"
+	catalog := localPreset(t, manifest, "token: {{ .Params.token | quote }}\nenabled: {{ .Params.enabled }}\n")
+	token := "on: # \"quoted\"\nnull\t\\\u0001"
+	result, err := Render("local", catalog, map[string]string{"token": token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Token   string
+		Enabled bool
+	}
+	if err := yaml.Unmarshal(result.Compose, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Token != token || !decoded.Enabled || !result.HasSecrets {
+		t.Error("rendered values or secret flag were incorrect")
+	}
+}
+
+func TestLocalTemplateCannotEscapePreset(t *testing.T) {
+	catalog := localPreset(t, strings.Replace(localManifest, "service.tmpl", "link.tmpl", 1), "")
+	if err := os.WriteFile(filepath.Join(catalog, "outside.tmpl"), []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../outside.tmpl", filepath.Join(catalog, "local", "link.tmpl")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Render("local", catalog, nil); err == nil || !strings.Contains(err.Error(), "readable regular file") {
+		t.Fatalf("expected escaping symlink to be rejected, got %v", err)
+	}
+}
+
+func localPreset(t *testing.T, manifest, compose string) string {
+	t.Helper()
+	catalog := t.TempDir()
+	dir := filepath.Join(catalog, "local")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"preset.yaml": manifest, "service.tmpl": compose} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return catalog
+}

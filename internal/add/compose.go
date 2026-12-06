@@ -1,0 +1,363 @@
+package add
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type insertion struct {
+	offset int
+	data   []byte
+}
+
+func mergeCompose(original, fragment []byte) ([]byte, []insertion, error) {
+	bom := []byte{0xef, 0xbb, 0xbf}
+	if bytes.HasPrefix(original, bom) {
+		merged, edits, err := mergeCompose(original[len(bom):], fragment)
+		for i := range edits {
+			edits[i].offset += len(bom)
+		}
+		return append(bom, merged...), edits, err
+	}
+	incoming, err := parseMapping(fragment)
+	if err != nil {
+		return nil, nil, fmt.Errorf("preset Compose fragment: %w", err)
+	}
+	if incoming == nil {
+		return nil, nil, errors.New("preset Compose fragment is empty")
+	}
+	serviceCount := 0
+	if err := eachEntry(incoming, func(key, section *yaml.Node) error {
+		switch key.Value {
+		case "services", "volumes", "networks", "configs", "secrets":
+		default:
+			return fmt.Errorf("unsupported preset Compose section %q", key.Value)
+		}
+		if err := eachEntry(section, func(entry, definition *yaml.Node) error {
+			if entry.Tag == "!!merge" {
+				return errors.New("a preset section cannot introduce a merge key")
+			}
+			if key.Value == "services" {
+				if definition.Kind == yaml.AliasNode {
+					definition = definition.Alias
+				}
+				if entry.Value == "" || definition.Kind != yaml.MappingNode {
+					return errors.New("a preset service needs a name and a mapping")
+				}
+				serviceCount++
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("section %q: %w", key.Value, err)
+		}
+		return nil
+	}); err != nil {
+		return nil, nil, err
+	}
+	if serviceCount != 1 {
+		return nil, nil, errors.New("preset must define exactly one Compose service")
+	}
+
+	current, err := parseMapping(original)
+	if err != nil {
+		return nil, nil, fmt.Errorf("existing Compose: %w", err)
+	}
+	var edits []insertion
+	if current == nil {
+		if len(original) > 0 && original[len(original)-1] != '\n' {
+			fragment = append([]byte{'\n'}, fragment...)
+		}
+		edits = append(edits, insertion{len(original), fragment})
+	} else {
+		missing := &yaml.Node{Kind: yaml.MappingNode}
+		err = eachEntry(incoming, func(key, section *yaml.Node) error {
+			target, err := lookup(current, key.Value)
+			if err != nil {
+				return err
+			}
+			if target == nil {
+				missing.Content = append(missing.Content, key, section)
+				return nil
+			}
+			if !slices.Contains(current.Content, target) {
+				return fmt.Errorf("cannot extend inherited Compose section %q", key.Value)
+			}
+			if target.Kind != yaml.MappingNode {
+				return fmt.Errorf("existing Compose section %q must be an editable mapping", key.Value)
+			}
+			if err := eachEntry(section, func(entry, _ *yaml.Node) error {
+				existing, err := lookup(target, entry.Value)
+				if err != nil {
+					return err
+				}
+				if existing != nil {
+					return fmt.Errorf("entry %q already exists in Compose %s", entry.Value, key.Value)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if len(section.Content) != 0 {
+				edit, err := insertEntries(original, target, section)
+				if err != nil {
+					return err
+				}
+				edits = append(edits, edit)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(missing.Content) != 0 {
+			edit, err := insertEntries(original, current, missing)
+			if err != nil {
+				return nil, nil, err
+			}
+			edits = append(edits, edit)
+		}
+	}
+	slices.SortFunc(edits, func(a, b insertion) int { return a.offset - b.offset })
+	var merged bytes.Buffer
+	cursor := 0
+	for _, edit := range edits {
+		merged.Write(original[cursor:edit.offset])
+		merged.Write(edit.data)
+		cursor = edit.offset
+	}
+	merged.Write(original[cursor:])
+	if _, err := parseMapping(merged.Bytes()); err != nil {
+		return nil, nil, fmt.Errorf("merged Compose: %w", err)
+	}
+	return merged.Bytes(), edits, nil
+}
+
+func parseMapping(data []byte) (*yaml.Node, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var doc yaml.Node
+	if err := decoder.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if err := decoder.Decode(&yaml.Node{}); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("multiple YAML documents")
+	}
+	anchors := make(map[string]bool)
+	var check func(*yaml.Node) error
+	check = func(node *yaml.Node) error {
+		if node.Anchor != "" {
+			if anchors[node.Anchor] {
+				return fmt.Errorf("duplicate YAML anchor %q", node.Anchor)
+			}
+			anchors[node.Anchor] = true
+		}
+		if node.Kind == yaml.MappingNode {
+			seen := make(map[string]bool)
+			for i := 0; i < len(node.Content); i += 2 {
+				key := node.Content[i]
+				if key.Kind != yaml.ScalarNode {
+					continue
+				}
+				name := key.Tag + "\x00" + key.Value
+				if seen[name] {
+					return fmt.Errorf("duplicate YAML key %q at line %d", key.Value, key.Line)
+				}
+				seen[name] = true
+			}
+		}
+		for _, child := range node.Content {
+			if err := check(child); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	root := doc.Content[0]
+	if err := check(root); err != nil {
+		return nil, err
+	}
+	if err := eachEntry(root, func(_, _ *yaml.Node) error { return nil }); err != nil {
+		return nil, err
+	}
+	return root, nil
+}
+
+func eachEntry(mapping *yaml.Node, visit func(key, value *yaml.Node) error) error {
+	if mapping.Kind != yaml.MappingNode {
+		return errors.New("expected a YAML mapping")
+	}
+	for i := 0; i < len(mapping.Content); i += 2 {
+		key := mapping.Content[i]
+		if key.Tag != "!!str" && key.Tag != "!!merge" {
+			return errors.New("expected a string YAML key")
+		}
+		if err := visit(key, mapping.Content[i+1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Follow YAML merges when checking names so an inherited entry is never shadowed.
+func lookup(mapping *yaml.Node, name string) (*yaml.Node, error) {
+	visited := make(map[*yaml.Node]bool)
+	var found *yaml.Node
+	var search func(*yaml.Node) error
+	search = func(node *yaml.Node) error {
+		if visited[node] {
+			return nil
+		}
+		visited[node] = true
+		switch node.Kind {
+		case yaml.AliasNode:
+			return search(node.Alias)
+		case yaml.SequenceNode:
+			for _, child := range node.Content {
+				if err := search(child); err != nil {
+					return err
+				}
+			}
+			return nil
+		default:
+			var inherited *yaml.Node
+			if err := eachEntry(node, func(key, value *yaml.Node) error {
+				switch {
+				case key.Tag == "!!merge":
+					inherited = value
+				case key.Value == name && found == nil:
+					found = value
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if found == nil && inherited != nil {
+				return search(inherited)
+			}
+			return nil
+		}
+	}
+	err := search(mapping)
+	return found, err
+}
+
+func insertEntries(original []byte, target, addition *yaml.Node) (insertion, error) {
+	node := *addition
+	if target.Style&yaml.FlowStyle != 0 {
+		node.Style = yaml.FlowStyle
+		// In flow syntax, a parent's position can point to its tag or anchor.
+		offset, err := flowOpening(original, target)
+		if err != nil {
+			return insertion{}, err
+		}
+		var withoutComments func(*yaml.Node) *yaml.Node
+		withoutComments = func(input *yaml.Node) *yaml.Node {
+			result := *input
+			result.HeadComment, result.LineComment, result.FootComment = "", "", ""
+			result.Content = nil
+			for _, child := range input.Content {
+				result.Content = append(result.Content, withoutComments(child))
+			}
+			return &result
+		}
+		data, err := yaml.Marshal(withoutComments(&node))
+		if err != nil {
+			return insertion{}, err
+		}
+		data = bytes.TrimSpace(data)
+		if len(data) < 2 || data[0] != '{' || data[len(data)-1] != '}' {
+			return insertion{}, errors.New("cannot encode flow YAML entries")
+		}
+		data = data[1 : len(data)-1]
+		if len(target.Content) != 0 {
+			data = append(data, ',', ' ')
+		}
+		return insertion{offset + 1, data}, nil
+	}
+
+	first := target.Content[0]
+	offset := lineOffset(original, first.Line)
+	indent := strings.Repeat(" ", first.Column-1)
+	if !bytes.HasPrefix(original[offset:], []byte(indent)) {
+		return insertion{}, errors.New("unsupported Compose mapping indentation")
+	}
+	// Keep leading comments with the entry they described.
+	for offset > 0 {
+		previous := bytes.LastIndexByte(original[:offset-1], '\n') + 1
+		line := original[previous : offset-1]
+		if !bytes.HasPrefix(line, []byte(indent+"#")) {
+			break
+		}
+		offset = previous
+	}
+	var encoded bytes.Buffer
+	encoder := yaml.NewEncoder(&encoded)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(&node); err != nil {
+		return insertion{}, err
+	}
+	newline := "\n"
+	if end := bytes.IndexByte(original[offset:], '\n'); end > 0 && original[offset+end-1] == '\r' {
+		newline = "\r\n"
+	}
+	var data strings.Builder
+	for _, line := range strings.Split(strings.TrimSuffix(encoded.String(), "\n"), "\n") {
+		if line != "" {
+			data.WriteString(indent)
+			data.WriteString(line)
+		}
+		data.WriteString(newline)
+	}
+	return insertion{offset, []byte(data.String())}, nil
+}
+
+func lineOffset(data []byte, line int) int {
+	offset := 0
+	for number := 1; number < line; number++ {
+		next := bytes.IndexByte(data[offset:], '\n')
+		if next < 0 {
+			return len(data)
+		}
+		offset += next + 1
+	}
+	return offset
+}
+
+func flowOpening(data []byte, node *yaml.Node) (int, error) {
+	offset := lineOffset(data, node.Line)
+	for range node.Column - 1 {
+		_, size := utf8.DecodeRune(data[offset:])
+		offset += size
+	}
+	// Skip a mapping's optional anchor/tag and whitespace before its opening brace.
+	for offset < len(data) && data[offset] != '{' {
+		switch data[offset] {
+		case ' ', '\t', '\r', '\n':
+			offset++
+		case '&', '!':
+			for offset < len(data) && !strings.ContainsRune(" \t\r\n{", rune(data[offset])) {
+				offset++
+			}
+		case '#':
+			offset = lineOffset(data[offset:], 2) + offset
+		default:
+			return 0, errors.New("cannot locate flow YAML mapping")
+		}
+	}
+	if offset == len(data) {
+		return 0, errors.New("cannot locate flow YAML mapping")
+	}
+	return offset, nil
+}
