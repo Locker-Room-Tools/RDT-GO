@@ -8,3 +8,5 @@ services:
         source: {{ .Files.nginx_config | quote }}
         target: /etc/nginx/nginx.conf
         read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,7 @@
+listeners.tcp.default = 5672
+loopback_users.guest = true
+{{- if .Params.definitions_file }}
+definitions.import_backend = local_filesystem
+definitions.local.path = /etc/rabbitmq/definitions.json
+definitions.skip_if_unchanged = true
+{{- end }}

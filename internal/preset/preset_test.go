@@ -27,7 +27,7 @@ func TestPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := compose.Services["postgres"]
-	if len(service.Ports) != 1 || service.Ports[0] != "15432:5432" {
+	if len(service.Ports) != 1 || service.Ports[0] != "127.0.0.1:15432:5432" {
 		t.Errorf("unexpected ports %v", service.Ports)
 	}
 	for _, key := range []string{"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} {

@@ -2,7 +2,7 @@ services:
   postgres:
     image: {{ .Params.image | quote }}
     ports:
-      - {{ printf "%d:5432" .Params.port | quote }}
+      - {{ printf "127.0.0.1:%d:5432" .Params.port | quote }}
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

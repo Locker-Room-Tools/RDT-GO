@@ -33,13 +33,37 @@ test ! -s "$workspace/invalid.out"
 test ! -e "$workspace/invalid.yaml"
 test ! -e "$workspace/invalid"
 
+env -i PATH= "$rdt" add redis -f "$workspace/redis.yaml"
+env -i PATH= "$rdt" add prometheus -f "$workspace/prometheus.yaml" --set config_dir=./prom-config
+test -s "$workspace/prom-config/prometheus.yml"
+grep -Fq './prom-config/prometheus.yml' "$workspace/prometheus.yaml"
+grep -Fq '127.0.0.1:9090:9090' "$workspace/prometheus.yaml"
+
+env -i PATH= "$rdt" add rabbitmq -f "$workspace/rabbitmq.yaml" --set config_dir=./rabbit-default
+test -s "$workspace/rabbit-default/rabbitmq.conf"
+grep -Fq '${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}' "$workspace/rabbitmq.yaml"
+env -i PATH= "$rdt" add rabbitmq -f "$workspace/rabbit-rpc.yaml" \
+    --set config_dir=./rabbit-rpc --set definitions_file=./rpc-definitions.json
+grep -Fq 'definitions.local.path = /etc/rabbitmq/definitions.json' "$workspace/rabbit-rpc/rabbitmq.conf"
+grep -Fq './rpc-definitions.json' "$workspace/rabbit-rpc.yaml"
+test ! -e "$workspace/rpc-definitions.json"
+if grep -Fq 'ports:' "$workspace/redis.yaml" "$workspace/rabbitmq.yaml" "$workspace/rabbit-rpc.yaml"; then
+    printf '%s\n' 'Redis and RabbitMQ ports must be internal by default.' >&2
+    exit 1
+fi
+
 if docker compose version >/dev/null 2>&1; then
     docker compose -f "$workspace/example.yaml" config --quiet
     docker compose -f "$workspace/nginx.yaml" config --quiet
     POSTGRES_USER=smoke POSTGRES_PASSWORD=smoke POSTGRES_DB=smoke \
         docker compose -f "$workspace/postgres.yaml" config --quiet
-    printf '%s\n' 'Docker Compose accepted all three generated files.'
+    docker compose -f "$workspace/redis.yaml" config --quiet
+    docker compose -f "$workspace/prometheus.yaml" config --quiet
+    RABBITMQ_USER=smoke RABBITMQ_PASSWORD=smoke \
+        docker compose -f "$workspace/rabbitmq.yaml" config --quiet
+    docker compose -f "$workspace/rabbit-rpc.yaml" config --quiet
+    printf '%s\n' 'Docker Compose accepted every shipped preset, including both RabbitMQ modes.'
 else
     printf '%s\n' 'Docker Compose CLI unavailable. Skipped Compose validation.'
 fi
-printf '%s\n' 'All three presets passed the compiled CLI smoke test with an empty PATH.'
+printf '%s\n' 'All shipped presets passed the compiled CLI smoke test with an empty PATH.'

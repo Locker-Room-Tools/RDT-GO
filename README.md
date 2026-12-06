@@ -15,6 +15,16 @@ The default Compose file is `compose.yaml` in the current directory. With `-f`, 
 
 Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Supply those values through the shell or your Compose environment when running Docker Compose. Nginx uses `upstream=app:8000` by default. Set `--set upstream=service:port` to target the service on your Compose network.
 
+| Preset | Storage and access defaults |
+| --- | --- |
+| `postgres` | Named data volume and loopback host port. |
+| `nginx-proxy` | Read-only config mount and a published HTTP port for proxy traffic. |
+| `redis` | AOF on a named volume. Access stays on the Compose network unless `publish=true` is set. This config assumes a trusted network. Configure Redis ACLs for shared networks. |
+| `prometheus` | Named data volume, read-only self-scrape config and loopback UI. Set `publish=false` for Compose-network-only access. |
+| `rabbitmq` | Named data volume and Compose-network-only AMQP. Use `publish=true` for loopback access. |
+
+Compose requires `RABBITMQ_USER` and `RABBITMQ_PASSWORD` when starting RabbitMQ in single-user development mode. To provision multiple users and vhosts, use `--set definitions_file=./rpc-definitions.json` and supply the file before starting the service. See the [RPC permissions example](examples/rabbitmq-rpc/README.md).
+
 ## Use a local preset
 
 ```sh
@@ -44,6 +54,8 @@ npx --yes --package=@fission-ai/openspec@2.3.0 openspec validate bootstrap-go-pr
 ```
 
 The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% overall statement coverage, and reachable Go vulnerabilities via govulncheck. The smoke test runs the compiled CLI with an empty environment and validates generated files when Docker Compose is installed. Developer checks can download tools and vulnerability data. The executable does not download tools at runtime.
+
+`make runtime-test` uses Docker Compose to start an isolated project and removes its containers and volumes after testing. It checks a Postgres query, HTTP through Nginx to the local example, Redis persistence after restart, Prometheus config and self-scrape, and RabbitMQ RPC authorization over AMQP. Docker may pull the images. Set `RDT_TEST_POSTGRES_IMAGE`, `RDT_TEST_NGINX_IMAGE`, `RDT_TEST_REDIS_IMAGE`, `RDT_TEST_PROMETHEUS_IMAGE`, or `RDT_TEST_RABBITMQ_IMAGE` to test an explicit local image or registry mirror.
 
 To run the Linux executable in a scratch container with no shell, network, Python or Docker CLI, use the commands below on an arm64 Docker host. Set `GOARCH=amd64` for an x86-64 Docker host.
 

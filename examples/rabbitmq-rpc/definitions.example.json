@@ -1,0 +1,31 @@
+{
+  "vhosts": [{"name": "rpc"}],
+  "users": [
+    {"name": "alice", "password_hash": "REPLACE_ALICE_HASH", "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": []},
+    {"name": "bob", "password_hash": "REPLACE_BOB_HASH", "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": []},
+    {"name": "worker", "password_hash": "REPLACE_WORKER_HASH", "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": []}
+  ],
+  "permissions": [
+    {"user": "alice", "vhost": "rpc", "configure": "^$", "write": "^rpc\\.requests$", "read": "^rpc\\.replies\\.alice$"},
+    {"user": "bob", "vhost": "rpc", "configure": "^$", "write": "^rpc\\.requests$", "read": "^rpc\\.replies\\.bob$"},
+    {"user": "worker", "vhost": "rpc", "configure": "^$", "write": "^rpc\\.replies$", "read": "^rpc\\.work$"}
+  ],
+  "topic_permissions": [
+    {"user": "alice", "vhost": "rpc", "exchange": "rpc.requests", "write": "^alice$", "read": "^$"},
+    {"user": "bob", "vhost": "rpc", "exchange": "rpc.requests", "write": "^bob$", "read": "^$"}
+  ],
+  "exchanges": [
+    {"name": "rpc.requests", "vhost": "rpc", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+    {"name": "rpc.replies", "vhost": "rpc", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
+  ],
+  "queues": [
+    {"name": "rpc.work", "vhost": "rpc", "durable": true, "auto_delete": false, "arguments": {}},
+    {"name": "rpc.replies.alice", "vhost": "rpc", "durable": true, "auto_delete": false, "arguments": {}},
+    {"name": "rpc.replies.bob", "vhost": "rpc", "durable": true, "auto_delete": false, "arguments": {}}
+  ],
+  "bindings": [
+    {"source": "rpc.requests", "vhost": "rpc", "destination": "rpc.work", "destination_type": "queue", "routing_key": "*", "arguments": {}},
+    {"source": "rpc.replies", "vhost": "rpc", "destination": "rpc.replies.alice", "destination_type": "queue", "routing_key": "alice", "arguments": {}},
+    {"source": "rpc.replies", "vhost": "rpc", "destination": "rpc.replies.bob", "destination_type": "queue", "routing_key": "bob", "arguments": {}}
+  ]
+}

@@ -1,0 +1,24 @@
+format_version: 1
+id: rabbitmq
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: rabbitmq:4-alpine
+  publish:
+    type: boolean
+    default: false
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 5672
+  config_dir:
+    type: string
+    default: rabbitmq
+  definitions_file:
+    type: string
+files:
+  config:
+    source: rabbitmq.conf.tmpl
+    path: '{{ .Params.config_dir }}/rabbitmq.conf'

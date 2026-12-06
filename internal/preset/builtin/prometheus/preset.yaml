@@ -1,0 +1,22 @@
+format_version: 1
+id: prometheus
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: prom/prometheus:v3.13.6
+  publish:
+    type: boolean
+    default: true
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 9090
+  config_dir:
+    type: string
+    default: prometheus
+files:
+  config:
+    source: prometheus.yml.tmpl
+    path: '{{ .Params.config_dir }}/prometheus.yml'
