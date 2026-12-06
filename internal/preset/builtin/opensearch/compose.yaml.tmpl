@@ -1,0 +1,25 @@
+services:
+  opensearch:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:9200" .Params.port | quote }}
+    {{- end }}
+    environment:
+      discovery.type: single-node
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: '${OPENSEARCH_PASSWORD:?set OPENSEARCH_PASSWORD}'
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fksS -u "admin:$${OPENSEARCH_INITIAL_ADMIN_PASSWORD}"
+                              'https://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+volumes:
+  opensearch-data: {}

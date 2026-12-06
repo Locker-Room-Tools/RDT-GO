@@ -1,0 +1,24 @@
+services:
+  oracle:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:1521" .Params.port | quote }}
+    {{- end }}
+    environment:
+      ORACLE_PASSWORD: '${ORACLE_PASSWORD:?set ORACLE_PASSWORD}'
+      APP_USER: '${ORACLE_APP_USER:-}'
+      APP_USER_PASSWORD: '${ORACLE_APP_PASSWORD:-}'
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          healthcheck.sh
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+volumes:
+  oracle-data: {}

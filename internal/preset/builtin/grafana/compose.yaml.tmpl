@@ -1,0 +1,30 @@
+services:
+  grafana:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:3000" .Params.port | quote }}
+    {{- end }}
+    environment:
+      GF_SECURITY_ADMIN_USER: '${GRAFANA_USER:?set GRAFANA_USER}'
+      GF_SECURITY_ADMIN_PASSWORD: '${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD}'
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - type: bind
+        source: {{ .Files.datasource | quote }}
+        target: /etc/grafana/provisioning/datasources/prometheus.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          wget -qO /dev/null http://127.0.0.1:3000/api/health
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+volumes:
+  grafana-data: {}

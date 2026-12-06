@@ -1,0 +1,10 @@
+services:
+  phpmyadmin:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
+    {{- end }}
+    environment:
+      PMA_HOST: {{ .Params.db_host | quote }}
+      PMA_PORT: {{ .Params.db_port | quote }}

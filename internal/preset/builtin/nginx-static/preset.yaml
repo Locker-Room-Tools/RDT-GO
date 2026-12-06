@@ -1,0 +1,28 @@
+format_version: 1
+id: nginx-static
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "nginx:stable-alpine"
+  publish:
+    type: boolean
+    default: true
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 80
+  site_dir:
+    type: string
+    default: "nginx-static/site"
+  config_dir:
+    type: string
+    default: "nginx-static"
+files:
+  page:
+    source: index.html.tmpl
+    path: '{{ .Params.site_dir }}/index.html'
+  config:
+    source: default.conf.tmpl
+    path: '{{ .Params.config_dir }}/default.conf'

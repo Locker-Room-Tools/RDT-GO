@@ -1,0 +1,33 @@
+services:
+  logstash:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:5044" .Params.port | quote }}
+    {{- end }}
+    environment:
+      LS_JAVA_OPTS: "-Xms512m -Xmx512m"
+      {{- if .Params.elasticsearch_url }}
+      ELASTICSEARCH_URL: {{ .Params.elasticsearch_url | quote }}
+      ELASTICSEARCH_USER: ${LOGSTASH_ELASTICSEARCH_USER:?set LOGSTASH_ELASTICSEARCH_USER}
+      ELASTICSEARCH_PASSWORD: ${LOGSTASH_ELASTICSEARCH_PASSWORD:?set LOGSTASH_ELASTICSEARCH_PASSWORD}
+      {{- end }}
+    volumes:
+      - logstash-data:/usr/share/logstash/data
+      - type: bind
+        source: {{ .Files.pipeline | quote }}
+        target: /usr/share/logstash/pipeline/logstash.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS http://127.0.0.1:9600/_node/pipelines/main >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+volumes:
+  logstash-data: {}

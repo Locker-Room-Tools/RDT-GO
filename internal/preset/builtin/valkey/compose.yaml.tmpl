@@ -1,0 +1,21 @@
+services:
+  valkey:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:6379" .Params.port | quote }}
+    {{- end }}
+    command: [valkey-server, --appendonly, "yes"]
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          valkey-cli ping | grep -Fxq PONG
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+volumes:
+  valkey-data: {}

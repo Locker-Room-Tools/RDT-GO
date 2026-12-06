@@ -1,0 +1,21 @@
+format_version: 1
+id: cassandra
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "cassandra:5"
+  publish:
+    type: boolean
+    default: false
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 9042
+  cluster:
+    type: string
+    default: "rdt"
+  datacenter:
+    type: string
+    default: "datacenter1"

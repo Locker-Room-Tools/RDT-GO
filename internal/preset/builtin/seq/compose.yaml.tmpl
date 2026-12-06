@@ -1,0 +1,14 @@
+services:
+  seq:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
+    {{- end }}
+    environment:
+      ACCEPT_EULA: '${SEQ_ACCEPT_EULA:?set SEQ_ACCEPT_EULA}'
+      SEQ_FIRSTRUN_ADMINPASSWORD: '${SEQ_ADMIN_PASSWORD:?set SEQ_ADMIN_PASSWORD}'
+    volumes:
+      - seq-data:/data
+volumes:
+  seq-data: {}

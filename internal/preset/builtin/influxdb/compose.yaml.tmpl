@@ -1,0 +1,29 @@
+services:
+  influxdb:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:8086" .Params.port | quote }}
+    {{- end }}
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: '${INFLUXDB_USER:?set INFLUXDB_USER}'
+      DOCKER_INFLUXDB_INIT_PASSWORD: '${INFLUXDB_PASSWORD:?set INFLUXDB_PASSWORD}'
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: '${INFLUXDB_ADMIN_TOKEN:?set INFLUXDB_ADMIN_TOKEN}'
+      DOCKER_INFLUXDB_INIT_ORG: {{ .Params.org | quote }}
+      DOCKER_INFLUXDB_INIT_BUCKET: {{ .Params.bucket | quote }}
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          influx ping
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+volumes:
+  influxdb-data: {}
+  influxdb-config: {}

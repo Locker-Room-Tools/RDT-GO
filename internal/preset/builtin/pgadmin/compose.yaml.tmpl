@@ -1,0 +1,14 @@
+services:
+  pgadmin:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
+    {{- end }}
+    environment:
+      PGADMIN_DEFAULT_EMAIL: '${PGADMIN_EMAIL:?set PGADMIN_EMAIL}'
+      PGADMIN_DEFAULT_PASSWORD: '${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD}'
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+volumes:
+  pgadmin-data: {}

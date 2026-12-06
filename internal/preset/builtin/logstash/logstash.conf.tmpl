@@ -1,0 +1,17 @@
+input {
+  beats {
+    port => 5044
+  }
+}
+output {
+  {{- if .Params.elasticsearch_url }}
+  elasticsearch {
+    hosts => ["${ELASTICSEARCH_URL}"]
+    user => "${ELASTICSEARCH_USER}"
+    password => "${ELASTICSEARCH_PASSWORD}"
+    manage_template => false
+  }
+  {{- else }}
+  stdout {}
+  {{- end }}
+}

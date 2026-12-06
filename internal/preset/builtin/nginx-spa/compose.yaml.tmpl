@@ -1,0 +1,20 @@
+services:
+  nginx-spa:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
+    {{- end }}
+    volumes:
+      - type: bind
+        source: {{ .Files.page | dir | quote }}
+        target: /usr/share/nginx/html
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: {{ .Files.config | quote }}
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false

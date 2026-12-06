@@ -1,0 +1,25 @@
+format_version: 1
+id: grafana
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "grafana/grafana:12.4.0"
+  publish:
+    type: boolean
+    default: true
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 3000
+  config_dir:
+    type: string
+    default: "grafana"
+  prometheus_url:
+    type: string
+    default: "http://prometheus:9090"
+files:
+  datasource:
+    source: prometheus.yaml.tmpl
+    path: '{{ .Params.config_dir }}/prometheus.yaml'

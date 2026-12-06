@@ -1,0 +1,30 @@
+services:
+  filebeat:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:5066" .Params.port | quote }}
+    {{- end }}
+    command: [filebeat, -e, --strict.perms=false]
+    {{- if and .Params.elasticsearch_url (not .Params.logstash_address) }}
+    environment:
+      ELASTICSEARCH_URL: {{ .Params.elasticsearch_url | quote }}
+      ELASTICSEARCH_USER: '${FILEBEAT_ELASTICSEARCH_USER:?set FILEBEAT_ELASTICSEARCH_USER}'
+      ELASTICSEARCH_PASSWORD: '${FILEBEAT_ELASTICSEARCH_PASSWORD:?set FILEBEAT_ELASTICSEARCH_PASSWORD}'
+    {{- end }}
+    volumes:
+      - filebeat-data:/usr/share/filebeat/data
+      - type: bind
+        source: {{ .Files.config | quote }}
+        target: /usr/share/filebeat/filebeat.yml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: {{ .Files.sample | dir | quote }}
+        target: /var/log/rdt
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  filebeat-data: {}

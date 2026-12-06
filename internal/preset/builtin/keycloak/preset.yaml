@@ -1,0 +1,23 @@
+format_version: 1
+id: keycloak
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "quay.io/keycloak/keycloak:26.8.2"
+  publish:
+    type: boolean
+    default: true
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 8080
+  db_host:
+    type: string
+    default: "postgres"
+  db_port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 5432

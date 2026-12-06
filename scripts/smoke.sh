@@ -6,9 +6,20 @@ presets=$2
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
 
+mkdir "$workspace/catalog"
 for manifest in "$(dirname "$0")"/../internal/preset/builtin/*/preset.yaml; do
     directory=${manifest%/preset.yaml}
-    env -i PATH= "$rdt" preset validate "${directory##*/}"
+    id=${directory##*/}
+    mkdir "$workspace/catalog/$id"
+    env -i PATH= "$rdt" preset validate "$id"
+    env -i PATH= "$rdt" add "$id" -f "$workspace/catalog/$id/compose.yaml"
+done
+
+# Preset IDs in Python 2.1.1 at 82cd9bf.
+for id in nginx-proxy nginx-static nginx-spa apache-static apache-php traefik postgres mysql mariadb \
+    mssql oracle mongodb redis valkey cassandra influxdb elasticsearch opensearch logstash filebeat \
+    kibana kafka rabbitmq keycloak prometheus grafana zookeeper pgadmin phpmyadmin kafka-ui mongo-express seq; do
+    test -s "$workspace/catalog/$id/compose.yaml"
 done
 for manifest in "$presets"/*/preset.yaml; do
     directory=${manifest%/preset.yaml}
@@ -110,22 +121,75 @@ env -i PATH= "$rdt" compose override app --base "$project/compose.yaml" -f "$pro
     --image nginx:alpine --clear-ports
 cmp "$project/base-before.yaml" "$project/compose.yaml"
 
+mkdir "$workspace/alternate"
+alternate="$workspace/alternate"
+env -i PATH= "$rdt" add nginx-spa -f "$alternate/compose.yaml" --set site_dir=./ui/site --set config_dir=./ui
+test -s "$alternate/ui/site/index.html"
+grep -Fq './ui/site' "$alternate/compose.yaml"
+grep -Fq './ui/default.conf' "$alternate/compose.yaml"
+grep -Fq 'try_files $uri $uri/ /index.html;' "$alternate/ui/default.conf"
+env -i PATH= "$rdt" add kafka -f "$alternate/kafka.yaml" --set publish=true --set port=19092
+grep -Fq '127.0.0.1:19092:9094' "$alternate/kafka.yaml"
+grep -Fq 'EXTERNAL://localhost:19092' "$alternate/kafka.yaml"
+env -i PATH= "$rdt" add logstash -f "$alternate/logstash.yaml" --set elasticsearch_url=http://elasticsearch:9200
+grep -Fq 'elasticsearch {' "$alternate/logstash/logstash.conf"
+env -i PATH= "$rdt" add filebeat -f "$alternate/filebeat.yaml" --set logstash_address=logstash:5044
+grep -Fq 'output.logstash:' "$alternate/filebeat/filebeat.yml"
+test -s "$alternate/filebeat/logs/example.log"
+env -i PATH= "$rdt" add filebeat -f "$alternate/filebeat-elastic.yaml" \
+    --set config_dir=./elastic-beat --set logs_dir=./elastic-logs --set elasticsearch_url=http://elasticsearch:9200
+grep -Fq 'output.elasticsearch:' "$alternate/elastic-beat/filebeat.yml"
+grep -Fq './elastic-logs' "$alternate/filebeat-elastic.yaml"
+
 if docker compose version >/dev/null 2>&1; then
+    cat > "$workspace/catalog.env" <<'ENV'
+ELASTIC_PASSWORD=smoke
+FILEBEAT_ELASTICSEARCH_USER=smoke
+FILEBEAT_ELASTICSEARCH_PASSWORD=smoke
+GRAFANA_USER=smoke
+GRAFANA_PASSWORD=smoke
+INFLUXDB_ADMIN_TOKEN=smoke
+INFLUXDB_PASSWORD=smoke
+INFLUXDB_USER=smoke
+KEYCLOAK_ADMIN=smoke
+KEYCLOAK_ADMIN_PASSWORD=smoke
+KIBANA_ENCRYPTION_KEY=smoke
+KIBANA_SYSTEM_PASSWORD=smoke
+LOGSTASH_ELASTICSEARCH_USER=smoke
+LOGSTASH_ELASTICSEARCH_PASSWORD=smoke
+MARIADB_DATABASE=smoke
+MARIADB_PASSWORD=smoke
+MARIADB_ROOT_PASSWORD=smoke
+MARIADB_USER=smoke
+MONGO_EXPRESS_PASSWORD=smoke
+MONGO_EXPRESS_USER=smoke
+MONGO_PASSWORD=smoke
+MONGO_URL=mongodb://smoke:smoke@mongodb:27017/
+MONGO_USER=smoke
+MSSQL_ACCEPT_EULA=Y
+MSSQL_SA_PASSWORD=smoke
+MYSQL_DATABASE=smoke
+MYSQL_PASSWORD=smoke-app
+MYSQL_ROOT_PASSWORD=smoke-root
+MYSQL_USER=smoke
+OPENSEARCH_PASSWORD=smoke
+ORACLE_PASSWORD=smoke
+PGADMIN_EMAIL=smoke@example.test
+PGADMIN_PASSWORD=smoke
+POSTGRES_DB=smoke
+POSTGRES_PASSWORD=smoke
+POSTGRES_USER=smoke
+RABBITMQ_PASSWORD=smoke
+RABBITMQ_USER=smoke
+SEQ_ACCEPT_EULA=Y
+SEQ_ADMIN_PASSWORD=smoke
+ENV
+    for compose in "$workspace/catalog"/*/compose.yaml "$alternate"/*.yaml; do
+        docker compose --env-file "$workspace/catalog.env" -f "$compose" config --quiet
+    done
     docker compose -f "$workspace/example.yaml" config --quiet
-    docker compose -f "$workspace/nginx.yaml" config --quiet
-    POSTGRES_USER=smoke POSTGRES_PASSWORD=smoke POSTGRES_DB=smoke \
-        docker compose -f "$workspace/postgres.yaml" config --quiet
-    docker compose -f "$workspace/redis.yaml" config --quiet
-    docker compose -f "$workspace/prometheus.yaml" config --quiet
-    RABBITMQ_USER=smoke RABBITMQ_PASSWORD=smoke \
-        docker compose -f "$workspace/rabbitmq.yaml" config --quiet
     docker compose -f "$workspace/rabbit-rpc.yaml" config --quiet
-    docker compose -f "$workspace/caddy.yaml" config --quiet
     docker compose -f "$workspace/caddy-public.yaml" config --quiet
-    MYSQL_ROOT_PASSWORD=smoke-root MYSQL_DATABASE=smoke MYSQL_USER=smoke MYSQL_PASSWORD=smoke-app \
-        docker compose -f "$workspace/mysql.yaml" config --quiet
-    docker compose -f "$workspace/wiremock.yaml" config --quiet
-    docker compose -f "$workspace/nats.yaml" config --quiet
     docker compose -f "$workspace/jetstream.yaml" config --quiet
     docker compose -f "$project/compose.yaml" -f "$project/compose.dev.yaml" config --quiet
     services=$(docker compose -f "$project/compose.yaml" -f "$project/compose.dev.yaml" config --services)

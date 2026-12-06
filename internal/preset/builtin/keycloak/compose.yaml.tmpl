@@ -1,0 +1,15 @@
+services:
+  keycloak:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:8080" .Params.port | quote }}
+    {{- end }}
+    command: [start-dev]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: {{ printf "jdbc:postgresql://%s:%d/${POSTGRES_DB:?set POSTGRES_DB}" .Params.db_host .Params.db_port | quote }}
+      KC_DB_USERNAME: '${POSTGRES_USER:?set POSTGRES_USER}'
+      KC_DB_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}'
+      KC_BOOTSTRAP_ADMIN_USERNAME: '${KEYCLOAK_ADMIN:?set KEYCLOAK_ADMIN}'
+      KC_BOOTSTRAP_ADMIN_PASSWORD: '${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}'

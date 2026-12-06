@@ -1,0 +1,23 @@
+services:
+  cassandra:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:9042" .Params.port | quote }}
+    {{- end }}
+    environment:
+      CASSANDRA_CLUSTER_NAME: {{ .Params.cluster | quote }}
+      CASSANDRA_DC: {{ .Params.datacenter | quote }}
+    volumes:
+      - cassandra-data:/var/lib/cassandra
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          cqlsh -e 'SELECT release_version FROM system.local' >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
+volumes:
+  cassandra-data: {}

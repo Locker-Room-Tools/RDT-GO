@@ -1,0 +1,24 @@
+services:
+  mongodb:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:27017" .Params.port | quote }}
+    {{- end }}
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: '${MONGO_USER:?set MONGO_USER}'
+      MONGO_INITDB_ROOT_PASSWORD: '${MONGO_PASSWORD:?set MONGO_PASSWORD}'
+      MONGO_INITDB_DATABASE: '${MONGO_DB:-rdt}'
+    volumes:
+      - mongodb-data:/data/db
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --eval "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+volumes:
+  mongodb-data: {}

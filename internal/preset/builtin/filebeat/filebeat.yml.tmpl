@@ -1,0 +1,22 @@
+http.enabled: true
+http.host: 0.0.0.0
+filebeat.inputs:
+  - type: filestream
+    id: rdt
+    paths: [/var/log/rdt/*.log]
+    prospector.scanner.fingerprint:
+      enabled: true
+      length: 64
+    file_identity.fingerprint: ~
+{{- if .Params.logstash_address }}
+output.logstash:
+  hosts: [{{ .Params.logstash_address | quote }}]
+{{- else if .Params.elasticsearch_url }}
+output.elasticsearch:
+  hosts: ["${ELASTICSEARCH_URL}"]
+  username: "${ELASTICSEARCH_USER}"
+  password: "${ELASTICSEARCH_PASSWORD}"
+{{- else }}
+output.console:
+  pretty: true
+{{- end }}

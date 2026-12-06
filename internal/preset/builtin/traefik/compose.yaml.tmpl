@@ -1,0 +1,17 @@
+services:
+  traefik:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
+    {{- end }}
+    command:
+      - --entrypoints.web.address=:80
+      - --providers.file.filename=/etc/traefik/routes.yaml
+    volumes:
+      - type: bind
+        source: {{ .Files.routes | quote }}
+        target: /etc/traefik/routes.yaml
+        read_only: true
+        bind:
+          create_host_path: false

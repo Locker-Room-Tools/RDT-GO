@@ -123,7 +123,7 @@ func startCommonProject(t *testing.T, override string, presets map[string][]stri
 
 	for id, flags := range presets {
 		args := append([]string{"add", id, "-f", base}, flags...)
-		if image := os.Getenv("RDT_TEST_" + strings.ToUpper(id) + "_IMAGE"); image != "" {
+		if image := os.Getenv("RDT_TEST_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_")) + "_IMAGE"); image != "" {
 			args = append(args, "--set", "image="+image)
 		}
 		command(t, 10*time.Second, "../bin/rdt", args...)

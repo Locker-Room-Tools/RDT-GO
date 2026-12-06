@@ -1,0 +1,11 @@
+services:
+  kafka-ui:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:8080" .Params.port | quote }}
+    {{- end }}
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: {{ .Params.bootstrap_servers | quote }}
+      KAFKA_CLUSTERS_0_READONLY: "true"

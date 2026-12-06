@@ -1,0 +1,22 @@
+services:
+  zookeeper:
+    image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
+    ports:
+      - {{ printf "127.0.0.1:%d:2181" .Params.port | quote }}
+    {{- end }}
+    volumes:
+      - zookeeper-data:/data
+      - zookeeper-datalog:/datalog
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          zkServer.sh status >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+volumes:
+  zookeeper-data: {}
+  zookeeper-datalog: {}

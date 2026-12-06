@@ -1,0 +1,15 @@
+format_version: 1
+id: mongo-express
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "mongo-express:1"
+  publish:
+    type: boolean
+    default: true
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 8081

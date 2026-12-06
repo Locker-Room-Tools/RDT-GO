@@ -339,10 +339,15 @@ func renderFile(source fs.FS, name string, values templateData) ([]byte, error) 
 const templateName = "preset"
 
 func execute(source string, values templateData) ([]byte, error) {
-	functions := template.FuncMap{"quote": func(value any) (string, error) {
-		quoted, err := json.Marshal(fmt.Sprint(value))
-		return string(quoted), err
-	}}
+	functions := template.FuncMap{
+		"quote": func(value any) (string, error) {
+			quoted, err := json.Marshal(fmt.Sprint(value))
+			return string(quoted), err
+		},
+		"dir": func(name string) string {
+			return "./" + path.Dir(name)
+		},
+	}
 
 	tmpl, err := template.New(templateName).Option("missingkey=error").Funcs(functions).Parse(source)
 	if err != nil {

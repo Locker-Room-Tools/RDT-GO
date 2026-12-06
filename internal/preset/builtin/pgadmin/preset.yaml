@@ -1,0 +1,15 @@
+format_version: 1
+id: pgadmin
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "dpage/pgadmin4:9"
+  publish:
+    type: boolean
+    default: true
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 5050

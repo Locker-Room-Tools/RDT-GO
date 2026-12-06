@@ -1,0 +1,18 @@
+format_version: 1
+id: kibana
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "docker.elastic.co/kibana/kibana:8.19.26"
+  publish:
+    type: boolean
+    default: true
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 5601
+  elasticsearch_url:
+    type: string
+    default: "http://elasticsearch:9200"

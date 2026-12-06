@@ -68,6 +68,56 @@ curl http://127.0.0.1:8081/hello
 
 Set `domain` to a public hostname to use Caddy's automatic HTTPS. Point its DNS records at the host and make TCP ports 80 and 443 reachable. Preserve the Caddy data volume across container recreation. When an editor replaces the mounted Caddyfile atomically, recreate the container to load the new inode. See [Caddy's automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https) and the [official image's bind-mount notes](https://hub.docker.com/_/caddy).
 
+## Preset catalog
+
+The Go binary includes all 32 preset IDs from Python 2.1.1 at `82cd9bf`, plus `caddy`, `nats`, and `wiremock`.
+
+| Category | Presets |
+| --- | --- |
+| Web and proxies | `nginx-proxy`, `nginx-static`, `nginx-spa`, `apache-static`, `apache-php`, `traefik`, `caddy` |
+| Databases and caches | `postgres`, `mysql`, `mariadb`, `mssql`, `oracle`, `mongodb`, `redis`, `valkey`, `cassandra`, `influxdb` |
+| Search and logging | `elasticsearch`, `opensearch`, `logstash`, `filebeat`, `kibana`, `seq` |
+| Messaging and coordination | `kafka`, `rabbitmq`, `nats`, `zookeeper` |
+| Identity and monitoring | `keycloak`, `prometheus`, `grafana` |
+| Admin and testing | `pgadmin`, `phpmyadmin`, `kafka-ui`, `mongo-express`, `wiremock` |
+
+### Starting migrated services
+
+These are single-node development configurations. New databases, brokers, and collectors stay on the Compose network by default. Published ports on the migrated presets bind to loopback. Web services and admin UIs publish there by default. Use `--set publish=false` to disable publication or `--set port=...` to avoid collisions. Review authentication, transport security, storage and backups before sharing a deployment.
+
+Pass credentials through the Compose environment. Bootstrap credentials apply to new data volumes. Supply the following variables where relevant.
+
+| Preset | Compose environment |
+| --- | --- |
+| `mariadb` | `MARIADB_ROOT_PASSWORD`, `MARIADB_DATABASE`, `MARIADB_USER`, `MARIADB_PASSWORD` |
+| `mssql` | `MSSQL_SA_PASSWORD`, `MSSQL_ACCEPT_EULA=Y` after reviewing the SQL Server Developer license |
+| `oracle` | `ORACLE_PASSWORD`. Optionally set both `ORACLE_APP_USER` and `ORACLE_APP_PASSWORD`. |
+| `mongodb` | `MONGO_USER`, `MONGO_PASSWORD`, optional `MONGO_DB` |
+| `influxdb` | `INFLUXDB_USER`, `INFLUXDB_PASSWORD`, `INFLUXDB_ADMIN_TOKEN` |
+| `elasticsearch`, `opensearch` | `ELASTIC_PASSWORD` and `OPENSEARCH_PASSWORD`, respectively |
+| `kibana` | `KIBANA_SYSTEM_PASSWORD`, `KIBANA_ENCRYPTION_KEY` (at least 32 characters) |
+| `keycloak` | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`, and the three `POSTGRES_*` variables listed above |
+| `grafana`, `pgadmin` | `GRAFANA_USER` and `GRAFANA_PASSWORD`, or `PGADMIN_EMAIL` and `PGADMIN_PASSWORD`, respectively |
+| `mongo-express` | `MONGO_URL` (for example `mongodb://USER:URL_ENCODED_PASSWORD@mongodb:27017/?authSource=admin`), `MONGO_EXPRESS_USER`, `MONGO_EXPRESS_PASSWORD` |
+| `seq` | `SEQ_ADMIN_PASSWORD`, `SEQ_ACCEPT_EULA=Y` after reviewing the Seq license |
+
+- Static web presets generate example content in `site_dir`. `nginx-spa` falls back to `index.html`. Traefik routes to `upstream` using a generated file and runs without a Docker socket mount.
+- Kafka uses KRaft standalone. Kafka UI connects to `bootstrap_servers=kafka:9092` and starts read-only. When `publish=true`, host clients connect to Kafka at `localhost:<port>`. ZooKeeper is available as a standalone service.
+- Keycloak uses PostgreSQL in development mode. Start PostgreSQL first or use `db_host` and `db_port` to point it at another instance. For phpMyAdmin, `db_host` defaults to `mysql`. For Grafana, `prometheus_url` defaults to `http://prometheus:9090`.
+- Elasticsearch uses authenticated HTTP for the local stack. Create the [Kibana service account password](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/built-in-users.html) for `kibana_system` before starting Kibana. OpenSearch uses its demo TLS certificates and may need a [host setting for memory maps](https://docs.opensearch.org/2.19/install-and-configure/install-opensearch/docker/).
+- Logstash listens for Beats and writes to stdout by default. With `elasticsearch_url`, set `LOGSTASH_ELASTICSEARCH_USER` and `LOGSTASH_ELASTICSEARCH_PASSWORD` for an account authorized to write to the destination.
+- Filebeat reads `*.log` from `logs_dir` and defaults to console output. Set `logstash_address=logstash:5044` or `elasticsearch_url=http://elasticsearch:9200`. Logstash takes precedence if both are set. Direct Elasticsearch output requires `FILEBEAT_ELASTICSEARCH_USER` and `FILEBEAT_ELASTICSEARCH_PASSWORD`. The generated development setup mounts its own config read-only and lets Filebeat load it with the generating user's file ownership.
+- Default SQL Server and Oracle XE images target Linux x86-64. An Oracle Free image on ARM64 uses different service names and requires compatible client settings. [SQL Server container support](https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-docker-container-deployment?view=sql-server-ver16), [Oracle XE image support](https://github.com/gvenzl/oci-oracle-xe#oracle-xe-on-apple-m-chips).
+
+Try Traefik with the Nginx SPA in a new project.
+
+```sh
+rdt add nginx-spa --set publish=false --set site_dir=./ui/site
+rdt add traefik --set upstream=nginx-spa:80 --set port=8080
+docker compose up -d --wait
+curl http://127.0.0.1:8080/a/client/route
+```
+
 ## Use a local preset
 
 ```sh
@@ -89,7 +139,7 @@ A v1 manifest declares `format_version: 1`, a matching `id`, a `compose` templat
 
 Integer declarations can set inclusive `min` and `max` limits, for example `port: {type: integer, default: 8080, min: 1, max: 65535}`. Specify either limit on its own or both together. The default and the resolved value must fall within the limits.
 
-Templates use Go `text/template` with `.Params.<key>` and the `quote` helper for string values in YAML. The rendered Compose fragment defines exactly one service and can also declare volumes, networks, configs, and secrets. Each item in `files` has a template `source` and a project-relative `path`. Use `.Files.<key>` for the path in Compose, including the `./` prefix needed for bind mounts. Output path templates receive only non-secret parameters. Preset templates receive no environment variables.
+Templates use Go `text/template` with `.Params.<key>` and the `quote` helper for string values in YAML. The rendered Compose fragment defines exactly one service and can also declare volumes, networks, configs, and secrets. Each item in `files` has a template `source` and a project-relative `path`. Use `.Files.<key>` for the path in Compose, including the `./` prefix needed for bind mounts. Apply `dir` to a file path to mount its parent directory. Output path templates receive only non-secret parameters. Preset templates receive no environment variables.
 
 Dry-run shows the file changes and redacts existing text on changed lines. When a preset uses a secret parameter, dry-run redacts its generated content too. Use Compose environment references for credentials when possible. A literal secret supplied with `--set` is part of the command invocation and can be visible in shell history or the process list.
 
@@ -106,7 +156,9 @@ npx --yes --package=@fission-ai/openspec@2.3.0 openspec validate bootstrap-go-pr
 
 The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% overall statement coverage, and reachable Go vulnerabilities via govulncheck. The smoke test runs the compiled CLI with an empty environment and validates generated files when Docker Compose is installed. Developer checks can download tools and vulnerability data. The executable does not download tools at runtime.
 
-`make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite checks Postgres, Nginx, Redis, Prometheus and RabbitMQ, plus HTTP through Caddy to WireMock, a MySQL application query, Core NATS request/reply and JetStream persistence after restart. Docker may pull the images. Set `RDT_TEST_<SERVICE>_IMAGE` to use an explicit local image or registry mirror, for example `RDT_TEST_MYSQL_IMAGE`. The two Nginx presets share `RDT_TEST_NGINX_IMAGE`.
+`make smoke` uses the compiled binary with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files.
+
+`make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite exercises Postgres, Redis, Prometheus, RabbitMQ, the Caddy and WireMock pair, MySQL and Core NATS with JetStream. It also checks the Nginx and Apache sites, SPA routing through Traefik, a MariaDB application query, and persistence across Kafka and Valkey restarts. Docker may pull the images. Use `RDT_TEST_<SERVICE>_IMAGE` to select an image or mirror. For example, set `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`.
 
 To run the Linux executable in a scratch container with no shell, network, Python or Docker CLI, use the commands below on an arm64 Docker host. Set `GOARCH=amd64` for an x86-64 Docker host.
 

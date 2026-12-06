@@ -1,0 +1,32 @@
+format_version: 1
+id: filebeat
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "docker.elastic.co/beats/filebeat:8.19.26"
+  publish:
+    type: boolean
+    default: false
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 5066
+  config_dir:
+    type: string
+    default: "filebeat"
+  logstash_address:
+    type: string
+  elasticsearch_url:
+    type: string
+  logs_dir:
+    type: string
+    default: "filebeat/logs"
+files:
+  config:
+    source: filebeat.yml.tmpl
+    path: '{{ .Params.config_dir }}/filebeat.yml'
+  sample:
+    source: example.log.tmpl
+    path: '{{ .Params.logs_dir }}/example.log'

@@ -1,0 +1,23 @@
+format_version: 1
+id: phpmyadmin
+compose: compose.yaml.tmpl
+parameters:
+  image:
+    type: string
+    default: "phpmyadmin:5"
+  publish:
+    type: boolean
+    default: true
+  port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 5051
+  db_host:
+    type: string
+    default: "mysql"
+  db_port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 3306
