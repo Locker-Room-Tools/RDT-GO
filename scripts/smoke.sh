@@ -7,13 +7,23 @@ workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
 
 mkdir "$workspace/catalog"
+env -i PATH= "$rdt" preset list > "$workspace/builtin-ids"
 for manifest in "$(dirname "$0")"/../internal/preset/builtin/*/preset.yaml; do
     directory=${manifest%/preset.yaml}
     id=${directory##*/}
+    printf '%s\n' "$id" >> "$workspace/expected-ids"
     mkdir "$workspace/catalog/$id"
+    env -i PATH= "$rdt" preset show "$id" > /dev/null
     env -i PATH= "$rdt" preset validate "$id"
     env -i PATH= "$rdt" add "$id" -f "$workspace/catalog/$id/compose.yaml"
 done
+LC_ALL=C sort "$workspace/expected-ids" > "$workspace/sorted-ids"
+cmp "$workspace/sorted-ids" "$workspace/builtin-ids"
+
+env -i PATH= "$rdt" preset list --preset-dir "$presets" > "$workspace/local-ids"
+grep -Fxq 'example-web' "$workspace/local-ids"
+env -i PATH= "$rdt" preset show example-web --preset-dir "$presets" > "$workspace/show"
+grep -Eq '^port +integer +false +false +8080 +1 +65535$' "$workspace/show"
 
 # Preset IDs in Python 2.1.1 at 82cd9bf.
 for id in nginx-proxy nginx-static nginx-spa apache-static apache-php traefik postgres mysql mariadb \

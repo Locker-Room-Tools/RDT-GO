@@ -23,6 +23,11 @@ func TestRun(t *testing.T) {
 		{"compose override rejects an empty image", []string{"compose", "override", "app", "--image", "", "--clear-ports"}, "--image requires an image reference"},
 		{"compose override rejects interpolation", []string{"compose", "override", "app", "--base", "compose.yaml", "-f", "prod.yaml", "--image", "${APP_IMAGE}"}, "requires a literal image reference"},
 		{"preset help", []string{"preset", "--help"}, ""},
+		{"list help", []string{"preset", "list", "--help"}, ""},
+		{"show help", []string{"preset", "show", "--help"}, ""},
+		{"show requires ID", []string{"preset", "show"}, "requires a preset ID"},
+		{"list rejects positional arguments", []string{"preset", "list", "postgres"}, "unexpected positional arguments"},
+		{"show rejects set", []string{"preset", "show", "postgres", "--set", "do-not-log"}, "invalid show flags"},
 		{"validate help", []string{"preset", "validate", "--help"}, ""},
 		{"missing preset", []string{"preset", "validate"}, "Usage:"},
 		{"validate rejects project flags", []string{"preset", "validate", "postgres", "-f", "other.yaml"}, "invalid validate flags"},
@@ -114,5 +119,57 @@ files:
 	entries, err := os.ReadDir(".")
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("validation left unexpected entries: %v, %v", entries, err)
+	}
+}
+
+func TestPresetDiscovery(t *testing.T) {
+	project, catalog := t.TempDir(), t.TempDir()
+	t.Chdir(project)
+
+	dir := filepath.Join(catalog, "custom")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The catalog commands work without the template or a value for the required parameter.
+	const manifest = `format_version: 1
+id: custom
+compose: absent.tmpl
+parameters:
+  token: {type: string, default: synthetic-secret-marker, secret: true}
+  port: {type: integer, default: 8080, min: 1, max: 65535}
+  name: {type: string, required: true}
+  implicit_port: {type: integer, min: 1}
+`
+	if err := os.WriteFile(filepath.Join(dir, "preset.yaml"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+	if err := run([]string{"preset", "list", "--preset-dir", catalog}, &out); err != nil || out.String() != "custom\n" {
+		t.Fatalf("unexpected local list: %q, %v", &out, err)
+	}
+
+	out.Reset()
+	if err := run([]string{"preset", "show", "custom", "--preset-dir", catalog}, &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 6 || strings.Contains(out.String(), "synthetic-secret-marker") {
+		t.Fatalf("unexpected description: %q", &out)
+	}
+	for i, want := range []string{
+		"implicit_port integer true false - 1 -",
+		"name string true false - - -",
+		"port integer false false 8080 1 65535",
+		"token string false true <redacted> - -",
+	} {
+		if got := strings.Join(strings.Fields(lines[i+2]), " "); got != want {
+			t.Errorf("parameter row = %q, want %q", got, want)
+		}
+	}
+
+	entries, err := os.ReadDir(".")
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("discovery changed the project: %v, %v", entries, err)
 	}
 }

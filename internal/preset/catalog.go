@@ -1,0 +1,180 @@
+package preset
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"slices"
+)
+
+type catalog struct {
+	source fs.FS
+	local  *os.Root
+}
+
+func openCatalog(dir string) (catalog, error) {
+	if dir == "" {
+		source, err := fs.Sub(builtin, "builtin")
+		return catalog{source: source}, err
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return catalog{}, errors.New("cannot open preset catalog")
+	}
+	return catalog{source: root.FS(), local: root}, nil
+}
+
+func (c catalog) close() {
+	if c.local != nil {
+		_ = c.local.Close()
+	}
+}
+
+func (c catalog) open(id string) (fs.FS, func(), error) {
+	if c.local == nil {
+		source, err := fs.Sub(c.source, id)
+		if err != nil {
+			return nil, nil, fmt.Errorf("preset %q: not found in embedded catalog", id)
+		}
+		return source, func() {}, nil
+	}
+
+	// Root the source at the individual preset so its files cannot resolve into a sibling.
+	root, err := c.local.OpenRoot(id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("preset %q: cannot open preset directory", id)
+	}
+	return root.FS(), func() { _ = root.Close() }, nil
+}
+
+func openPreset(id, dir string) (fs.FS, func(), error) {
+	if !presetID.MatchString(id) {
+		return nil, nil, errors.New("invalid preset ID")
+	}
+
+	c, err := openCatalog(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	source, closeSource, err := c.open(id)
+	if err != nil {
+		c.close()
+		return nil, nil, err
+	}
+	return source, func() {
+		closeSource()
+		c.close()
+	}, nil
+}
+
+// List returns the sorted IDs of directories containing a regular preset.yaml.
+func List(dir string) ([]string, error) {
+	c, err := openCatalog(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer c.close()
+
+	entries, err := fs.ReadDir(c.source, ".")
+	if err != nil {
+		return nil, errors.New("cannot read preset catalog")
+	}
+
+	var ids []string
+	for _, entry := range entries {
+		id := entry.Name()
+		if !presetID.MatchString(id) || !(entry.IsDir() || entry.Type()&fs.ModeSymlink != 0) {
+			continue
+		}
+
+		source, closePreset, err := c.open(id)
+		if err != nil {
+			continue
+		}
+		info, err := fs.Stat(source, "preset.yaml")
+		closePreset()
+		if err == nil && info.Mode().IsRegular() {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+// ParameterInfo contains displayable parameter metadata. Secret values are omitted.
+type ParameterInfo struct {
+	Name       string
+	Type       string
+	Required   bool
+	Secret     bool
+	HasDefault bool
+	Default    any
+	Min        *int64
+	Max        *int64
+}
+
+// Describe reads a manifest without rendering its templates or requiring parameter values.
+func Describe(id, dir string) ([]ParameterInfo, error) {
+	source, closePreset, err := openPreset(id, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer closePreset()
+
+	config, err := readManifest(source, id)
+	if err != nil {
+		return nil, fmt.Errorf("preset %q: %w", id, err)
+	}
+
+	parameters := make([]ParameterInfo, 0, len(config.Parameters))
+	for _, name := range slices.Sorted(maps.Keys(config.Parameters)) {
+		p := config.Parameters[name]
+		if !templateKey.MatchString(name) {
+			return nil, fmt.Errorf("preset %q: invalid parameter name in preset.yaml", id)
+		}
+		switch p.Type {
+		case "string", "boolean", "integer":
+		default:
+			return nil, fmt.Errorf("preset %q: parameter %q has an invalid type", id, name)
+		}
+
+		info := ParameterInfo{
+			Name:       name,
+			Type:       p.Type,
+			Required:   p.Required && p.Default.Kind == 0,
+			Secret:     p.Secret,
+			HasDefault: p.Default.Kind != 0,
+		}
+		if info.HasDefault {
+			value, err := p.value("", false)
+			if err != nil {
+				return nil, fmt.Errorf("preset %q: parameter %q %w", id, name, err)
+			}
+			if !p.Secret {
+				info.Default = value
+			}
+		}
+
+		if p.Type == "integer" {
+			min, max, err := p.integerBounds()
+			if err != nil {
+				return nil, fmt.Errorf("preset %q: parameter %q %w", id, name, err)
+			}
+			if !info.HasDefault && p.checkIntegerBounds(0, min, max) != nil {
+				info.Required = true
+			}
+			if !p.Secret {
+				if p.Min.Kind != 0 {
+					info.Min = &min
+				}
+				if p.Max.Kind != 0 {
+					info.Max = &max
+				}
+			}
+		}
+		parameters = append(parameters, info)
+	}
+	return parameters, nil
+}

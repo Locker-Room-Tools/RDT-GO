@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -68,31 +67,11 @@ type templateData struct {
 
 // Render loads a preset from dir/ID or, when dir is empty, the embedded catalog.
 func Render(id, dir string, overrides map[string]string) (Result, error) {
-	if !presetID.MatchString(id) {
-		return Result{}, errors.New("invalid preset ID")
+	source, closePreset, err := openPreset(id, dir)
+	if err != nil {
+		return Result{}, err
 	}
-
-	var source fs.FS
-	if dir == "" {
-		embedded, err := fs.Sub(builtin, "builtin/"+id)
-		if err != nil {
-			return Result{}, fmt.Errorf("preset %q: not found in embedded catalog", id)
-		}
-		source = embedded
-	} else {
-		catalog, err := os.OpenRoot(dir)
-		if err != nil {
-			return Result{}, errors.New("cannot open preset catalog")
-		}
-		defer catalog.Close()
-
-		local, err := catalog.OpenRoot(id)
-		if err != nil {
-			return Result{}, fmt.Errorf("preset %q: cannot open preset directory", id)
-		}
-		defer local.Close()
-		source = local.FS()
-	}
+	defer closePreset()
 
 	result, err := render(source, id, overrides)
 	if err != nil {
@@ -101,23 +80,32 @@ func Render(id, dir string, overrides map[string]string) (Result, error) {
 	return result, nil
 }
 
-func render(source fs.FS, id string, overrides map[string]string) (Result, error) {
+func readManifest(source fs.FS, id string) (manifest, error) {
 	data, err := readRegular(source, "preset.yaml")
 	if err != nil {
-		return Result{}, errors.New("cannot read preset.yaml")
+		return manifest{}, errors.New("cannot read preset.yaml")
 	}
 
 	var config manifest
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&config); err != nil || decoder.Decode(new(yaml.Node)) != io.EOF {
-		return Result{}, errors.New("preset.yaml must contain one valid manifest")
+		return manifest{}, errors.New("preset.yaml must contain one valid manifest")
 	}
 
 	var version int
 	if config.FormatVersion.Kind != yaml.ScalarNode || config.FormatVersion.ShortTag() != "!!int" ||
 		config.FormatVersion.Decode(&version) != nil || version != 1 || config.ID != id {
-		return Result{}, errors.New("preset.yaml requires format_version 1 and a matching ID")
+		return manifest{}, errors.New("preset.yaml requires format_version 1 and a matching ID")
+	}
+
+	return config, nil
+}
+
+func render(source fs.FS, id string, overrides map[string]string) (Result, error) {
+	config, err := readManifest(source, id)
+	if err != nil {
+		return Result{}, err
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
@@ -238,17 +226,12 @@ func (p parameter) value(raw string, supplied bool) (any, error) {
 }
 
 func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
-	var min, max, value int64
-	if p.Min.Kind != 0 && !decodeInteger(p.Min, &min) {
-		return 0, errors.New("min must be a YAML integer within the signed 64-bit range")
-	}
-	if p.Max.Kind != 0 && !decodeInteger(p.Max, &max) {
-		return 0, errors.New("max must be a YAML integer within the signed 64-bit range")
-	}
-	if p.Min.Kind != 0 && p.Max.Kind != 0 && min > max {
-		return 0, errors.New("min must be less than or equal to max")
+	min, max, err := p.integerBounds()
+	if err != nil {
+		return 0, err
 	}
 
+	var value int64
 	if p.Default.Kind != 0 {
 		if !decodeInteger(p.Default, &value) {
 			return 0, errors.New("default must be a YAML integer within the signed 64-bit range")
@@ -261,7 +244,6 @@ func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
 	}
 
 	if supplied {
-		var err error
 		value, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil {
 			return 0, errors.New("must be an integer")
@@ -269,6 +251,21 @@ func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
 	}
 
 	return value, p.checkIntegerBounds(value, min, max)
+}
+
+func (p parameter) integerBounds() (int64, int64, error) {
+	var min, max int64
+	if p.Min.Kind != 0 && !decodeInteger(p.Min, &min) {
+		return 0, 0, errors.New("min must be a YAML integer within the signed 64-bit range")
+	}
+	if p.Max.Kind != 0 && !decodeInteger(p.Max, &max) {
+		return 0, 0, errors.New("max must be a YAML integer within the signed 64-bit range")
+	}
+	if p.Min.Kind != 0 && p.Max.Kind != 0 && min > max {
+		return 0, 0, errors.New("min must be less than or equal to max")
+	}
+
+	return min, max, nil
 }
 
 func decodeInteger(node yaml.Node, value *int64) bool {

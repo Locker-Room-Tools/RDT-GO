@@ -70,6 +70,17 @@ Set `domain` to a public hostname to use Caddy's automatic HTTPS. Point its DNS 
 
 ## Preset catalog
 
+List the available preset IDs and see which parameters a preset accepts.
+
+```sh
+./bin/rdt preset list
+./bin/rdt preset show nginx-proxy
+./bin/rdt preset list --preset-dir ./examples/presets
+./bin/rdt preset show example-web --preset-dir ./examples/presets
+```
+
+`list` prints one ID per line in alphabetical order. `show` reads the manifest and prints parameter types, required values, declared defaults, and integer bounds. A dash in the default column means the manifest declares no default. Secret defaults are redacted. Both commands work without a Compose project or Docker.
+
 The Go binary includes all 32 preset IDs from Python 2.1.1 at `82cd9bf`, plus `caddy`, `nats`, and `wiremock`.
 
 | Category | Presets |

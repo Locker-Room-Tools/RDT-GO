@@ -13,6 +13,8 @@ import (
 
 const usage = `Usage:
   rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--set key=value]... [--dry-run]
+  rdt preset list [--preset-dir <dir>]
+  rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [--set key=value]... [--preset-dir <dir>]
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--dry-run]`
 
@@ -26,6 +28,13 @@ func main() {
 func run(args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "compose" {
 		return runCompose(args[1:], out)
+	}
+
+	if len(args) > 1 && args[0] == "preset" {
+		switch args[1] {
+		case "list", "show":
+			return runPresetDiscovery(args[1:], out)
+		}
 	}
 
 	command := "add"
