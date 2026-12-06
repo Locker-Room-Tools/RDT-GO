@@ -24,7 +24,7 @@ func callJSON(t *testing.T, args ...string) (decodedResponse, error) {
 	t.Helper()
 
 	var out bytes.Buffer
-	runErr := run(append([]string{"--json"}, args...), &out)
+	runErr := run(append([]string{"--json"}, args...), nil, &out)
 	var response decodedResponse
 	if err := json.Unmarshal(out.Bytes(), &response); err != nil {
 		t.Fatalf("expected one JSON response, got %q: %v", out.String(), err)

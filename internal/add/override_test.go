@@ -19,7 +19,7 @@ func TestAddToOverride(t *testing.T) {
 	override := "services:\n  # local settings\n  app:\n    environment: [DEBUG=1]\n"
 	writeFixture(t, paths.Base, base)
 	writeFixture(t, paths.Output, override)
-	args := map[string]string{"config_dir": "./monitor"}
+	args := map[string]any{"config_dir": "./monitor"}
 	config := filepath.Join(dir, "monitor", "prometheus.yml")
 
 	var diff bytes.Buffer

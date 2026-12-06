@@ -9,19 +9,20 @@ import (
 	"strings"
 
 	"rdt/internal/add"
+	"rdt/internal/preset"
 )
 
 const usage = `Usage:
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--set key=value]... [--dry-run]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [[--set key=value]... | --params-stdin] [--dry-run]
   rdt preset list [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
-  rdt preset validate <preset> [--set key=value]... [--preset-dir <dir>]
+  rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--dry-run]
   rdt --json <command> ...`
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 		var reported *reportedError
 		if errors.As(err, &reported) {
 			os.Exit(reported.exitCode)
@@ -31,13 +32,13 @@ func main() {
 	}
 }
 
-func run(args []string, out io.Writer) error {
+func run(args []string, input io.Reader, out io.Writer) error {
 	jsonMode := len(args) > 0 && args[0] == "--json"
 	if jsonMode {
 		args = args[1:]
 	}
 
-	result, err := execute(args)
+	result, err := execute(args, input)
 	if jsonMode {
 		return writeJSONResponse(out, result, err)
 	}
@@ -47,7 +48,7 @@ func run(args []string, out io.Writer) error {
 	return result.writeText(out)
 }
 
-func execute(args []string) (commandResult, error) {
+func execute(args []string, input io.Reader) (commandResult, error) {
 	if len(args) > 0 && args[0] == "compose" {
 		return runCompose(args[1:])
 	}
@@ -87,7 +88,8 @@ func execute(args []string) (commandResult, error) {
 		flags.BoolVar(&dryRun, "dry-run", false, "show the proposed diff")
 	}
 
-	overrides := make(map[string]string)
+	paramsStdin := flags.Bool("params-stdin", false, "read one JSON object from stdin")
+	overrides := make(map[string]any)
 	var overrideErr error
 	flags.Func("set", "override a parameter with key=value", func(input string) error {
 		key, value, ok := strings.Cut(input, "=")
@@ -95,7 +97,7 @@ func execute(args []string) (commandResult, error) {
 			overrideErr = invalidArguments("--set expects key=value")
 			return overrideErr
 		}
-		overrides[key] = value
+		overrides[key] = preset.TextValue(value)
 		return nil
 	})
 
@@ -112,23 +114,36 @@ func execute(args []string) (commandResult, error) {
 		return nil, invalidArguments("unexpected positional arguments. " + usage)
 	}
 
+	if *paramsStdin && len(overrides) != 0 {
+		return nil, invalidArguments("--params-stdin cannot be combined with --set")
+	}
+	if command == "add" {
+		if paths.Output == "" {
+			return nil, invalidArguments("empty Compose path. " + usage)
+		}
+		var baseSet, outputSet bool
+		flags.Visit(func(f *flag.Flag) {
+			baseSet = baseSet || f.Name == "base"
+			outputSet = outputSet || f.Name == "f"
+		})
+		if baseSet && (paths.Base == "" || !outputSet) {
+			return nil, invalidArguments("--base requires an existing Compose path and an explicit -f override path")
+		}
+	}
+
+	if *paramsStdin {
+		params, err := readParams(input)
+		if err != nil {
+			return nil, err
+		}
+		overrides = params
+	}
+
 	if command == "validate" {
 		if err := add.ValidatePreset(args[1], *presetDir, overrides); err != nil {
 			return nil, err
 		}
 		return validationResult{Preset: args[1], Valid: true}, nil
-	}
-
-	if paths.Output == "" {
-		return nil, invalidArguments("empty Compose path. " + usage)
-	}
-	var baseSet, outputSet bool
-	flags.Visit(func(f *flag.Flag) {
-		baseSet = baseSet || f.Name == "base"
-		outputSet = outputSet || f.Name == "f"
-	})
-	if baseSet && (paths.Base == "" || !outputSet) {
-		return nil, invalidArguments("--base requires an existing Compose path and an explicit -f override path")
 	}
 
 	return mutationResult(add.Run(paths, args[1], *presetDir, overrides, dryRun))

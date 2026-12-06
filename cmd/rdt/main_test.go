@@ -51,7 +51,7 @@ func TestRun(t *testing.T) {
 				args = append(args, "-f", filepath.Join(t.TempDir(), "compose.yaml"))
 
 			}
-			err := run(args, &output)
+			err := run(args, nil, &output)
 			if tc.want == "" {
 				if err != nil || output.Len() == 0 {
 					t.Fatalf("expected output and no error, got %q, %v", &output, err)
@@ -95,19 +95,19 @@ files:
 
 	args := []string{"preset", "validate", "custom", "--preset-dir", catalog}
 	var out bytes.Buffer
-	if err := run(args, &out); err == nil || !strings.Contains(err.Error(), `parameter "name" is required`) || out.Len() != 0 {
+	if err := run(args, nil, &out); err == nil || !strings.Contains(err.Error(), `parameter "name" is required`) || out.Len() != 0 {
 		t.Fatalf("want required parameter error without output, got %v and %q", err, out.String())
 	}
 
 	const secret = "synthetic-secret-marker"
 	args = append(args, "--set", "name="+secret)
-	if err := run(args, &out); err != nil || out.String() != "Preset \"custom\" is valid.\n" {
+	if err := run(args, nil, &out); err != nil || out.String() != "Preset \"custom\" is valid.\n" {
 		t.Fatalf("want project-independent success, got %v and %q", err, out.String())
 	}
 
 	out.Reset()
 	writeFixture(templatePath, "services:\n  {{ quote .Params.name }}: {}\n  {{ quote .Params.name }}: {}\n")
-	if err := run(args, &out); err == nil || !strings.Contains(err.Error(), "cannot process Compose") ||
+	if err := run(args, nil, &out); err == nil || !strings.Contains(err.Error(), "cannot process Compose") ||
 		strings.Contains(err.Error(), secret) || out.Len() != 0 {
 		t.Fatalf("want secret-safe Compose error without output, got %v and %q", err, out.String())
 	}
@@ -148,12 +148,12 @@ parameters:
 	}
 
 	var out bytes.Buffer
-	if err := run([]string{"preset", "list", "--preset-dir", catalog}, &out); err != nil || out.String() != "custom\n" {
+	if err := run([]string{"preset", "list", "--preset-dir", catalog}, nil, &out); err != nil || out.String() != "custom\n" {
 		t.Fatalf("unexpected local list: %q, %v", &out, err)
 	}
 
 	out.Reset()
-	if err := run([]string{"preset", "show", "custom", "--preset-dir", catalog}, &out); err != nil {
+	if err := run([]string{"preset", "show", "custom", "--preset-dir", catalog}, nil, &out); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")

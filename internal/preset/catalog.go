@@ -148,7 +148,7 @@ func Describe(id, dir string) ([]ParameterInfo, error) {
 			HasDefault: p.Default.Kind != 0,
 		}
 		if info.HasDefault {
-			value, err := p.value("", false)
+			value, err := p.value(nil, false)
 			if err != nil {
 				return nil, fmt.Errorf("preset %q: parameter %q %w", id, name, err)
 			}

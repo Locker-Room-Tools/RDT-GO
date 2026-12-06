@@ -58,6 +58,41 @@ env -i PATH= "$rdt" add example-web --preset-dir "$presets" -f "$workspace/examp
 test -s "$workspace/example-config/default.conf"
 grep -Fq './example-config/default.conf' "$workspace/example.yaml"
 
+mkdir "$workspace/stdin-project"
+stdin_project="$workspace/stdin-project"
+printf '%s\n' '{"port":8187,"config_dir":"./stdin-config"}' | \
+    env -i PATH= "$rdt" --json add example-web --preset-dir "$presets" -f "$stdin_project/compose.yaml" \
+        --params-stdin --dry-run > "$stdin_project/plan.json" 2> "$stdin_project/rdt.err"
+grep -Fq '"status":"planned"' "$stdin_project/plan.json"
+grep -Fq '8187:80' "$stdin_project/plan.json"
+test ! -e "$stdin_project/compose.yaml"
+test ! -e "$stdin_project/stdin-config"
+test ! -s "$stdin_project/rdt.err"
+
+printf '%s\n' '{"port":8187,"config_dir":"./stdin-config"}' | \
+    env -i PATH= "$rdt" --json add example-web --preset-dir "$presets" -f "$stdin_project/compose.yaml" \
+        --params-stdin > "$stdin_project/applied.json"
+grep -Fq '"status":"applied"' "$stdin_project/applied.json"
+test -s "$stdin_project/stdin-config/default.conf"
+grep -Fq './stdin-config/default.conf' "$stdin_project/compose.yaml"
+
+printf '%s\n' '{"port":6380,"publish":true}' | env -i PATH= "$rdt" --json preset validate redis --params-stdin \
+    > "$stdin_project/validated.json"
+grep -Fxq '{"schema_version":1,"ok":true,"result":{"preset":"redis","valid":true}}' "$stdin_project/validated.json"
+
+status=0
+printf '%s\n' '{} {"image":"synthetic-stdin-private-token"}' | \
+    env -i PATH= "$rdt" --json add redis -f "$stdin_project/rejected.yaml" --params-stdin \
+        > "$stdin_project/rejected.json" 2> "$stdin_project/rdt.err" || status=$?
+test "$status" -eq 2
+grep -Fq '"code":"invalid_arguments"' "$stdin_project/rejected.json"
+test ! -e "$stdin_project/rejected.yaml"
+test ! -s "$stdin_project/rdt.err"
+if grep -Fq 'synthetic-stdin-private-token' "$stdin_project/rejected.json"; then
+    printf '%s\n' 'An invalid JSON input exposed a supplied value.' >&2
+    exit 1
+fi
+
 env -i PATH= "$rdt" add postgres -f "$workspace/postgres.yaml"
 grep -Fq '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}' "$workspace/postgres.yaml"
 status=0
@@ -315,6 +350,7 @@ ENV
         fi
     done
     docker compose -f "$workspace/example.yaml" config --quiet
+    docker compose -f "$stdin_project/compose.yaml" config --quiet
     docker compose -f "$workspace/rabbit-rpc.yaml" config --quiet
     docker compose -f "$workspace/caddy-public.yaml" config --quiet
     docker compose -f "$workspace/jetstream.yaml" config --quiet

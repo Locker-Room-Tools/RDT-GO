@@ -10,7 +10,7 @@ import (
 )
 
 // ValidatePreset checks a preset independently of any project.
-func ValidatePreset(id, presetDir string, overrides map[string]string) error {
+func ValidatePreset(id, presetDir string, overrides map[string]any) error {
 	result, err := preset.Render(id, presetDir, overrides)
 	if err != nil {
 		return &Failure{Kind: PresetFailure, Err: err}
@@ -28,7 +28,7 @@ type ComposeFiles struct {
 }
 
 // Run plans or applies an addition and returns its affected files.
-func Run(paths ComposeFiles, id, presetDir string, overrides map[string]string, dryRun bool) (ChangeResult, error) {
+func Run(paths ComposeFiles, id, presetDir string, overrides map[string]any, dryRun bool) (ChangeResult, error) {
 	result, err := preset.Render(id, presetDir, overrides)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}

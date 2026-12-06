@@ -10,7 +10,7 @@ import (
 )
 
 func TestPostgres(t *testing.T) {
-	result, err := Render("postgres", "", map[string]string{"port": "15432"})
+	result, err := Render("postgres", "", map[string]any{"port": TextValue("15432")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +55,8 @@ func TestMountUsesRenderedFile(t *testing.T) {
 		{"example-web", filepath.Join("..", "..", "examples", "presets"), "default.conf", "/etc/nginx/conf.d/default.conf", `return 200 "Hello from example-web\n";`},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
-			result, err := Render(tc.id, tc.catalog, map[string]string{
-				"config_dir": "./custom", "image": "nginx:1.28-alpine", "port": "8081",
+			result, err := Render(tc.id, tc.catalog, map[string]any{
+				"config_dir": "./custom", "image": "nginx:1.28-alpine", "port": int64(8081),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -98,19 +98,19 @@ const localManifest = "format_version: 1\nid: local\ncompose: service.tmpl\n"
 func TestValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name, manifest, compose, want string
-		overrides                     map[string]string
+		overrides                     map[string]any
 	}{
 		{name: "version", manifest: strings.Replace(localManifest, "version: 1", "version: 2", 1), want: "format_version"},
 		{name: "unknown field", manifest: localManifest + "hooks: {}\n", want: "valid manifest"},
 		{name: "multiple documents", manifest: localManifest + "---\n{}\n", want: "valid manifest"},
 		{name: "missing required", manifest: localManifest + "parameters: {port: {type: integer, required: true}}", want: "is required"},
-		{name: "strict default", manifest: localManifest + "parameters: {port: {type: integer, default: '42'}}", want: "default must be a YAML integer", overrides: map[string]string{"port": "42"}},
-		{name: "strict boolean", manifest: localManifest + "parameters: {enabled: {type: boolean}}", want: "must be a boolean", overrides: map[string]string{"enabled": "hidden-value"}},
-		{name: "unknown override", manifest: localManifest, want: "unknown parameter", overrides: map[string]string{"other": "hidden-value"}},
+		{name: "strict default", manifest: localManifest + "parameters: {port: {type: integer, default: '42'}}", want: "default must be a YAML integer", overrides: map[string]any{"port": TextValue("42")}},
+		{name: "strict boolean", manifest: localManifest + "parameters: {enabled: {type: boolean}}", want: "must be a boolean", overrides: map[string]any{"enabled": TextValue("hidden-value")}},
+		{name: "unknown override", manifest: localManifest, want: "unknown parameter", overrides: map[string]any{"other": "hidden-value"}},
 		{name: "missing template key", manifest: localManifest, compose: "\n{{ .Params.missing }}", want: `template "service.tmpl": cannot execute template at line 2`},
 		{name: "template syntax", manifest: localManifest, compose: "\n\n{{ hiddenValue }}", want: `template "service.tmpl": invalid template syntax at line 3`},
-		{name: "secret path", manifest: localManifest + "parameters: {token: {type: string, secret: true}}\nfiles: {output: {source: service.tmpl, path: '{{ .Params.token }}'}}", want: "preset.yaml files.output.path: cannot execute template at line 1", overrides: map[string]string{"token": "hidden-value"}},
-		{name: "secret template error", manifest: localManifest + "parameters: {token: {type: string, secret: true}}", compose: "{{ call .Params.token }}", want: "cannot execute template", overrides: map[string]string{"token": "hidden-value"}},
+		{name: "secret path", manifest: localManifest + "parameters: {token: {type: string, secret: true}}\nfiles: {output: {source: service.tmpl, path: '{{ .Params.token }}'}}", want: "preset.yaml files.output.path: cannot execute template at line 1", overrides: map[string]any{"token": "hidden-value"}},
+		{name: "secret template error", manifest: localManifest + "parameters: {token: {type: string, secret: true}}", compose: "{{ call .Params.token }}", want: "cannot execute template", overrides: map[string]any{"token": "hidden-value"}},
 		{name: "duplicate normalized path", manifest: localManifest + "files: {a: {source: service.tmpl, path: './file'}, b: {source: service.tmpl, path: file}}", want: "duplicate file output path"},
 		{name: "overlapping paths", manifest: localManifest + "files: {a: {source: service.tmpl, path: file}, b: {source: service.tmpl, path: file/child}}", want: "contains another file output path"},
 	} {
@@ -154,9 +154,9 @@ func TestIntegerBounds(t *testing.T) {
 			manifest := localManifest + "parameters: {port: {" + tc.declaration + "}}\n"
 			catalog := localPreset(t, manifest, "{{ .Params.port }}")
 
-			overrides := make(map[string]string)
+			overrides := make(map[string]any)
 			if tc.input != "" {
-				overrides["port"] = tc.input
+				overrides["port"] = TextValue(tc.input)
 			}
 
 			result, err := Render("local", catalog, overrides)
@@ -184,7 +184,7 @@ func TestRejectsUnsafeOutputPaths(t *testing.T) {
 	catalog := localPreset(t, manifest, "")
 	for _, name := range []string{"", ".", "../hidden-value", "sub/../hidden-value", "/hidden-value", `C:\hidden-value`, "C:/hidden-value", "${hidden-value}/file", "hidden-value\n"} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Render("local", catalog, map[string]string{"output": name})
+			_, err := Render("local", catalog, map[string]any{"output": name})
 			if err == nil || !strings.Contains(err.Error(), "invalid output path") || strings.Contains(err.Error(), "hidden-value") {
 				t.Fatalf("expected safe output-path error, got %v", err)
 			}
@@ -197,7 +197,7 @@ func TestSecretAndYAMLQuote(t *testing.T) {
 	catalog := localPreset(t, manifest, "token: {{ .Params.token | quote }}\nenabled: {{ .Params.enabled }}\n")
 
 	token := "on: # \"quoted\"\nnull\t\\\u0001"
-	result, err := Render("local", catalog, map[string]string{"token": token})
+	result, err := Render("local", catalog, map[string]any{"token": token})
 	if err != nil {
 		t.Fatal(err)
 	}

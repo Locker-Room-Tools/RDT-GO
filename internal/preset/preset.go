@@ -65,8 +65,11 @@ type templateData struct {
 	Files  map[string]string
 }
 
+// TextValue is an override supplied in text form, such as a CLI key=value flag.
+type TextValue string
+
 // Render loads a preset from dir/ID or, when dir is empty, the embedded catalog.
-func Render(id, dir string, overrides map[string]string) (Result, error) {
+func Render(id, dir string, overrides map[string]any) (Result, error) {
 	source, closePreset, err := openPreset(id, dir)
 	if err != nil {
 		return Result{}, err
@@ -102,7 +105,7 @@ func readManifest(source fs.FS, id string) (manifest, error) {
 	return config, nil
 }
 
-func render(source fs.FS, id string, overrides map[string]string) (Result, error) {
+func render(source fs.FS, id string, overrides map[string]any) (Result, error) {
 	config, err := readManifest(source, id)
 	if err != nil {
 		return Result{}, err
@@ -110,7 +113,10 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		if _, ok := config.Parameters[key]; !ok {
-			return Result{}, fmt.Errorf("unknown parameter %q", key)
+			if _, text := overrides[key].(TextValue); text {
+				return Result{}, fmt.Errorf("unknown parameter %q", key)
+			}
+			return Result{}, errors.New("unknown parameter in supplied object")
 		}
 	}
 
@@ -185,7 +191,7 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 	return result, nil
 }
 
-func (p parameter) value(raw string, supplied bool) (any, error) {
+func (p parameter) value(raw any, supplied bool) (any, error) {
 	var tag string
 	var value any
 	switch p.Type {
@@ -214,18 +220,27 @@ func (p parameter) value(raw string, supplied bool) (any, error) {
 		return value, nil
 	}
 
-	switch p.Type {
-	case "string":
-		return raw, nil
-	case "boolean":
+	switch raw := raw.(type) {
+	case TextValue:
+		if p.Type == "string" {
+			return string(raw), nil
+		}
 		if raw == "true" || raw == "false" {
 			return raw == "true", nil
+		}
+	case string:
+		if p.Type == "string" {
+			return raw, nil
+		}
+	case bool:
+		if p.Type == "boolean" {
+			return raw, nil
 		}
 	}
 	return nil, fmt.Errorf("must be a %s", p.Type)
 }
 
-func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
+func (p parameter) integerValue(raw any, supplied bool) (int64, error) {
 	min, max, err := p.integerBounds()
 	if err != nil {
 		return 0, err
@@ -244,8 +259,15 @@ func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
 	}
 
 	if supplied {
-		value, err = strconv.ParseInt(raw, 10, 64)
-		if err != nil {
+		switch raw := raw.(type) {
+		case int64:
+			value = raw
+		case TextValue:
+			value, err = strconv.ParseInt(string(raw), 10, 64)
+			if err != nil {
+				return 0, errors.New("must be an integer")
+			}
+		default:
 			return 0, errors.New("must be an integer")
 		}
 	}

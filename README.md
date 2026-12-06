@@ -181,6 +181,19 @@ Put the global `--json` flag before the command to receive one JSON document on 
 ./bin/rdt --json compose override app --base compose.yaml -f compose.dev.yaml --clear-ports
 ```
 
+Supply preset overrides to `add` or `preset validate` through stdin with `--params-stdin`.
+
+```sh
+printf '%s\n' '{"port":8187,"config_dir":"./proxy"}' |
+  ./bin/rdt --json add nginx-proxy -f compose.yaml --params-stdin --dry-run
+printf '%s\n' '{"port":6380,"publish":true}' |
+  ./bin/rdt --json preset validate redis --params-stdin
+```
+
+Stdin accepts one UTF-8 JSON object up to 64 KiB, including whitespace. Use native JSON strings, booleans and signed 64-bit integers written without fractions or exponents. Duplicate keys, trailing JSON and extra fields are errors. Each command accepts one parameter source, selected with `--params-stdin` or `--set`. Both sources use the preset manifest to validate types, defaults and bounds.
+
+Values read from stdin stay out of process arguments. Mark secrets with `secret: true` so previews are redacted. A template can still write a supplied value to project files. Use Compose environment references for service credentials.
+
 Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a `result` object.
 
 | Command | Result fields |
@@ -208,6 +221,13 @@ Failures have `ok: false` and an `error` with a stable `code` and a human-readab
 | `operation_error` | An uncategorized command failure. |
 
 Use `--dry-run` to preview a mutation without writing. Its diff redacts existing text on changed lines and hides rendered values for secret-bearing presets. JSON responses use the same redaction rules as text output.
+
+## Roadmap
+
+- **Safe removal.** Preview the diff and report dependents before changing the selected Compose file. Distinguish removal of an override entry from removal of the service in the merged project.
+- **Wizard.** Read fields, types and defaults from the selected preset's manifest. Pass answers to the shared core and show the plan before applying.
+- **MCP.** Offer an optional `rdt-mcp` executable that the client explicitly starts over stdio. Its tools call the same core operations as the CLI. Keep MCP SDK dependencies in the optional executable. The ordinary `rdt` binary stays standalone and foreground-only.
+- **Public RPC.** Choose the protocol and transport with the first integration that needs them. Evaluate JSON-RPC over stdio for a client that starts the process, and Protobuf/gRPC for integrations that need an explicit contract and generated typed clients. Type requests, responses and errors at the protocol boundary. Keep custom preset fields dynamic and validate their values against the manifest. [JSON-RPC specification](https://www.jsonrpc.org/specification), [gRPC introduction](https://grpc.io/docs/what-is-grpc/introduction/).
 
 ## Verify locally
 

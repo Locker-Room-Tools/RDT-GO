@@ -115,7 +115,7 @@ func TestNginxArtifactUsesCustomPath(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "compose.yaml")
 	custom := filepath.Join(root, "custom", "nginx.conf")
-	overrides := map[string]string{"config_dir": "./custom"}
+	overrides := map[string]any{"config_dir": "./custom"}
 
 	var diff bytes.Buffer
 	if err := runWithDiff(ComposeFiles{Output: path}, "nginx-proxy", "", overrides, true, &diff); err != nil {
@@ -166,7 +166,7 @@ func TestArtifactCannotEscapeProject(t *testing.T) {
 
 			compose := filepath.Join(project, "compose.yaml")
 			for _, dryRun := range []bool{false, true} {
-				if err := runWithDiff(ComposeFiles{Output: compose}, "nginx-proxy", "", map[string]string{"config_dir": path}, dryRun, &bytes.Buffer{}); err == nil {
+				if err := runWithDiff(ComposeFiles{Output: compose}, "nginx-proxy", "", map[string]any{"config_dir": path}, dryRun, &bytes.Buffer{}); err == nil {
 					t.Fatalf("accepted unsafe artifact path %q", path)
 				}
 			}
@@ -194,7 +194,8 @@ func TestRenderErrorsAndSecretsDoNotWrite(t *testing.T) {
 	original := "services: {old: {image: busybox, environment: [OLD=existing-private]}}\n"
 	writeFixture(t, compose, original)
 
-	options := map[string]string{"token": "user-private-value"}
+	const token = "user-private-value"
+	options := map[string]any{"token": token}
 	var diff bytes.Buffer
 	if err := runWithDiff(ComposeFiles{Output: compose}, "private", catalog, options, true, &diff); err != nil {
 		t.Fatal(err)
@@ -215,7 +216,7 @@ func TestRenderErrorsAndSecretsDoNotWrite(t *testing.T) {
 		diff.Reset()
 		err := runWithDiff(ComposeFiles{Output: compose}, "private", catalog, options, dryRun, &diff)
 		if err == nil || !strings.Contains(err.Error(), `template "config.tmpl": cannot execute template at line 2`) ||
-			strings.Contains(err.Error(), options["token"]) || strings.Contains(err.Error(), ".Params.unknown") || diff.Len() != 0 {
+			strings.Contains(err.Error(), token) || strings.Contains(err.Error(), ".Params.unknown") || diff.Len() != 0 {
 			t.Fatalf("want safe render error and no output, got %v and %q", err, &diff)
 		}
 	}
@@ -273,7 +274,7 @@ func requireMissing(t *testing.T, path string) {
 	}
 }
 
-func runWithDiff(paths ComposeFiles, id, presetDir string, overrides map[string]string, dryRun bool, diff *bytes.Buffer) error {
+func runWithDiff(paths ComposeFiles, id, presetDir string, overrides map[string]any, dryRun bool, diff *bytes.Buffer) error {
 	result, err := Run(paths, id, presetDir, overrides, dryRun)
 	diff.WriteString(result.Diff)
 	return err
