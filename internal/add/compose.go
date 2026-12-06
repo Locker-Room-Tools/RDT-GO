@@ -17,21 +17,13 @@ type insertion struct {
 	data   []byte
 }
 
-func mergeCompose(original, fragment []byte) ([]byte, []insertion, error) {
-	bom := []byte{0xef, 0xbb, 0xbf}
-	if bytes.HasPrefix(original, bom) {
-		merged, edits, err := mergeCompose(original[len(bom):], fragment)
-		for i := range edits {
-			edits[i].offset += len(bom)
-		}
-		return append(bom, merged...), edits, err
-	}
+func validateFragment(fragment []byte) (*yaml.Node, error) {
 	incoming, err := parseMapping(fragment)
 	if err != nil {
-		return nil, nil, fmt.Errorf("preset Compose fragment: %w", err)
+		return nil, fmt.Errorf("preset Compose fragment: %w", err)
 	}
 	if incoming == nil {
-		return nil, nil, errors.New("preset Compose fragment is empty")
+		return nil, errors.New("preset Compose fragment is empty")
 	}
 	serviceCount := 0
 	if err := eachEntry(incoming, func(key, section *yaml.Node) error {
@@ -59,12 +51,27 @@ func mergeCompose(original, fragment []byte) ([]byte, []insertion, error) {
 		}
 		return nil
 	}); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if serviceCount != 1 {
-		return nil, nil, errors.New("preset must define exactly one Compose service")
+		return nil, errors.New("preset must define exactly one Compose service")
 	}
+	return incoming, nil
+}
 
+func mergeCompose(original, fragment []byte) ([]byte, []insertion, error) {
+	bom := []byte{0xef, 0xbb, 0xbf}
+	if bytes.HasPrefix(original, bom) {
+		merged, edits, err := mergeCompose(original[len(bom):], fragment)
+		for i := range edits {
+			edits[i].offset += len(bom)
+		}
+		return append(bom, merged...), edits, err
+	}
+	incoming, err := validateFragment(fragment)
+	if err != nil {
+		return nil, nil, err
+	}
 	current, err := parseMapping(original)
 	if err != nil {
 		return nil, nil, fmt.Errorf("existing Compose: %w", err)

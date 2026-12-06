@@ -34,6 +34,14 @@ Compose requires `RABBITMQ_USER` and `RABBITMQ_PASSWORD` when starting RabbitMQ 
 
 `--preset-dir` selects a catalog. The requested ID resolves to a subdirectory within that catalog. To add a preset, create a directory containing `preset.yaml` and the referenced templates. Use the same structure under `internal/preset/builtin/` to embed it on the next build. The local example shows the complete layout.
 
+Check a preset in memory before adding it. The command accepts the same catalog and parameter overrides as `rdt add`.
+
+```sh
+./bin/rdt preset validate example-web --preset-dir ./examples/presets --set port=8181
+```
+
+Validation checks the manifest, parameter values, artifact paths, rendering and Compose fragment structure. For the full Docker Compose check, generate the project in a temporary directory and run `docker compose -f <compose-file> config --quiet` on it. Use `rdt add --dry-run` with the target project to check conflicts.
+
 A v1 manifest declares `format_version: 1`, a matching `id`, a `compose` template, optional `parameters`, and optional `files`. Parameters declare `type: string|integer|boolean` and may have a typed YAML `default`, `required: true`, or `secret: true`. Required parameters need a value when no default is declared. Optional parameters without a default use the zero value of their type. Overrides use repeated `--set key=value` flags, with the last value winning for a key. Boolean overrides are `true` or `false`. Integers are base 10.
 
 Integer declarations can set inclusive `min` and `max` limits, for example `port: {type: integer, default: 8080, min: 1, max: 65535}`. Specify either limit on its own or both together. The default and the resolved value must fall within the limits.

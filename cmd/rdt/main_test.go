@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +16,11 @@ func TestRun(t *testing.T) {
 	}{
 		{"help", []string{"--help"}, ""},
 		{"command help", []string{"add", "--help"}, ""},
+		{"preset help", []string{"preset", "--help"}, ""},
+		{"validate help", []string{"preset", "validate", "--help"}, ""},
+		{"missing preset", []string{"preset", "validate"}, "Usage:"},
+		{"validate rejects project flags", []string{"preset", "validate", "postgres", "-f", "other.yaml"}, "invalid validate flags"},
+		{"validate checks bounds", []string{"preset", "validate", "postgres", "--set", "port=70000"}, "must be between 1 and 65535"},
 		{"flag help", []string{"add", "postgres", "--help"}, ""},
 		{"unknown command", []string{"list"}, "Usage:"},
 		{"unknown flag", []string{"add", "postgres", "--unknown"}, "invalid add flags"},
@@ -37,5 +43,62 @@ func TestRun(t *testing.T) {
 				t.Fatalf("expected error containing %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestPresetValidate(t *testing.T) {
+	root, catalog := t.TempDir(), t.TempDir()
+	t.Chdir(root)
+
+	writeFixture := func(path, contents string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const invalidProject = "services: [\n"
+	writeFixture("compose.yaml", invalidProject)
+	writeFixture("config.txt", "already here\n")
+	writeFixture(filepath.Join(catalog, "custom/preset.yaml"), `format_version: 1
+id: custom
+compose: compose.tmpl
+parameters:
+  name: {type: string, required: true, secret: true}
+files:
+  config: {source: config.tmpl, path: config.txt}
+`)
+	writeFixture(filepath.Join(catalog, "custom/config.tmpl"), "{{ .Params.name }}\n")
+	templatePath := filepath.Join(catalog, "custom/compose.tmpl")
+	writeFixture(templatePath, "services:\n  custom: {image: alpine}\n")
+
+	args := []string{"preset", "validate", "custom", "--preset-dir", catalog}
+	var out bytes.Buffer
+	if err := run(args, &out); err == nil || !strings.Contains(err.Error(), `parameter "name" is required`) || out.Len() != 0 {
+		t.Fatalf("want required parameter error without output, got %v and %q", err, out.String())
+	}
+	const secret = "synthetic-secret-marker"
+	args = append(args, "--set", "name="+secret)
+	if err := run(args, &out); err != nil || out.String() != "Preset \"custom\" is valid.\n" {
+		t.Fatalf("want project-independent success, got %v and %q", err, out.String())
+	}
+	out.Reset()
+	writeFixture(templatePath, "services:\n  {{ quote .Params.name }}: {}\n  {{ quote .Params.name }}: {}\n")
+	if err := run(args, &out); err == nil || !strings.Contains(err.Error(), "cannot process Compose") ||
+		strings.Contains(err.Error(), secret) || out.Len() != 0 {
+		t.Fatalf("want secret-safe Compose error without output, got %v and %q", err, out.String())
+	}
+
+	for path, want := range map[string]string{"compose.yaml": invalidProject, "config.txt": "already here\n"} {
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != want {
+			t.Fatalf("validation changed %s: %v, %q", path, err, data)
+		}
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("validation left unexpected entries: %v, %v", entries, err)
 	}
 }

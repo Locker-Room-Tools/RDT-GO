@@ -11,6 +11,16 @@ import (
 	"rdt/internal/preset"
 )
 
+// ValidatePreset checks a preset independently of any project.
+func ValidatePreset(id, presetDir string, overrides map[string]string) error {
+	result, err := preset.Render(id, presetDir, overrides)
+	if err != nil {
+		return err
+	}
+	_, err = validateFragment(result.Compose)
+	return safeComposeError(err, result.HasSecrets)
+}
+
 func Run(path, id, presetDir string, overrides map[string]string, dryRun bool, output io.Writer) error {
 	result, err := preset.Render(id, presetDir, overrides)
 	if err != nil {
@@ -29,10 +39,7 @@ func Run(path, id, presetDir string, overrides map[string]string, dryRun bool, o
 	}
 	merged, edits, err := mergeCompose(original, result.Compose)
 	if err != nil {
-		if result.HasSecrets {
-			return errors.New("cannot merge Compose for a secret-bearing preset")
-		}
-		return err
+		return safeComposeError(err, result.HasSecrets)
 	}
 	if err := checkArtifacts(root, name, result.Files); err != nil {
 		return err
@@ -48,6 +55,13 @@ func Run(path, id, presetDir string, overrides map[string]string, dryRun bool, o
 	}
 
 	return apply(root, name, original, info, merged, result.Files, result.HasSecrets)
+}
+
+func safeComposeError(err error, secret bool) error {
+	if err != nil && secret {
+		return errors.New("cannot process Compose for a secret-bearing preset")
+	}
+	return err
 }
 
 func readCompose(root *os.Root, name string) ([]byte, os.FileInfo, error) {

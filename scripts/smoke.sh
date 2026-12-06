@@ -6,6 +6,15 @@ presets=$2
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
 
+for manifest in "$(dirname "$0")"/../internal/preset/builtin/*/preset.yaml; do
+    directory=${manifest%/preset.yaml}
+    env -i PATH= "$rdt" preset validate "${directory##*/}"
+done
+for manifest in "$presets"/*/preset.yaml; do
+    directory=${manifest%/preset.yaml}
+    env -i PATH= "$rdt" preset validate "${directory##*/}" --preset-dir "$presets"
+done
+
 env -i PATH= "$rdt" add example-web --preset-dir "$presets" -f "$workspace/example.yaml" \
     --set image=nginx:stable-alpine --set port=8181 --set config_dir=./example-config
 test -s "$workspace/example-config/default.conf"
