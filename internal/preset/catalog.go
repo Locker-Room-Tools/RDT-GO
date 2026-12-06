@@ -83,7 +83,7 @@ func List(dir string) ([]string, error) {
 		return nil, errors.New("cannot read preset catalog")
 	}
 
-	var ids []string
+	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		id := entry.Name()
 		if !presetID.MatchString(id) || !(entry.IsDir() || entry.Type()&fs.ModeSymlink != 0) {
@@ -105,14 +105,14 @@ func List(dir string) ([]string, error) {
 
 // ParameterInfo contains displayable parameter metadata. Secret values are omitted.
 type ParameterInfo struct {
-	Name       string
-	Type       string
-	Required   bool
-	Secret     bool
-	HasDefault bool
-	Default    any
-	Min        *int64
-	Max        *int64
+	Name       string `json:"name"`
+	Type       string `json:"type"`
+	Required   bool   `json:"required"`
+	Secret     bool   `json:"secret"`
+	HasDefault bool   `json:"has_default"`
+	Default    any    `json:"default,omitempty"`
+	Min        *int64 `json:"min,omitempty"`
+	Max        *int64 `json:"max,omitempty"`
 }
 
 // Describe reads a manifest without rendering its templates or requiring parameter values.

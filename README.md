@@ -158,6 +158,41 @@ Rendering errors identify the source file or the `files.<key>.path` field in the
 
 RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.
 
+## CLI API for scripts
+
+Put the global `--json` flag before the command to receive one JSON document on stdout.
+
+```sh
+./bin/rdt --json preset list
+./bin/rdt --json preset show nginx-proxy
+./bin/rdt --json preset validate postgres --set port=5433
+./bin/rdt --json add nginx-proxy -f compose.yaml --set config_dir=./proxy --dry-run
+./bin/rdt --json compose override app --base compose.yaml -f compose.dev.yaml --clear-ports
+```
+
+Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a `result` object.
+
+| Command | Result fields |
+| --- | --- |
+| `preset list` | `presets` is an alphabetical array of IDs. |
+| `preset show` | `preset` and `parameters`. Each parameter has `name`, `type`, `required`, `secret`, and `has_default`. Public declared defaults have a typed `default`. Public integer bounds appear as `min` and `max` when declared. |
+| `preset validate` | `preset` and `valid: true`. |
+| `add`, `compose override` | `status` is `planned` or `applied`. `project_dir` is the cleaned parent of the provided output path. A relative path uses the command's working directory. Each entry in `files` has a project-relative `path` and an `action` of `create` or `update`. A plan also includes the redacted `diff`. |
+| `--help` | `usage` contains the CLI help text. |
+
+Failures have `ok: false` and an `error` with a stable `code` and a human-readable `message`. Exit status is 0 for success, 2 for invalid arguments and 1 for other failures in JSON mode. Callers should branch on the code and use the message for display.
+
+| Error code | Meaning |
+| --- | --- |
+| `invalid_arguments` | The command, flags, or argument combination is invalid. |
+| `catalog_error` | The preset catalog could not be opened or read. |
+| `preset_error` | Preset lookup, inspection, rendering or validation failed. |
+| `project_error` | The Compose project could not be read or the requested change could not be planned. This includes conflicts found before writing. |
+| `apply_error` | The transaction failed while acquiring the lock, writing, or cleaning up. Inspect the project before retrying. If Compose was committed and lock cleanup failed, the failure also includes `result.status: "applied"`. |
+| `operation_error` | An uncategorized command failure. |
+
+Use `--dry-run` to preview a mutation without writing. Its diff redacts existing text on changed lines and hides rendered values for secret-bearing presets. JSON responses use the same redaction rules as text output.
+
 ## Verify locally
 
 ```sh

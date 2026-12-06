@@ -3,23 +3,20 @@ package main
 import (
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 
 	"rdt/internal/add"
 )
 
-func runCompose(args []string, out io.Writer) error {
+func runCompose(args []string) (commandResult, error) {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(out, usage)
-		return err
+		return helpResult{usage}, nil
 	}
 	if len(args) < 2 || args[0] != "override" {
-		return errors.New("expected compose override and a service name. " + usage)
+		return nil, invalidArguments("expected compose override and a service name. " + usage)
 	}
 	if args[1] == "--help" || args[1] == "-h" {
-		_, err := fmt.Fprintln(out, usage)
-		return err
+		return helpResult{usage}, nil
 	}
 
 	flags := flag.NewFlagSet("compose override", flag.ContinueOnError)
@@ -34,20 +31,19 @@ func runCompose(args []string, out io.Writer) error {
 
 	if err := flags.Parse(args[2:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			_, err := fmt.Fprintln(out, usage)
-			return err
+			return helpResult{usage}, nil
 		}
-		return errors.New("invalid compose override flags. " + usage)
+		return nil, invalidArguments("invalid compose override flags. " + usage)
 	}
 	if flags.NArg() != 0 {
-		return errors.New("unexpected positional arguments. " + usage)
+		return nil, invalidArguments("unexpected positional arguments. " + usage)
 	}
 
 	var imageSet bool
 	flags.Visit(func(f *flag.Flag) { imageSet = imageSet || f.Name == "image" })
 	if imageSet && changes.Image == "" {
-		return errors.New("--image requires an image reference")
+		return nil, invalidArguments("--image requires an image reference")
 	}
 
-	return add.OverrideService(paths, args[1], changes, *dryRun, out)
+	return mutationResult(add.OverrideService(paths, args[1], changes, *dryRun))
 }

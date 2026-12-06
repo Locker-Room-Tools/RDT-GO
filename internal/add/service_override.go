@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"unicode"
@@ -17,27 +16,27 @@ type ServiceOverride struct {
 	ClearPorts bool
 }
 
-func OverrideService(paths ComposeFiles, service string, changes ServiceOverride, dryRun bool, output io.Writer) error {
+func OverrideService(paths ComposeFiles, service string, changes ServiceOverride, dryRun bool) (ChangeResult, error) {
 	if paths.Base == "" || paths.Output == "" {
-		return errors.New("an explicit base and override path are required")
+		return ChangeResult{}, &Failure{Kind: InputFailure, Err: errors.New("an explicit base and override path are required")}
 	}
 	if changes.Image == "" && !changes.ClearPorts {
-		return errors.New("specify --image or --clear-ports")
+		return ChangeResult{}, &Failure{Kind: InputFailure, Err: errors.New("specify --image or --clear-ports")}
 	}
 	if strings.Contains(changes.Image, "$") || strings.ContainsFunc(changes.Image, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}) {
-		return errors.New("--image requires a literal image reference without whitespace")
+		return ChangeResult{}, &Failure{Kind: InputFailure, Err: errors.New("--image requires a literal image reference without whitespace")}
 	}
 
 	project, err := paths.open()
 	if err != nil {
-		return err
+		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 	defer project.root.Close()
 	target := project.target
 	if err := checkArtifacts(project.root, target.name, nil); err != nil {
-		return err
+		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
 	fields := &yaml.Node{Kind: yaml.MappingNode}
@@ -51,17 +50,10 @@ func OverrideService(paths ComposeFiles, service string, changes ServiceOverride
 
 	merged, edits, err := planServiceOverride(target.data, *project.base, service, fields)
 	if err != nil {
-		return err
+		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	if dryRun {
-		var diff bytes.Buffer
-		writeDiff(&diff, target.name, target.data, edits, target.info != nil, false)
-		_, err := io.Copy(output, &diff)
-		return err
-	}
-
-	return apply(project.root, target, project.base, merged, nil, false)
+	return finishChange(project, paths.Output, merged, edits, nil, dryRun, false)
 }
 
 func planServiceOverride(original []byte, base composeSnapshot, name string, fields *yaml.Node) ([]byte, []insertion, error) {

@@ -59,9 +59,9 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool) (err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool) (_ bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
-		return fmt.Errorf("lock Compose project: %w", err)
+		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
 
 	var created []string
@@ -85,11 +85,11 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 
 	if base != nil {
 		if err := checkUnchanged(root, *base); err != nil {
-			return fmt.Errorf("check base Compose: %w", err)
+			return false, fmt.Errorf("check base Compose: %w", err)
 		}
 	}
 	if err := checkArtifacts(root, target.name, files); err != nil {
-		return err
+		return false, err
 	}
 
 	mode := os.FileMode(0o644)
@@ -100,18 +100,18 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	for _, artifact := range files {
 		name := filepath.FromSlash(artifact.Path)
 		if err := createParents(root, filepath.Dir(name), &created); err != nil {
-			return err
+			return false, err
 		}
 		if err := writeNew(root, name, artifact.Data, mode, &created); err != nil {
-			return fmt.Errorf("write artifact %q: %w", artifact.Path, err)
+			return false, fmt.Errorf("write artifact %q: %w", artifact.Path, err)
 		}
 	}
 
 	if target.info == nil {
 		if err := writeNew(root, target.name, merged, mode, &created); err != nil {
-			return fmt.Errorf("create Compose: %w", err)
+			return false, fmt.Errorf("create Compose: %w", err)
 		}
-		return nil
+		return true, nil
 	}
 
 	staged := lockName + string(filepath.Separator) + rand.Text()
@@ -120,16 +120,16 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		mode &= 0o600
 	}
 	if err := writeNew(root, staged, merged, mode, &created); err != nil {
-		return fmt.Errorf("stage Compose: %w", err)
+		return false, fmt.Errorf("stage Compose: %w", err)
 	}
 
 	if err := checkUnchanged(root, target); err != nil {
-		return err
+		return false, err
 	}
 	if err := root.Rename(staged, target.name); err != nil {
-		return fmt.Errorf("publish Compose: %w", err)
+		return false, fmt.Errorf("publish Compose: %w", err)
 	}
-	return nil
+	return true, nil
 }
 
 func checkUnchanged(root *os.Root, expected composeSnapshot) error {

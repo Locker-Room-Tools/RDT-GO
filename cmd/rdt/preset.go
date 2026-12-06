@@ -10,10 +10,11 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"rdt/internal/add"
 	"rdt/internal/preset"
 )
 
-func runPresetDiscovery(args []string, out io.Writer) error {
+func runPresetDiscovery(args []string) (commandResult, error) {
 	command, args := args[0], args[1:]
 
 	var id string
@@ -26,46 +27,58 @@ func runPresetDiscovery(args []string, out io.Writer) error {
 	dir := flags.String("preset-dir", "", "local preset catalog")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			_, err = fmt.Fprintln(out, usage)
-			return err
+			return helpResult{usage}, nil
 		}
-		return errors.New("invalid " + command + " flags. " + usage)
+		return nil, invalidArguments("invalid " + command + " flags. " + usage)
 	}
 	if flags.NArg() != 0 {
-		return errors.New("unexpected positional arguments. " + usage)
+		return nil, invalidArguments("unexpected positional arguments. " + usage)
 	}
 
 	if command == "list" {
 		ids, err := preset.List(*dir)
 		if err != nil {
-			return err
+			return nil, &add.Failure{Kind: add.CatalogFailure, Err: err}
 		}
-		if len(ids) == 0 {
-			return nil
-		}
-		_, err = fmt.Fprintln(out, strings.Join(ids, "\n"))
-		return err
+		return presetListResult{Presets: ids}, nil
 	}
 	if id == "" {
-		return errors.New("preset show requires a preset ID. " + usage)
+		return nil, invalidArguments("preset show requires a preset ID. " + usage)
 	}
 
 	parameters, err := preset.Describe(id, *dir)
 	if err != nil {
-		return err
+		return nil, &add.Failure{Kind: add.PresetFailure, Err: err}
 	}
-	return printPreset(out, id, parameters)
+	return presetDescriptionResult{Preset: id, Parameters: parameters}, nil
 }
 
-func printPreset(out io.Writer, id string, parameters []preset.ParameterInfo) error {
+type presetListResult struct {
+	Presets []string `json:"presets"`
+}
+
+func (r presetListResult) writeText(out io.Writer) error {
+	if len(r.Presets) == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintln(out, strings.Join(r.Presets, "\n"))
+	return err
+}
+
+type presetDescriptionResult struct {
+	Preset     string                 `json:"preset"`
+	Parameters []preset.ParameterInfo `json:"parameters"`
+}
+
+func (r presetDescriptionResult) writeText(out io.Writer) error {
 	var text bytes.Buffer
-	fmt.Fprintf(&text, "Preset %q\n", id)
-	if len(parameters) == 0 {
+	fmt.Fprintf(&text, "Preset %q\n", r.Preset)
+	if len(r.Parameters) == 0 {
 		text.WriteString("No parameters.\n")
 	} else {
 		table := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(table, "PARAMETER\tTYPE\tREQUIRED\tSECRET\tDEFAULT\tMIN\tMAX")
-		for _, p := range parameters {
+		for _, p := range r.Parameters {
 			value := "-"
 			if p.HasDefault {
 				if p.Secret {

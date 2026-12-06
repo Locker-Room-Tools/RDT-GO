@@ -8,6 +8,23 @@ trap 'rm -rf "$workspace"' EXIT
 
 mkdir "$workspace/catalog"
 env -i PATH= "$rdt" preset list > "$workspace/builtin-ids"
+env -i PATH= "$rdt" --json preset list > "$workspace/catalog.json" 2> "$workspace/json-stderr"
+grep -Fq '"schema_version":1,"ok":true,"result":{"presets":[' "$workspace/catalog.json"
+test ! -s "$workspace/json-stderr"
+
+status=0
+env -i PATH= "$rdt" --json add redis --unknown > "$workspace/invalid-arguments.json" \
+    2> "$workspace/json-stderr" || status=$?
+test "$status" -eq 2
+grep -Fq '"ok":false,"error":{"code":"invalid_arguments"' "$workspace/invalid-arguments.json"
+test ! -s "$workspace/json-stderr"
+
+status=0
+env -i PATH= "$rdt" --json preset validate redis --set port=70000 > "$workspace/invalid-preset.json" \
+    2> "$workspace/json-stderr" || status=$?
+test "$status" -eq 1
+grep -Fq '"ok":false,"error":{"code":"preset_error"' "$workspace/invalid-preset.json"
+test ! -s "$workspace/json-stderr"
 for manifest in "$(dirname "$0")"/../internal/preset/builtin/*/preset.yaml; do
     directory=${manifest%/preset.yaml}
     id=${directory##*/}

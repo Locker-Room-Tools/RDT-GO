@@ -17,7 +17,7 @@ func TestAddPreservesExistingCompose(t *testing.T) {
 	original := "# project note\nx-defaults: &base\n  restart: unless-stopped\nservices:\n  # existing web service\n  web:\n    <<: *base\n    image: ${WEB_IMAGE}\n    environment: [\"TOKEN=${TOKEN}\"]\n# volumes note\nvolumes:\n  keep: {}\n"
 	writeFixture(t, path, original)
 
-	if err := Run(ComposeFiles{Output: path}, "postgres", "", nil, false, &bytes.Buffer{}); err != nil {
+	if err := runWithDiff(ComposeFiles{Output: path}, "postgres", "", nil, false, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -34,7 +34,7 @@ func TestAddPreservesExistingCompose(t *testing.T) {
 		}
 	}
 
-	if err := Run(ComposeFiles{Output: path}, "postgres", "", nil, false, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if err := runWithDiff(ComposeFiles{Output: path}, "postgres", "", nil, false, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("want service collision, got %v", err)
 	}
 	if got := readFixture(t, path); got != output {
@@ -50,7 +50,7 @@ func TestFlowComposeAndInheritedConflicts(t *testing.T) {
 		writeFixture(t, path, original)
 
 		var diff bytes.Buffer
-		if err := Run(ComposeFiles{Output: path}, "postgres", "", nil, true, &diff); err != nil {
+		if err := runWithDiff(ComposeFiles{Output: path}, "postgres", "", nil, true, &diff); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(diff.String(), "already-private") || !strings.Contains(diff.String(), "postgres:") {
@@ -60,7 +60,7 @@ func TestFlowComposeAndInheritedConflicts(t *testing.T) {
 			t.Fatal("preview edited Compose")
 		}
 
-		if err := Run(ComposeFiles{Output: path}, "postgres", "", nil, false, &diff); err != nil {
+		if err := runWithDiff(ComposeFiles{Output: path}, "postgres", "", nil, false, &diff); err != nil {
 			t.Fatal(err)
 		}
 		output := readFixture(t, path)
@@ -75,7 +75,7 @@ func TestFlowComposeAndInheritedConflicts(t *testing.T) {
 		original := "x-apps: &apps\n  postgres: {image: keep}\nservices:\n  <<: *apps\n"
 		path := filepath.Join(t.TempDir(), "compose.yaml")
 		writeFixture(t, path, original)
-		if err := Run(ComposeFiles{Output: path}, "postgres", "", nil, false, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "already exists") {
+		if err := runWithDiff(ComposeFiles{Output: path}, "postgres", "", nil, false, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "already exists") {
 			t.Fatalf("want inherited service collision, got %v", err)
 		}
 		if got := readFixture(t, path); got != original {
@@ -87,7 +87,7 @@ func TestFlowComposeAndInheritedConflicts(t *testing.T) {
 		original := "x-defaults: &base {services: {postgres: {image: ignored}}}\n<<: *base\nservices: {}\n"
 		path := filepath.Join(t.TempDir(), "compose.yaml")
 		writeFixture(t, path, original)
-		if err := Run(ComposeFiles{Output: path}, "postgres", "", nil, false, &bytes.Buffer{}); err != nil {
+		if err := runWithDiff(ComposeFiles{Output: path}, "postgres", "", nil, false, &bytes.Buffer{}); err != nil {
 			t.Fatal(err)
 		}
 		if got := readFixture(t, path); !strings.Contains(got, "services: {postgres: {image: \"postgres:16-alpine\"") {
@@ -118,7 +118,7 @@ func TestNginxArtifactUsesCustomPath(t *testing.T) {
 	overrides := map[string]string{"config_dir": "./custom"}
 
 	var diff bytes.Buffer
-	if err := Run(ComposeFiles{Output: path}, "nginx-proxy", "", overrides, true, &diff); err != nil {
+	if err := runWithDiff(ComposeFiles{Output: path}, "nginx-proxy", "", overrides, true, &diff); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"--- /dev/null", "+++ b/compose.yaml", "+++ b/custom/nginx.conf", "source: \"./custom/nginx.conf\""} {
@@ -129,7 +129,7 @@ func TestNginxArtifactUsesCustomPath(t *testing.T) {
 	requireMissing(t, filepath.Dir(custom))
 	requireMissing(t, path)
 
-	if err := Run(ComposeFiles{Output: path}, "nginx-proxy", "", overrides, false, &diff); err != nil {
+	if err := runWithDiff(ComposeFiles{Output: path}, "nginx-proxy", "", overrides, false, &diff); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(readFixture(t, path), "./custom/nginx.conf") ||
@@ -141,7 +141,7 @@ func TestNginxArtifactUsesCustomPath(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(ComposeFiles{Output: path}, "nginx-proxy", "", overrides, false, &diff); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if err := runWithDiff(ComposeFiles{Output: path}, "nginx-proxy", "", overrides, false, &diff); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("want artifact collision, got %v", err)
 	}
 	requireMissing(t, path)
@@ -166,7 +166,7 @@ func TestArtifactCannotEscapeProject(t *testing.T) {
 
 			compose := filepath.Join(project, "compose.yaml")
 			for _, dryRun := range []bool{false, true} {
-				if err := Run(ComposeFiles{Output: compose}, "nginx-proxy", "", map[string]string{"config_dir": path}, dryRun, &bytes.Buffer{}); err == nil {
+				if err := runWithDiff(ComposeFiles{Output: compose}, "nginx-proxy", "", map[string]string{"config_dir": path}, dryRun, &bytes.Buffer{}); err == nil {
 					t.Fatalf("accepted unsafe artifact path %q", path)
 				}
 			}
@@ -196,7 +196,7 @@ func TestRenderErrorsAndSecretsDoNotWrite(t *testing.T) {
 
 	options := map[string]string{"token": "user-private-value"}
 	var diff bytes.Buffer
-	if err := Run(ComposeFiles{Output: compose}, "private", catalog, options, true, &diff); err != nil {
+	if err := runWithDiff(ComposeFiles{Output: compose}, "private", catalog, options, true, &diff); err != nil {
 		t.Fatal(err)
 	}
 
@@ -213,7 +213,7 @@ func TestRenderErrorsAndSecretsDoNotWrite(t *testing.T) {
 	writeFixture(t, config, "token={{ .Params.token }}\n{{ .Params.unknown }}\n")
 	for _, dryRun := range []bool{false, true} {
 		diff.Reset()
-		err := Run(ComposeFiles{Output: compose}, "private", catalog, options, dryRun, &diff)
+		err := runWithDiff(ComposeFiles{Output: compose}, "private", catalog, options, dryRun, &diff)
 		if err == nil || !strings.Contains(err.Error(), `template "config.tmpl": cannot execute template at line 2`) ||
 			strings.Contains(err.Error(), options["token"]) || strings.Contains(err.Error(), ".Params.unknown") || diff.Len() != 0 {
 			t.Fatalf("want safe render error and no output, got %v and %q", err, &diff)
@@ -238,7 +238,7 @@ func TestApplyRollsBackWhenComposeCreationFails(t *testing.T) {
 	writeFixture(t, compose, "another writer's content\n")
 	files := []preset.File{{Path: "custom/one.conf", Data: []byte("first")}, {Path: "two.conf", Data: []byte("second")}}
 
-	if err := apply(root, composeSnapshot{name: "compose.yaml"}, nil, []byte("replacement"), files, false); !errors.Is(err, os.ErrExist) {
+	if applied, err := apply(root, composeSnapshot{name: "compose.yaml"}, nil, []byte("replacement"), files, false); applied || !errors.Is(err, os.ErrExist) {
 		t.Fatalf("want failed Compose write, got %v", err)
 	}
 
@@ -271,4 +271,10 @@ func requireMissing(t *testing.T, path string) {
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected %s to be missing, got %v", path, err)
 	}
+}
+
+func runWithDiff(paths ComposeFiles, id, presetDir string, overrides map[string]string, dryRun bool, diff *bytes.Buffer) error {
+	result, err := Run(paths, id, presetDir, overrides, dryRun)
+	diff.WriteString(result.Diff)
+	return err
 }

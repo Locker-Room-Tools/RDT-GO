@@ -1,0 +1,100 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+
+	"rdt/internal/add"
+)
+
+type commandResult interface {
+	writeText(io.Writer) error
+}
+
+type jsonResponse struct {
+	SchemaVersion int           `json:"schema_version"`
+	OK            bool          `json:"ok"`
+	Result        commandResult `json:"result,omitempty"`
+	Error         *jsonFailure  `json:"error,omitempty"`
+}
+
+type jsonFailure struct {
+	Code    add.FailureKind `json:"code"`
+	Message string          `json:"message"`
+}
+
+// reportedError signals that the CLI has already written the failure response.
+type reportedError struct {
+	error
+	exitCode int
+}
+
+func invalidArguments(message string) error {
+	return &add.Failure{Kind: add.InputFailure, Err: errors.New(message)}
+}
+
+func writeJSONResponse(out io.Writer, result commandResult, err error) error {
+	response := jsonResponse{SchemaVersion: 1, OK: err == nil, Result: result}
+	exitCode := 1
+	if err != nil {
+		code := add.FailureKind("operation_error")
+		var failure *add.Failure
+		if errors.As(err, &failure) {
+			code = failure.Kind
+		}
+		if code == add.InputFailure {
+			exitCode = 2
+		}
+		response.Error = &jsonFailure{Code: code, Message: err.Error()}
+	}
+
+	encoder := json.NewEncoder(out)
+	encoder.SetEscapeHTML(false)
+	if writeErr := encoder.Encode(response); writeErr != nil {
+		return writeErr
+	}
+	if err != nil {
+		return &reportedError{error: err, exitCode: exitCode}
+	}
+	return nil
+}
+
+type helpResult struct {
+	Usage string `json:"usage"`
+}
+
+func (r helpResult) writeText(out io.Writer) error {
+	_, err := fmt.Fprintln(out, r.Usage)
+	return err
+}
+
+type validationResult struct {
+	Preset string `json:"preset"`
+	Valid  bool   `json:"valid"`
+}
+
+func (r validationResult) writeText(out io.Writer) error {
+	_, err := fmt.Fprintf(out, "Preset %q is valid.\n", r.Preset)
+	return err
+}
+
+type changeResult struct {
+	add.ChangeResult
+}
+
+func (r changeResult) writeText(out io.Writer) error {
+	if r.Status != add.Planned {
+		return nil
+	}
+	_, err := io.WriteString(out, r.Diff)
+	return err
+}
+
+func mutationResult(result add.ChangeResult, err error) (commandResult, error) {
+	if err != nil && result.Status != add.Applied {
+		return nil, err
+	}
+	return changeResult{result}, err
+}

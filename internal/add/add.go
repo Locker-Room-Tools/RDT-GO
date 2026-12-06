@@ -1,10 +1,8 @@
 package add
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
@@ -15,11 +13,13 @@ import (
 func ValidatePreset(id, presetDir string, overrides map[string]string) error {
 	result, err := preset.Render(id, presetDir, overrides)
 	if err != nil {
-		return err
+		return &Failure{Kind: PresetFailure, Err: err}
 	}
 
-	_, err = validateFragment(result.Compose)
-	return safeComposeError(err, result.HasSecrets)
+	if _, err := validateFragment(result.Compose); err != nil {
+		return &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
+	}
+	return nil
 }
 
 type ComposeFiles struct {
@@ -27,39 +27,30 @@ type ComposeFiles struct {
 	Base   string
 }
 
-func Run(paths ComposeFiles, id, presetDir string, overrides map[string]string, dryRun bool, output io.Writer) error {
+// Run plans or applies an addition and returns its affected files.
+func Run(paths ComposeFiles, id, presetDir string, overrides map[string]string, dryRun bool) (ChangeResult, error) {
 	result, err := preset.Render(id, presetDir, overrides)
 	if err != nil {
-		return err
+		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
 	}
 
 	project, err := paths.open()
 	if err != nil {
-		return err
+		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 	defer project.root.Close()
 
 	target := project.target
 	merged, edits, err := mergeCompose(target.data, result.Compose, project.base)
 	if err != nil {
-		return safeComposeError(err, result.HasSecrets)
+		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, result.HasSecrets)}
 	}
 
 	if err := checkArtifacts(project.root, target.name, result.Files); err != nil {
-		return err
+		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	if dryRun {
-		var diff bytes.Buffer
-		writeDiff(&diff, target.name, target.data, edits, target.info != nil, result.HasSecrets)
-		for _, file := range result.Files {
-			writeDiff(&diff, file.Path, nil, []insertion{{0, file.Data}}, false, result.HasSecrets)
-		}
-		_, err := io.Copy(output, &diff)
-		return err
-	}
-
-	return apply(project.root, target, project.base, merged, result.Files, result.HasSecrets)
+	return finishChange(project, paths.Output, merged, edits, result.Files, dryRun, result.HasSecrets)
 }
 
 type composeProject struct {

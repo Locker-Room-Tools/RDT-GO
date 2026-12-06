@@ -16,24 +16,45 @@ const usage = `Usage:
   rdt preset list [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [--set key=value]... [--preset-dir <dir>]
-  rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--dry-run]`
+  rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--dry-run]
+  rdt --json <command> ...`
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
+		var reported *reportedError
+		if errors.As(err, &reported) {
+			os.Exit(reported.exitCode)
+		}
 		fmt.Fprintln(os.Stderr, "rdt:", err)
 		os.Exit(1)
 	}
 }
 
 func run(args []string, out io.Writer) error {
+	jsonMode := len(args) > 0 && args[0] == "--json"
+	if jsonMode {
+		args = args[1:]
+	}
+
+	result, err := execute(args)
+	if jsonMode {
+		return writeJSONResponse(out, result, err)
+	}
+	if err != nil {
+		return err
+	}
+	return result.writeText(out)
+}
+
+func execute(args []string) (commandResult, error) {
 	if len(args) > 0 && args[0] == "compose" {
-		return runCompose(args[1:], out)
+		return runCompose(args[1:])
 	}
 
 	if len(args) > 1 && args[0] == "preset" {
 		switch args[1] {
 		case "list", "show":
-			return runPresetDiscovery(args[1:], out)
+			return runPresetDiscovery(args[1:])
 		}
 	}
 
@@ -44,15 +65,13 @@ func run(args []string, out io.Writer) error {
 	}
 
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		_, err := fmt.Fprintln(out, usage)
-		return err
+		return helpResult{usage}, nil
 	}
 	if len(args) < 2 || args[0] != command {
-		return errors.New("expected a command and preset. " + usage)
+		return nil, invalidArguments("expected a command and preset. " + usage)
 	}
 	if args[1] == "--help" || args[1] == "-h" {
-		_, err := fmt.Fprintln(out, usage)
-		return err
+		return helpResult{usage}, nil
 	}
 
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -72,7 +91,7 @@ func run(args []string, out io.Writer) error {
 	flags.Func("set", "override a parameter with key=value", func(input string) error {
 		key, value, ok := strings.Cut(input, "=")
 		if !ok || key == "" {
-			overrideErr = errors.New("--set expects key=value")
+			overrideErr = invalidArguments("--set expects key=value")
 			return overrideErr
 		}
 		overrides[key] = value
@@ -81,28 +100,26 @@ func run(args []string, out io.Writer) error {
 
 	if err := flags.Parse(args[2:]); err != nil {
 		if overrideErr != nil {
-			return overrideErr
+			return nil, overrideErr
 		}
 		if errors.Is(err, flag.ErrHelp) {
-			_, err = fmt.Fprintln(out, usage)
-			return err
+			return helpResult{usage}, nil
 		}
-		return errors.New("invalid " + command + " flags. " + usage)
+		return nil, invalidArguments("invalid " + command + " flags. " + usage)
 	}
 	if flags.NArg() != 0 {
-		return errors.New("unexpected positional arguments. " + usage)
+		return nil, invalidArguments("unexpected positional arguments. " + usage)
 	}
 
 	if command == "validate" {
 		if err := add.ValidatePreset(args[1], *presetDir, overrides); err != nil {
-			return err
+			return nil, err
 		}
-		_, err := fmt.Fprintf(out, "Preset %q is valid.\n", args[1])
-		return err
+		return validationResult{Preset: args[1], Valid: true}, nil
 	}
 
 	if paths.Output == "" {
-		return errors.New("empty Compose path. " + usage)
+		return nil, invalidArguments("empty Compose path. " + usage)
 	}
 	var baseSet, outputSet bool
 	flags.Visit(func(f *flag.Flag) {
@@ -110,8 +127,8 @@ func run(args []string, out io.Writer) error {
 		outputSet = outputSet || f.Name == "f"
 	})
 	if baseSet && (paths.Base == "" || !outputSet) {
-		return errors.New("--base requires an existing Compose path and an explicit -f override path")
+		return nil, invalidArguments("--base requires an existing Compose path and an explicit -f override path")
 	}
 
-	return add.Run(paths, args[1], *presetDir, overrides, dryRun, out)
+	return mutationResult(add.Run(paths, args[1], *presetDir, overrides, dryRun))
 }
