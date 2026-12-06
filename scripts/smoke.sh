@@ -58,6 +58,28 @@ env -i PATH= "$rdt" add example-web --preset-dir "$presets" -f "$workspace/examp
 test -s "$workspace/example-config/default.conf"
 grep -Fq './example-config/default.conf' "$workspace/example.yaml"
 
+mkdir "$workspace/wizard-project"
+wizard_project="$workspace/wizard-project"
+printf '%s\n' './wizard-config' '' 8188 n | \
+    env -i PATH= "$rdt" wizard example-web --preset-dir "$presets" -f "$wizard_project/compose.yaml" \
+        > "$wizard_project/wizard.out"
+grep -Fq '+++ b/wizard-config/default.conf' "$wizard_project/wizard.out"
+grep -Fq '8188:80' "$wizard_project/wizard.out"
+grep -Fq 'Canceled. No files written.' "$wizard_project/wizard.out"
+test ! -e "$wizard_project/compose.yaml"
+test ! -e "$wizard_project/wizard-config"
+
+printf '%s\n' '# keep this base' 'services: {app: {image: "alpine:3"}}' > "$wizard_project/base.yaml"
+cp "$wizard_project/base.yaml" "$wizard_project/original.yaml"
+printf '%s\n' './wizard-config' '' 8188 yes | \
+    env -i PATH= "$rdt" wizard example-web --preset-dir "$presets" -f "$wizard_project/compose.yaml" \
+        --base "$wizard_project/base.yaml" > "$wizard_project/wizard.out"
+cmp "$wizard_project/base.yaml" "$wizard_project/original.yaml"
+grep -Fq 'Applied the Compose plan.' "$wizard_project/wizard.out"
+test -s "$wizard_project/wizard-config/default.conf"
+grep -Fq './wizard-config/default.conf' "$wizard_project/compose.yaml"
+grep -Fq '8188:80' "$wizard_project/compose.yaml"
+
 mkdir "$workspace/stdin-project"
 stdin_project="$workspace/stdin-project"
 printf '%s\n' '{"port":8187,"config_dir":"./stdin-config"}' | \
@@ -416,6 +438,7 @@ ENV
     done
     docker compose -f "$workspace/example.yaml" config --quiet
     docker compose -f "$stdin_project/compose.yaml" config --quiet
+    docker compose -f "$wizard_project/base.yaml" -f "$wizard_project/compose.yaml" config --quiet
     docker compose -f "$workspace/rabbit-rpc.yaml" config --quiet
     docker compose -f "$workspace/caddy-public.yaml" config --quiet
     docker compose -f "$workspace/jetstream.yaml" config --quiet

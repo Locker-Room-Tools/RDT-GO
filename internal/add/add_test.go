@@ -279,3 +279,33 @@ func runWithDiff(paths ComposeFiles, id, presetDir string, overrides map[string]
 	diff.WriteString(result.Diff)
 	return err
 }
+
+func TestConfirmedAddRejectsChangesAfterPreview(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "compose.yaml")
+	original := "services:\n  app:\n    image: alpine:3\n"
+	writeFixture(t, path, original)
+
+	loaded, err := preset.Load("nginx-proxy", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Close()
+
+	edited := original + "# edited after preview\n"
+	_, err = RunConfirmed(ComposeFiles{Output: path}, loaded, map[string]any{"config_dir": "./custom"}, func(plan ChangeResult) (bool, error) {
+		if plan.Status != Planned || !strings.Contains(plan.Diff, "+++ b/custom/nginx.conf") {
+			t.Fatalf("expected a plan for Compose and its artifact, got %+v", plan)
+		}
+		requireMissing(t, filepath.Join(root, "custom"))
+		writeFixture(t, path, edited)
+		return true, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "changed while preparing the update") {
+		t.Fatalf("expected a stale-plan error, got %v", err)
+	}
+	if got := readFixture(t, path); got != edited {
+		t.Fatal("apply overwrote a change made during confirmation")
+	}
+	requireMissing(t, filepath.Join(root, "custom"))
+}

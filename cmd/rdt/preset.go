@@ -79,19 +79,8 @@ func (r presetDescriptionResult) writeText(out io.Writer) error {
 		table := tabwriter.NewWriter(&text, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(table, "PARAMETER\tTYPE\tREQUIRED\tSECRET\tDEFAULT\tMIN\tMAX")
 		for _, p := range r.Parameters {
-			value := "-"
-			if p.HasDefault {
-				if p.Secret {
-					value = "<redacted>"
-				} else if raw, ok := p.Default.(string); ok {
-					value = strconv.Quote(raw)
-				} else {
-					value = fmt.Sprint(p.Default)
-				}
-			}
-
 			fmt.Fprintf(table, "%s\t%s\t%t\t%t\t%s\t%s\t%s\n",
-				p.Name, p.Type, p.Required, p.Secret, value, formatBound(p.Min), formatBound(p.Max))
+				p.Name, p.Type, p.Required, p.Secret, parameterDefault(p), formatBound(p.Min), formatBound(p.Max))
 		}
 		// The tabwriter writes to an in-memory buffer.
 		_ = table.Flush()
@@ -99,6 +88,19 @@ func (r presetDescriptionResult) writeText(out io.Writer) error {
 
 	_, err := out.Write(text.Bytes())
 	return err
+}
+
+func parameterDefault(p preset.ParameterInfo) string {
+	if !p.HasDefault {
+		return "-"
+	}
+	if p.Secret {
+		return "<redacted>"
+	}
+	if raw, ok := p.Default.(string); ok {
+		return strconv.Quote(raw)
+	}
+	return fmt.Sprint(p.Default)
 }
 
 func formatBound(value *int64) string {

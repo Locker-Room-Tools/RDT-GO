@@ -1,0 +1,219 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"golang.org/x/term"
+
+	"rdt/internal/add"
+	"rdt/internal/preset"
+)
+
+func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
+	if len(args) == 0 {
+		return invalidArguments("wizard requires a preset ID. " + usage)
+	}
+	if args[0] == "--help" || args[0] == "-h" {
+		return helpResult{usage}.writeText(out)
+	}
+	if args[0] == "" || strings.HasPrefix(args[0], "-") {
+		return invalidArguments("wizard requires a preset ID. " + usage)
+	}
+
+	flags := flag.NewFlagSet("wizard", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	dir := flags.String("preset-dir", "", "local preset catalog")
+	paths := add.ComposeFiles{Output: "compose.yaml"}
+	flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
+	flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
+	if err := flags.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return helpResult{usage}.writeText(out)
+		}
+		return invalidArguments("invalid wizard flags. " + usage)
+	}
+	if flags.NArg() != 0 {
+		return invalidArguments("unexpected positional arguments. " + usage)
+	}
+	if err := validateComposePaths(flags, paths); err != nil {
+		return err
+	}
+
+	loaded, err := preset.Load(args[0], *dir)
+	if err != nil {
+		return err
+	}
+	defer loaded.Close()
+
+	if file, ok := input.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
+		fd := int(file.Fd())
+		state, rawErr := term.MakeRaw(fd)
+		if rawErr != nil {
+			return errors.New("cannot configure terminal input for the wizard")
+		}
+		defer func() {
+			err = errors.Join(err, term.Restore(fd, state))
+		}()
+
+		return configureTerminalPreset(paths, loaded, input, out)
+	}
+
+	scanner := bufio.NewScanner(input)
+	return configurePreset(paths, loaded, out, func(prompt string, _ bool) (string, error) {
+		if _, err := io.WriteString(out, prompt); err != nil {
+			return "", err
+		}
+		if scanner.Scan() {
+			return scanner.Text(), nil
+		}
+		if err := scanner.Err(); err != nil {
+			return "", err
+		}
+		return "", io.EOF
+	})
+}
+
+func configureTerminalPreset(paths add.ComposeFiles, loaded *preset.Loaded, input io.Reader, out io.Writer) error {
+	terminal := term.NewTerminal(struct {
+		io.Reader
+		io.Writer
+	}{input, out}, "")
+	// Terminal.Write can redraw a partial password after an interrupted read.
+	return configurePreset(paths, loaded, rawTerminalOutput{out}, func(prompt string, secret bool) (string, error) {
+		var line string
+		var err error
+		if secret {
+			line, err = terminal.ReadPassword(prompt)
+		} else {
+			terminal.SetPrompt(prompt)
+			line, err = terminal.ReadLine()
+		}
+		if err != nil {
+			fmt.Fprint(out, "\r\n")
+		}
+		return line, err
+	})
+}
+
+// rawTerminalOutput supplies line endings while terminal output processing is off.
+type rawTerminalOutput struct{ io.Writer }
+
+func (w rawTerminalOutput) Write(data []byte) (int, error) {
+	_, err := io.WriteString(w.Writer, strings.ReplaceAll(string(data), "\n", "\r\n"))
+	if err != nil {
+		return 0, err
+	}
+	return len(data), nil
+}
+
+func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Writer, read func(string, bool) (string, error)) error {
+	parameters, err := loaded.Describe()
+	if err != nil {
+		return err
+	}
+
+	overrides := make(map[string]any, len(parameters))
+	for _, p := range parameters {
+		for {
+			line, err := read(parameterPrompt(p), p.Secret)
+			if errors.Is(err, io.EOF) {
+				return wizardCanceled(out)
+			}
+			if err != nil {
+				return errors.New("cannot read the wizard answer")
+			}
+			if p.Type != "string" {
+				line = strings.TrimSpace(line)
+			}
+			if line == "" && !p.Required {
+				break
+			}
+
+			value, err := wizardValue(loaded, p, line)
+			if err != nil {
+				if _, writeErr := fmt.Fprintln(out, err); writeErr != nil {
+					return writeErr
+				}
+				continue
+			}
+			overrides[p.Name] = value
+			break
+		}
+	}
+
+	result, err := add.RunConfirmed(paths, loaded, overrides, func(plan add.ChangeResult) (bool, error) {
+		if err := (changeResult{plan}).writeText(out); err != nil {
+			return false, err
+		}
+		answer, err := read("Apply this plan? [y/N] ", false)
+		if errors.Is(err, io.EOF) {
+			return false, nil
+		}
+		if err != nil {
+			return false, errors.New("cannot read the wizard confirmation")
+		}
+		answer = strings.ToLower(strings.TrimSpace(answer))
+		return answer == "y" || answer == "yes", nil
+	})
+	if err != nil {
+		return err
+	}
+	if result.Status != add.Applied {
+		return wizardCanceled(out)
+	}
+
+	_, err = fmt.Fprintln(out, "Applied the Compose plan.")
+	return err
+}
+
+func wizardCanceled(out io.Writer) error {
+	_, err := fmt.Fprintln(out, "Canceled. No files written.")
+	return err
+}
+
+func parameterPrompt(p preset.ParameterInfo) string {
+	details := []string{p.Type}
+	if p.Type == "boolean" {
+		details[0] = "true/false"
+	}
+	if p.Secret {
+		details = append(details, "hidden")
+	}
+	switch {
+	case p.Required:
+		details = append(details, "required")
+	case p.HasDefault:
+		details = append(details, "default "+parameterDefault(p))
+	default:
+		details = append(details, "optional")
+	}
+	if p.Min != nil {
+		details = append(details, "min "+formatBound(p.Min))
+	}
+	if p.Max != nil {
+		details = append(details, "max "+formatBound(p.Max))
+	}
+	return fmt.Sprintf("%s (%s) ", p.Name, strings.Join(details, ", "))
+}
+
+func wizardValue(loaded *preset.Loaded, p preset.ParameterInfo, line string) (preset.TextValue, error) {
+	if line == "" {
+		return "", fmt.Errorf("parameter %q is required", p.Name)
+	}
+	if p.Type == "string" && strings.HasPrefix(line, "\"") {
+		var value string
+		if err := json.Unmarshal([]byte(line), &value); err != nil {
+			return "", fmt.Errorf("parameter %q has an invalid quoted string", p.Name)
+		}
+		line = value
+	}
+	value := preset.TextValue(line)
+	return value, loaded.ValidateAnswer(p.Name, value)
+}

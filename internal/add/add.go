@@ -29,7 +29,25 @@ type ComposeFiles struct {
 
 // Run plans or applies an addition and returns its affected files.
 func Run(paths ComposeFiles, id, presetDir string, overrides map[string]any, dryRun bool) (ChangeResult, error) {
-	result, err := preset.Render(id, presetDir, overrides)
+	loaded, err := preset.Load(id, presetDir)
+	if err != nil {
+		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
+	}
+	defer loaded.Close()
+
+	return runAdd(paths, loaded, overrides, dryRun, nil)
+}
+
+// RunConfirmed applies the plan shown to the caller only if the caller approves it.
+func RunConfirmed(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+	if confirm == nil {
+		return ChangeResult{}, errors.New("approval is required for a confirmed addition")
+	}
+	return runAdd(paths, loaded, overrides, false, confirm)
+}
+
+func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any, dryRun bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+	result, err := loaded.Render(overrides)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
 	}
@@ -50,7 +68,7 @@ func Run(paths ComposeFiles, id, presetDir string, overrides map[string]any, dry
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	return finishChange(project, paths.Output, merged, edits, result.Files, dryRun, result.HasSecrets)
+	return finishChange(project, paths.Output, merged, edits, result.Files, dryRun, result.HasSecrets, confirm)
 }
 
 type composeProject struct {

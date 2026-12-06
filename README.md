@@ -158,6 +158,18 @@ Rendering errors identify the source file or the `files.<key>.path` field in the
 
 RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.
 
+## Add a preset interactively
+
+```sh
+./bin/rdt wizard redis
+./bin/rdt wizard example-web --preset-dir ./examples/presets -f example.yaml
+./bin/rdt wizard redis --base compose.yaml -f compose.dev.yaml
+```
+
+The wizard prompts for parameters in alphabetical order using the selected manifest's types, defaults and integer bounds. Press Enter to keep a default. An optional parameter with no default uses its type's zero value. Use a JSON-quoted string such as `""` to explicitly supply an empty string. A terminal hides input for secret parameters, and the preview applies the same redaction as `rdt add --dry-run`.
+
+Review the planned file changes and enter `y` or `yes` to apply them. Any other confirmation, end of input or Ctrl+C at a terminal prompt cancels. Scripts can use `rdt --json add --params-stdin`.
+
 ## Check a Compose project
 
 ```sh
@@ -237,7 +249,6 @@ Use `--dry-run` to preview a mutation without writing. Its diff redacts existing
 
 ## Roadmap
 
-- **Wizard.** Read fields, types and defaults from the selected preset's manifest. Pass answers to the shared core and show the plan before applying.
 - **MCP.** Offer an optional `rdt-mcp` executable that the client explicitly starts over stdio. Its tools call the same core operations as the CLI. Keep MCP SDK dependencies in the optional executable. The ordinary `rdt` binary stays standalone and foreground-only.
 - **Public RPC.** Choose the protocol and transport with the first integration that needs them. Evaluate JSON-RPC over stdio for a client that starts the process, and Protobuf/gRPC for integrations that need an explicit contract and generated typed clients. Type requests, responses and errors at the protocol boundary. Keep custom preset fields dynamic and validate their values against the manifest. [JSON-RPC specification](https://www.jsonrpc.org/specification), [gRPC introduction](https://grpc.io/docs/what-is-grpc/introduction/).
 

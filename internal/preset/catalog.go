@@ -117,16 +117,18 @@ type ParameterInfo struct {
 
 // Describe reads a manifest without rendering its templates or requiring parameter values.
 func Describe(id, dir string) ([]ParameterInfo, error) {
-	source, closePreset, err := openPreset(id, dir)
+	p, err := Load(id, dir)
 	if err != nil {
 		return nil, err
 	}
-	defer closePreset()
+	defer p.Close()
 
-	config, err := readManifest(source, id)
-	if err != nil {
-		return nil, fmt.Errorf("preset %q: %w", id, err)
-	}
+	return p.Describe()
+}
+
+// Describe inspects the loaded manifest without rendering templates.
+func (p *Loaded) Describe() ([]ParameterInfo, error) {
+	config, id := p.config, p.config.ID
 
 	parameters := make([]ParameterInfo, 0, len(config.Parameters))
 	for _, name := range slices.Sorted(maps.Keys(config.Parameters)) {

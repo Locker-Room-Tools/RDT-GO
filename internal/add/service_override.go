@@ -53,7 +53,7 @@ func OverrideService(paths ComposeFiles, service string, changes ServiceOverride
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	return finishChange(project, paths.Output, merged, edits, nil, dryRun, false)
+	return finishChange(project, paths.Output, merged, edits, nil, dryRun, false, nil)
 }
 
 func planServiceOverride(original []byte, base composeSnapshot, name string, fields *yaml.Node) ([]byte, []insertion, error) {

@@ -14,6 +14,7 @@ import (
 
 const usage = `Usage:
   rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [[--set key=value]... | --params-stdin] [--dry-run]
+  rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
   rdt preset list [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
@@ -37,6 +38,13 @@ func run(args []string, input io.Reader, out io.Writer) error {
 	jsonMode := len(args) > 0 && args[0] == "--json"
 	if jsonMode {
 		args = args[1:]
+	}
+
+	if len(args) > 0 && args[0] == "wizard" {
+		if jsonMode {
+			return writeJSONResponse(out, nil, invalidArguments("wizard uses interactive text output"))
+		}
+		return runWizard(args[1:], input, out)
 	}
 
 	result, err := execute(args, input)

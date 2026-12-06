@@ -2,6 +2,8 @@ package add
 
 import (
 	"bytes"
+	"errors"
+	"os"
 	"path/filepath"
 
 	"rdt/internal/preset"
@@ -50,19 +52,19 @@ type FileChange struct {
 	Action string `json:"action"`
 }
 
-func finishChange(project composeProject, outputPath string, merged []byte, edits []insertion, files []preset.File, dryRun, secret bool) (ChangeResult, error) {
+func finishChange(project composeProject, outputPath string, merged []byte, edits []insertion, files []preset.File, dryRun, secret bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	var diff bytes.Buffer
-	if dryRun {
+	if dryRun || confirm != nil {
 		target := project.target
 		writeDiff(&diff, target.name, target.data, edits, target.info != nil, secret)
 		for _, file := range files {
 			writeDiff(&diff, file.Path, nil, []insertion{{0, file.Data}}, false, secret)
 		}
 	}
-	return finishProjectChange(project, outputPath, merged, files, dryRun, secret, diff.String())
+	return finishProjectChange(project, outputPath, merged, files, dryRun, secret, diff.String(), confirm)
 }
 
-func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, dryRun, secret bool, diff string) (ChangeResult, error) {
+func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, dryRun, secret bool, diff string, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	target := project.target
 	action := "create"
 	if target.info != nil {
@@ -77,9 +79,24 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 		result.Files = append(result.Files, FileChange{Path: file.Path, Action: "create"})
 	}
 
-	if dryRun {
+	if dryRun || confirm != nil {
 		result.Status, result.Diff = Planned, diff
-		return result, nil
+		if dryRun {
+			return result, nil
+		}
+
+		approved, err := confirm(result)
+		if err != nil || !approved {
+			return result, err
+		}
+
+		dir := filepath.Dir(outputPath)
+		current, currentErr := os.Stat(dir)
+		opened, openedErr := project.root.Stat(".")
+		if currentErr != nil || openedErr != nil || !os.SameFile(current, opened) {
+			return ChangeResult{}, &Failure{Kind: ApplyFailure, Err: errors.New("the Compose project directory changed after preview")}
+		}
+		result.Status, result.Diff = "", ""
 	}
 
 	applied, err := apply(project.root, target, project.base, merged, files, secret)

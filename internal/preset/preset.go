@@ -68,17 +68,48 @@ type templateData struct {
 // TextValue is an override supplied in text form, such as a CLI key=value flag.
 type TextValue string
 
+// Loaded holds the manifest and rooted template source for one preset.
+type Loaded struct {
+	source fs.FS
+	config manifest
+	close  func()
+}
+
+// Load opens one preset and reads its manifest.
+func Load(id, dir string) (*Loaded, error) {
+	source, closePreset, err := openPreset(id, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	config, err := readManifest(source, id)
+	if err != nil {
+		closePreset()
+		return nil, fmt.Errorf("preset %q: %w", id, err)
+	}
+	return &Loaded{source: source, config: config, close: closePreset}, nil
+}
+
+func (p *Loaded) Close() {
+	p.close()
+}
+
 // Render loads a preset from dir/ID or, when dir is empty, the embedded catalog.
 func Render(id, dir string, overrides map[string]any) (Result, error) {
-	source, closePreset, err := openPreset(id, dir)
+	p, err := Load(id, dir)
 	if err != nil {
 		return Result{}, err
 	}
-	defer closePreset()
+	defer p.Close()
 
-	result, err := render(source, id, overrides)
+	return p.Render(overrides)
+}
+
+// Render uses the same manifest that Describe presents to callers.
+func (p *Loaded) Render(overrides map[string]any) (Result, error) {
+	result, err := render(p.source, p.config, overrides)
 	if err != nil {
-		return Result{}, fmt.Errorf("preset %q: %w", id, err)
+		return Result{}, fmt.Errorf("preset %q: %w", p.config.ID, err)
 	}
 	return result, nil
 }
@@ -105,12 +136,7 @@ func readManifest(source fs.FS, id string) (manifest, error) {
 	return config, nil
 }
 
-func render(source fs.FS, id string, overrides map[string]any) (Result, error) {
-	config, err := readManifest(source, id)
-	if err != nil {
-		return Result{}, err
-	}
-
+func render(source fs.FS, config manifest, overrides map[string]any) (Result, error) {
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		if _, ok := config.Parameters[key]; !ok {
 			if _, text := overrides[key].(TextValue); text {
@@ -184,11 +210,24 @@ func render(source fs.FS, id string, overrides map[string]any) (Result, error) {
 		result.Files[i].Data = content
 	}
 
-	result.Compose, err = renderFile(source, config.Compose, values)
+	compose, err := renderFile(source, config.Compose, values)
 	if err != nil {
 		return Result{}, fmt.Errorf("render Compose template: %w", err)
 	}
+	result.Compose = compose
 	return result, nil
+}
+
+// ValidateAnswer checks a supplied value without rendering the preset.
+func (p *Loaded) ValidateAnswer(name string, value TextValue) error {
+	param, ok := p.config.Parameters[name]
+	if !ok {
+		return fmt.Errorf("unknown parameter %q", name)
+	}
+	if _, err := param.value(value, true); err != nil {
+		return fmt.Errorf("parameter %q %w", name, err)
+	}
+	return nil
 }
 
 func (p parameter) value(raw any, supplied bool) (any, error) {
