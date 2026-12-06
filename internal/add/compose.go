@@ -59,8 +59,9 @@ func validateFragment(fragment []byte) (*yaml.Node, error) {
 	return incoming, nil
 }
 
+var bom = []byte{0xef, 0xbb, 0xbf}
+
 func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []insertion, error) {
-	bom := []byte{0xef, 0xbb, 0xbf}
 	if bytes.HasPrefix(original, bom) {
 		merged, edits, err := mergeCompose(original[len(bom):], fragment, base)
 		for i := range edits {
@@ -130,6 +131,10 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []i
 			edits = append(edits, edit)
 		}
 	}
+	return renderInsertions(original, edits)
+}
+
+func renderInsertions(original []byte, edits []insertion) ([]byte, []insertion, error) {
 	slices.SortFunc(edits, func(a, b insertion) int { return a.offset - b.offset })
 	var merged bytes.Buffer
 	cursor := 0
@@ -149,21 +154,9 @@ func checkOverride(base composeSnapshot, override, incoming *yaml.Node) error {
 	if hasMergeDirective(incoming) {
 		return errors.New("override additions cannot use !reset or !override in preset templates")
 	}
-	baseRoot, err := parseMapping(base.data)
+	baseRoot, err := parseOverrideBase(base, override)
 	if err != nil {
-		return fmt.Errorf("base Compose %q: %w", base.name, err)
-	}
-	for _, root := range []*yaml.Node{baseRoot, override} {
-		if root == nil {
-			continue
-		}
-		include, err := lookup(root, "include")
-		if err != nil {
-			return err
-		}
-		if include != nil {
-			return errors.New("--base cannot check Compose files with a top-level include")
-		}
+		return err
 	}
 	if baseRoot == nil {
 		return nil
@@ -184,6 +177,26 @@ func checkOverride(base composeSnapshot, override, incoming *yaml.Node) error {
 		return fmt.Errorf("base Compose %q: %w", base.name, err)
 	}
 	return nil
+}
+
+func parseOverrideBase(base composeSnapshot, override *yaml.Node) (*yaml.Node, error) {
+	baseRoot, err := parseMapping(base.data)
+	if err != nil {
+		return nil, fmt.Errorf("base Compose %q: %w", base.name, err)
+	}
+	for _, root := range []*yaml.Node{baseRoot, override} {
+		if root == nil {
+			continue
+		}
+		include, err := lookup(root, "include")
+		if err != nil {
+			return nil, err
+		}
+		if include != nil {
+			return nil, errors.New("--base cannot check Compose files with a top-level include")
+		}
+	}
+	return baseRoot, nil
 }
 
 func hasMergeDirective(node *yaml.Node) bool {

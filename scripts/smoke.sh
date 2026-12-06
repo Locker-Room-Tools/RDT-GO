@@ -63,7 +63,7 @@ fi
 
 mkdir "$workspace/project"
 project="$workspace/project"
-printf 'services:\n  app:\n    image: nginx:stable-alpine\n' > "$project/compose.yaml"
+printf 'services:\n  app:\n    image: nginx:stable-alpine\n    ports: ["127.0.0.1:8080:80"]\n' > "$project/compose.yaml"
 cp "$project/compose.yaml" "$project/base-before.yaml"
 env -i PATH= "$rdt" add nginx-proxy --base "$project/compose.yaml" -f "$project/compose.dev.yaml" \
     --set config_dir=./proxy --set upstream=app:80 --dry-run > "$project/override.diff"
@@ -75,6 +75,14 @@ env -i PATH= "$rdt" add nginx-proxy --base "$project/compose.yaml" -f "$project/
 cmp "$project/base-before.yaml" "$project/compose.yaml"
 test -s "$project/proxy/nginx.conf"
 grep -Fq './proxy/nginx.conf' "$project/compose.dev.yaml"
+
+env -i PATH= "$rdt" compose override app --base "$project/compose.yaml" -f "$project/compose.prod.yaml" \
+    --image nginx:alpine --clear-ports --dry-run > "$project/service-override.diff"
+grep -Fq 'ports: !reset []' "$project/service-override.diff"
+test ! -e "$project/compose.prod.yaml"
+env -i PATH= "$rdt" compose override app --base "$project/compose.yaml" -f "$project/compose.prod.yaml" \
+    --image nginx:alpine --clear-ports
+cmp "$project/base-before.yaml" "$project/compose.yaml"
 
 if docker compose version >/dev/null 2>&1; then
     docker compose -f "$workspace/example.yaml" config --quiet
@@ -90,7 +98,13 @@ if docker compose version >/dev/null 2>&1; then
     services=$(docker compose -f "$project/compose.yaml" -f "$project/compose.dev.yaml" config --services)
     printf '%s\n' "$services" | grep -Fxq 'app'
     printf '%s\n' "$services" | grep -Fxq 'nginx-proxy'
-    printf '%s\n' 'Docker Compose accepted every shipped preset and the generated override.'
+    test "$(docker compose -f "$project/compose.yaml" -f "$project/compose.prod.yaml" config --images)" = 'nginx:alpine'
+    docker compose -f "$project/compose.yaml" -f "$project/compose.prod.yaml" config --format json > "$project/merged.json"
+    if grep -Fq '"ports":' "$project/merged.json"; then
+        printf '%s\n' 'The service override did not remove the published ports.' >&2
+        exit 1
+    fi
+    printf '%s\n' 'Docker Compose accepted the catalog and applied both generated overrides.'
 else
     printf '%s\n' 'Docker Compose CLI unavailable. Skipped Compose validation.'
 fi

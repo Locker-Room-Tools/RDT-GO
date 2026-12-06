@@ -16,6 +16,12 @@ func TestRun(t *testing.T) {
 	}{
 		{"help", []string{"--help"}, ""},
 		{"command help", []string{"add", "--help"}, ""},
+		{"compose override help", []string{"compose", "override", "--help"}, ""},
+		{"compose override requires a service", []string{"compose", "override"}, "service name"},
+		{"compose override requires explicit paths", []string{"compose", "override", "app", "--clear-ports"}, "explicit base and override path"},
+		{"compose override requires changes", []string{"compose", "override", "app", "--base", "compose.yaml", "-f", "compose.prod.yaml"}, "specify --image or --clear-ports"},
+		{"compose override rejects an empty image", []string{"compose", "override", "app", "--image", "", "--clear-ports"}, "--image requires an image reference"},
+		{"compose override rejects interpolation", []string{"compose", "override", "app", "--base", "compose.yaml", "-f", "prod.yaml", "--image", "${APP_IMAGE}"}, "requires a literal image reference"},
 		{"preset help", []string{"preset", "--help"}, ""},
 		{"validate help", []string{"preset", "validate", "--help"}, ""},
 		{"missing preset", []string{"preset", "validate"}, "Usage:"},

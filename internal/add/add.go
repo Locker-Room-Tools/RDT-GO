@@ -31,49 +31,17 @@ func Run(paths ComposeFiles, id, presetDir string, overrides map[string]string, 
 	if err != nil {
 		return err
 	}
-	path := filepath.Clean(paths.Output)
-	basePath := filepath.Clean(paths.Base)
-	if paths.Base != "" {
-		baseDir, err := filepath.Abs(filepath.Dir(basePath))
-		if err != nil {
-			return err
-		}
-		outputDir, err := filepath.Abs(filepath.Dir(path))
-		if err != nil {
-			return err
-		}
-		if baseDir != outputDir {
-			return errors.New("base and override must be in the same project directory")
-		}
-	}
-	root, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return fmt.Errorf("open Compose project directory: %w", err)
-	}
-	defer root.Close()
-	target, err := readCompose(root, filepath.Base(path))
+	project, err := paths.open()
 	if err != nil {
 		return err
 	}
-	var base *composeSnapshot
-	if paths.Base != "" {
-		file, err := readCompose(root, filepath.Base(basePath))
-		if err != nil {
-			return fmt.Errorf("read base Compose: %w", err)
-		}
-		if file.info == nil {
-			return fmt.Errorf("base Compose %q does not exist", file.name)
-		}
-		if file.name == lockName || file.name == target.name || (target.info != nil && os.SameFile(file.info, target.info)) {
-			return errors.New("base and override must be distinct Compose files")
-		}
-		base = &file
-	}
-	merged, edits, err := mergeCompose(target.data, result.Compose, base)
+	defer project.root.Close()
+	target := project.target
+	merged, edits, err := mergeCompose(target.data, result.Compose, project.base)
 	if err != nil {
 		return safeComposeError(err, result.HasSecrets)
 	}
-	if err := checkArtifacts(root, target.name, result.Files); err != nil {
+	if err := checkArtifacts(project.root, target.name, result.Files); err != nil {
 		return err
 	}
 	if dryRun {
@@ -86,7 +54,59 @@ func Run(paths ComposeFiles, id, presetDir string, overrides map[string]string, 
 		return err
 	}
 
-	return apply(root, target, base, merged, result.Files, result.HasSecrets)
+	return apply(project.root, target, project.base, merged, result.Files, result.HasSecrets)
+}
+
+type composeProject struct {
+	root   *os.Root
+	target composeSnapshot
+	base   *composeSnapshot
+}
+
+func (paths ComposeFiles) open() (_ composeProject, err error) {
+	path := filepath.Clean(paths.Output)
+	basePath := filepath.Clean(paths.Base)
+	if paths.Base != "" {
+		baseDir, err := filepath.Abs(filepath.Dir(basePath))
+		if err != nil {
+			return composeProject{}, err
+		}
+		outputDir, err := filepath.Abs(filepath.Dir(path))
+		if err != nil {
+			return composeProject{}, err
+		}
+		if baseDir != outputDir {
+			return composeProject{}, errors.New("base and override must be in the same project directory")
+		}
+	}
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return composeProject{}, fmt.Errorf("open Compose project directory: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = root.Close()
+		}
+	}()
+	target, err := readCompose(root, filepath.Base(path))
+	if err != nil {
+		return composeProject{}, err
+	}
+	var base *composeSnapshot
+	if paths.Base != "" {
+		file, err := readCompose(root, filepath.Base(basePath))
+		if err != nil {
+			return composeProject{}, fmt.Errorf("read base Compose: %w", err)
+		}
+		if file.info == nil {
+			return composeProject{}, fmt.Errorf("base Compose %q does not exist", file.name)
+		}
+		if file.name == lockName || file.name == target.name || (target.info != nil && os.SameFile(file.info, target.info)) {
+			return composeProject{}, errors.New("base and override must be distinct Compose files")
+		}
+		base = &file
+	}
+	return composeProject{root: root, target: target, base: base}, nil
 }
 
 func safeComposeError(err error, secret bool) error {

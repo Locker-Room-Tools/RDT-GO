@@ -23,7 +23,21 @@ docker compose -f compose.yaml -f compose.dev.yaml config --quiet
 
 `--base` takes an existing regular file and requires an explicit `-f` override path in the same directory. RDT checks both files for service and resource-name conflicts and writes only the override and any generated artifacts. Keep the base first when invoking Compose so that relative paths resolve against the project directory.
 
-Override generation is additive. Compose files using top-level `include` need a separate workflow because they can introduce service and resource names from other files. To change attributes of an existing service, author an override for that service and validate the merged result with Docker Compose.
+Compose files using top-level `include` need a separate workflow because they can introduce service and resource names from other files.
+
+## Override an existing service
+
+For a service named `app` in the base file:
+
+```sh
+./bin/rdt compose override app --base compose.yaml -f compose.prod.yaml \
+  --image nginx:alpine --clear-ports --dry-run
+./bin/rdt compose override app --base compose.yaml -f compose.prod.yaml \
+  --image nginx:alpine --clear-ports
+docker compose -f compose.yaml -f compose.prod.yaml config --quiet
+```
+
+Supply either or both options. `--image` writes a literal image reference. Choose an image compatible with the service's configuration and data volumes. `--clear-ports` emits `ports: !reset []` so Compose removes published ports even when the base declares them. RDT preserves other fields already present in the override and reports a conflict if it already defines a requested field.
 
 Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Supply those values through the shell or your Compose environment when running Docker Compose. Nginx uses `upstream=app:8000` by default. Set `--set upstream=service:port` to target the service on your Compose network.
 
