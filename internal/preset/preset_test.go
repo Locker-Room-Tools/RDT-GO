@@ -14,6 +14,7 @@ func TestPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var compose struct {
 		Services map[string]struct {
 			Ports       []string
@@ -26,15 +27,18 @@ func TestPostgres(t *testing.T) {
 	if err := yaml.Unmarshal(result.Compose, &compose); err != nil {
 		t.Fatal(err)
 	}
+
 	service := compose.Services["postgres"]
 	if len(service.Ports) != 1 || service.Ports[0] != "127.0.0.1:15432:5432" {
 		t.Errorf("unexpected ports %v", service.Ports)
 	}
+
 	for _, key := range []string{"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} {
 		if service.Environment[key] != "${"+key+"}" {
 			t.Errorf("missing Compose environment reference for %s", key)
 		}
 	}
+
 	if _, ok := compose.Volumes["postgres-data"]; !ok || len(service.Volumes) != 1 || service.Volumes[0] != "postgres-data:/var/lib/postgresql/data" {
 		t.Errorf("unexpected volumes %v and %v", compose.Volumes, service.Volumes)
 	}
@@ -57,10 +61,12 @@ func TestMountUsesRenderedFile(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			file := "custom/" + tc.file
 			if len(result.Files) != 1 || result.Files[0].Path != file || !strings.Contains(string(result.Files[0].Data), tc.content) {
 				t.Fatalf("unexpected rendered files %v", result.Files)
 			}
+
 			var compose struct {
 				Services map[string]struct {
 					Image   string
@@ -74,6 +80,7 @@ func TestMountUsesRenderedFile(t *testing.T) {
 			if err := yaml.Unmarshal(result.Compose, &compose); err != nil {
 				t.Fatal(err)
 			}
+
 			service := compose.Services[tc.id]
 			if service.Image != "nginx:1.28-alpine" || len(service.Ports) != 1 || service.Ports[0] != "8081:80" || len(service.Volumes) != 1 {
 				t.Fatalf("unexpected service %+v", service)
@@ -113,6 +120,7 @@ func TestValidation(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "hidden-value") || strings.Contains(err.Error(), "hiddenValue") {
 				t.Fatalf("expected error containing %q without parameter values, got %v", tc.want, err)
 			}
+
 			if len(result.Compose) != 0 || len(result.Files) != 0 {
 				t.Error("invalid preset returned output")
 			}
@@ -145,10 +153,12 @@ func TestIntegerBounds(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manifest := localManifest + "parameters: {port: {" + tc.declaration + "}}\n"
 			catalog := localPreset(t, manifest, "{{ .Params.port }}")
+
 			overrides := make(map[string]string)
 			if tc.input != "" {
 				overrides["port"] = tc.input
 			}
+
 			result, err := Render("local", catalog, overrides)
 			if tc.want == "" {
 				want := tc.input
@@ -160,6 +170,7 @@ func TestIntegerBounds(t *testing.T) {
 				}
 				return
 			}
+
 			if err == nil || !strings.Contains(err.Error(), `parameter "port" `+tc.want) ||
 				strings.Contains(err.Error(), "987654") || strings.Contains(err.Error(), "54321") {
 				t.Fatalf("want safe parameter error %q, got %v", tc.want, err)
@@ -184,11 +195,13 @@ func TestRejectsUnsafeOutputPaths(t *testing.T) {
 func TestSecretAndYAMLQuote(t *testing.T) {
 	manifest := localManifest + "parameters: {token: {type: string, required: true, secret: true}, enabled: {type: boolean, default: true}}\n"
 	catalog := localPreset(t, manifest, "token: {{ .Params.token | quote }}\nenabled: {{ .Params.enabled }}\n")
+
 	token := "on: # \"quoted\"\nnull\t\\\u0001"
 	result, err := Render("local", catalog, map[string]string{"token": token})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var decoded struct {
 		Token   string
 		Enabled bool
@@ -196,6 +209,7 @@ func TestSecretAndYAMLQuote(t *testing.T) {
 	if err := yaml.Unmarshal(result.Compose, &decoded); err != nil {
 		t.Fatal(err)
 	}
+
 	if decoded.Token != token || !decoded.Enabled || !result.HasSecrets {
 		t.Error("rendered values or secret flag were incorrect")
 	}
@@ -209,6 +223,7 @@ func TestLocalTemplateCannotEscapePreset(t *testing.T) {
 	if err := os.Symlink("../outside.tmpl", filepath.Join(catalog, "local", "link.tmpl")); err != nil {
 		t.Fatal(err)
 	}
+
 	if _, err := Render("local", catalog, nil); err == nil || !strings.Contains(err.Error(), "readable regular file") {
 		t.Fatalf("expected escaping symlink to be rejected, got %v", err)
 	}
@@ -221,6 +236,7 @@ func localPreset(t *testing.T, manifest, compose string) string {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	for name, data := range map[string]string{"preset.yaml": manifest, "service.tmpl": compose} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
 			t.Fatal(err)

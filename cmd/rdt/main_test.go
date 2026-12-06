@@ -41,6 +41,7 @@ func TestRun(t *testing.T) {
 			args := append([]string(nil), tc.args...)
 			if tc.name == "valid add" {
 				args = append(args, "-f", filepath.Join(t.TempDir(), "compose.yaml"))
+
 			}
 			err := run(args, &output)
 			if tc.want == "" {
@@ -67,9 +68,11 @@ func TestPresetValidate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
 	const invalidProject = "services: [\n"
 	writeFixture("compose.yaml", invalidProject)
 	writeFixture("config.txt", "already here\n")
+
 	writeFixture(filepath.Join(catalog, "custom/preset.yaml"), `format_version: 1
 id: custom
 compose: compose.tmpl
@@ -87,11 +90,13 @@ files:
 	if err := run(args, &out); err == nil || !strings.Contains(err.Error(), `parameter "name" is required`) || out.Len() != 0 {
 		t.Fatalf("want required parameter error without output, got %v and %q", err, out.String())
 	}
+
 	const secret = "synthetic-secret-marker"
 	args = append(args, "--set", "name="+secret)
 	if err := run(args, &out); err != nil || out.String() != "Preset \"custom\" is valid.\n" {
 		t.Fatalf("want project-independent success, got %v and %q", err, out.String())
 	}
+
 	out.Reset()
 	writeFixture(templatePath, "services:\n  {{ quote .Params.name }}: {}\n  {{ quote .Params.name }}: {}\n")
 	if err := run(args, &out); err == nil || !strings.Contains(err.Error(), "cannot process Compose") ||
@@ -105,6 +110,7 @@ files:
 			t.Fatalf("validation changed %s: %v, %q", path, err, data)
 		}
 	}
+
 	entries, err := os.ReadDir(".")
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("validation left unexpected entries: %v, %v", entries, err)

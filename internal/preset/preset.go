@@ -71,6 +71,7 @@ func Render(id, dir string, overrides map[string]string) (Result, error) {
 	if !presetID.MatchString(id) {
 		return Result{}, errors.New("invalid preset ID")
 	}
+
 	var source fs.FS
 	if dir == "" {
 		embedded, err := fs.Sub(builtin, "builtin/"+id)
@@ -84,6 +85,7 @@ func Render(id, dir string, overrides map[string]string) (Result, error) {
 			return Result{}, errors.New("cannot open preset catalog")
 		}
 		defer catalog.Close()
+
 		local, err := catalog.OpenRoot(id)
 		if err != nil {
 			return Result{}, fmt.Errorf("preset %q: cannot open preset directory", id)
@@ -91,6 +93,7 @@ func Render(id, dir string, overrides map[string]string) (Result, error) {
 		defer local.Close()
 		source = local.FS()
 	}
+
 	result, err := render(source, id, overrides)
 	if err != nil {
 		return Result{}, fmt.Errorf("preset %q: %w", id, err)
@@ -103,17 +106,20 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 	if err != nil {
 		return Result{}, errors.New("cannot read preset.yaml")
 	}
+
 	var config manifest
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&config); err != nil || decoder.Decode(new(yaml.Node)) != io.EOF {
 		return Result{}, errors.New("preset.yaml must contain one valid manifest")
 	}
+
 	var version int
 	if config.FormatVersion.Kind != yaml.ScalarNode || config.FormatVersion.ShortTag() != "!!int" ||
 		config.FormatVersion.Decode(&version) != nil || version != 1 || config.ID != id {
 		return Result{}, errors.New("preset.yaml requires format_version 1 and a matching ID")
 	}
+
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		if _, ok := config.Parameters[key]; !ok {
 			return Result{}, fmt.Errorf("unknown parameter %q", key)
@@ -127,12 +133,14 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 		if !templateKey.MatchString(key) {
 			return Result{}, errors.New("invalid parameter name in preset.yaml")
 		}
+
 		param := config.Parameters[key]
 		raw, supplied := overrides[key]
 		value, err := param.value(raw, supplied)
 		if err != nil {
 			return Result{}, fmt.Errorf("parameter %q %w", key, err)
 		}
+
 		values.Params[key] = value
 		if param.Secret {
 			result.HasSecrets = result.HasSecrets || supplied || param.Default.Kind != 0
@@ -147,10 +155,12 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 		if !templateKey.MatchString(key) {
 			return Result{}, errors.New("invalid file name in preset.yaml")
 		}
+
 		output, err := execute(config.Files[key].Path, pathValues)
 		if err != nil {
 			return Result{}, fmt.Errorf("cannot render output path in preset.yaml files.%s.path: %w", key, err)
 		}
+
 		name, ok := outputPath(string(output))
 		if !ok {
 			return Result{}, fmt.Errorf("invalid output path for file %q", key)
@@ -158,10 +168,12 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 		if paths[name] {
 			return Result{}, errors.New("duplicate file output path")
 		}
+
 		paths[name] = true
 		values.Files[key] = "./" + name
 		result.Files = append(result.Files, File{Path: name})
 	}
+
 	for _, file := range result.Files {
 		for dir := path.Dir(file.Path); dir != "."; dir = path.Dir(dir) {
 			if paths[dir] {
@@ -169,6 +181,7 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 			}
 		}
 	}
+
 	for i, key := range fileKeys {
 		content, err := renderFile(source, config.Files[key].Source, values)
 		if err != nil {
@@ -176,6 +189,7 @@ func render(source fs.FS, id string, overrides map[string]string) (Result, error
 		}
 		result.Files[i].Data = content
 	}
+
 	result.Compose, err = renderFile(source, config.Compose, values)
 	if err != nil {
 		return Result{}, fmt.Errorf("render Compose template: %w", err)
@@ -196,9 +210,11 @@ func (p parameter) value(raw string, supplied bool) (any, error) {
 	default:
 		return nil, errors.New("has an invalid type")
 	}
+
 	if p.Min.Kind != 0 || p.Max.Kind != 0 {
 		return nil, errors.New("min and max are only supported on integer parameters")
 	}
+
 	if p.Default.Kind != 0 {
 		if p.Default.Kind != yaml.ScalarNode || p.Default.ShortTag() != tag || p.Default.Decode(&value) != nil {
 			return nil, fmt.Errorf("default must be a YAML %s", p.Type)
@@ -209,6 +225,7 @@ func (p parameter) value(raw string, supplied bool) (any, error) {
 	if !supplied {
 		return value, nil
 	}
+
 	switch p.Type {
 	case "string":
 		return raw, nil
@@ -231,6 +248,7 @@ func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
 	if p.Min.Kind != 0 && p.Max.Kind != 0 && min > max {
 		return 0, errors.New("min must be less than or equal to max")
 	}
+
 	if p.Default.Kind != 0 {
 		if !decodeInteger(p.Default, &value) {
 			return 0, errors.New("default must be a YAML integer within the signed 64-bit range")
@@ -241,6 +259,7 @@ func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
 	} else if !supplied && p.Required {
 		return 0, errors.New("is required")
 	}
+
 	if supplied {
 		var err error
 		value, err = strconv.ParseInt(raw, 10, 64)
@@ -248,6 +267,7 @@ func (p parameter) integerValue(raw string, supplied bool) (int64, error) {
 			return 0, errors.New("must be an integer")
 		}
 	}
+
 	return value, p.checkIntegerBounds(value, min, max)
 }
 
@@ -260,6 +280,7 @@ func (p parameter) checkIntegerBounds(value, min, max int64) error {
 	if (!hasMin || value >= min) && (!hasMax || value <= max) {
 		return nil
 	}
+
 	switch {
 	case p.Secret:
 		return errors.New("is outside the allowed integer range")
@@ -276,6 +297,7 @@ func outputPath(name string) (string, bool) {
 	if !filepath.IsLocal(name) || strings.ContainsAny(name, `\:$`) || strings.ContainsFunc(name, unicode.IsControl) {
 		return "", false
 	}
+
 	for part := range strings.SplitSeq(name, "/") {
 		if part == ".." {
 			return "", false
@@ -293,6 +315,7 @@ func readRegular(source fs.FS, name string) ([]byte, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("template source must be a readable regular file")
 	}
+
 	data, err := fs.ReadFile(source, name)
 	if err != nil {
 		return nil, errors.New("cannot read template source")
@@ -305,6 +328,7 @@ func renderFile(source fs.FS, name string, values templateData) ([]byte, error) 
 	if err != nil {
 		return nil, fmt.Errorf("template %q: %w", name, err)
 	}
+
 	rendered, err := execute(string(data), values)
 	if err != nil {
 		return nil, fmt.Errorf("template %q: %w", name, err)
@@ -319,10 +343,12 @@ func execute(source string, values templateData) ([]byte, error) {
 		quoted, err := json.Marshal(fmt.Sprint(value))
 		return string(quoted), err
 	}}
+
 	tmpl, err := template.New(templateName).Option("missingkey=error").Funcs(functions).Parse(source)
 	if err != nil {
 		return nil, safeTemplateError("invalid template syntax", err)
 	}
+
 	var output bytes.Buffer
 	if err := tmpl.Execute(&output, values); err != nil {
 		return nil, safeTemplateError("cannot execute template", err)

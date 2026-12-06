@@ -28,9 +28,11 @@ func TestOverrideServicePreservesFiles(t *testing.T) {
 	if readFixture(t, paths.Output) != override || readFixture(t, paths.Base) != base {
 		t.Fatal("preview edited the project")
 	}
+
 	if err := OverrideService(paths, "app", changes, false, &diff); err != nil {
 		t.Fatal(err)
 	}
+
 	got := readFixture(t, paths.Output)
 	for _, want := range []string{"  app: &local_settings\n", "    image: nginx:alpine\n", "    ports: !reset []\n", "    # existing settings\n    restart: always\n"} {
 		if !strings.Contains(got, want) {
@@ -40,6 +42,7 @@ func TestOverrideServicePreservesFiles(t *testing.T) {
 	if readFixture(t, paths.Base) != base {
 		t.Fatal("base changed")
 	}
+
 	if err := OverrideService(paths, "app", changes, false, &diff); err == nil ||
 		!strings.Contains(err.Error(), `entry "image" already exists`) || readFixture(t, paths.Output) != got {
 		t.Fatalf("expected a conflict with the already overridden image, got %v", err)
@@ -64,11 +67,13 @@ func TestOverrideServiceRejectsUnsafeTargets(t *testing.T) {
 			if tc.override != "" {
 				writeFixture(t, paths.Output, tc.override)
 			}
+
 			var diff bytes.Buffer
 			err := OverrideService(paths, tc.service, ServiceOverride{Image: "nginx:alpine"}, false, &diff)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || diff.Len() != 0 {
 				t.Fatalf("want %q, got %v and %q", tc.want, err, diff.String())
 			}
+
 			if tc.override == "" {
 				requireMissing(t, paths.Output)
 			} else if readFixture(t, paths.Output) != tc.override {

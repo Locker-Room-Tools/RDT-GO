@@ -48,16 +48,19 @@ func OverrideService(paths ComposeFiles, service string, changes ServiceOverride
 		reset := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!reset", Style: yaml.FlowStyle}
 		fields.Content = append(fields.Content, yamlString("ports"), reset)
 	}
+
 	merged, edits, err := planServiceOverride(target.data, *project.base, service, fields)
 	if err != nil {
 		return err
 	}
+
 	if dryRun {
 		var diff bytes.Buffer
 		writeDiff(&diff, target.name, target.data, edits, target.info != nil, false)
 		_, err := io.Copy(output, &diff)
 		return err
 	}
+
 	return apply(project.root, target, project.base, merged, nil, false)
 }
 
@@ -67,10 +70,12 @@ func planServiceOverride(original []byte, base composeSnapshot, name string, fie
 	if err != nil {
 		return nil, nil, fmt.Errorf("existing Compose override: %w", err)
 	}
+
 	baseRoot, err := parseOverrideBase(base, override)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	_, baseService, err := locateService(baseRoot, name)
 	if err != nil {
 		return nil, nil, fmt.Errorf("base Compose %q: %w", base.name, err)
@@ -89,6 +94,7 @@ func planServiceOverride(original []byte, base composeSnapshot, name string, fie
 	if err != nil {
 		return nil, nil, err
 	}
+
 	for _, entry := range []struct {
 		parent, node *yaml.Node
 		label        string
@@ -103,6 +109,7 @@ func planServiceOverride(original []byte, base composeSnapshot, name string, fie
 			return nil, nil, fmt.Errorf("cannot safely extend the %s in the override", entry.label)
 		}
 	}
+
 	if service == nil {
 		fragment, err := yaml.Marshal(yamlMapping("services", yamlMapping(name, fields)))
 		if err != nil {
@@ -110,6 +117,7 @@ func planServiceOverride(original []byte, base composeSnapshot, name string, fie
 		}
 		return mergeCompose(original, fragment, nil)
 	}
+
 	if err := checkEntryConflicts("override", service, fields); err != nil {
 		return nil, nil, fmt.Errorf("service %q: %w", name, err)
 	}
@@ -138,6 +146,7 @@ func locateService(root *yaml.Node, name string) (services, service *yaml.Node, 
 	if err != nil || services == nil {
 		return services, nil, err
 	}
+
 	mapping := services
 	if mapping.Kind == yaml.AliasNode {
 		mapping = mapping.Alias
@@ -145,6 +154,7 @@ func locateService(root *yaml.Node, name string) (services, service *yaml.Node, 
 	if mapping.Kind != yaml.MappingNode {
 		return services, nil, errors.New("expected a mapping in the services section")
 	}
+
 	service, err = lookup(services, name)
 	return services, service, err
 }

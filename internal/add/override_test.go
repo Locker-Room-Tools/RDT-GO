@@ -35,12 +35,14 @@ func TestAddToOverride(t *testing.T) {
 		t.Fatal("preview edited the project")
 	}
 	requireMissing(t, config)
+
 	if err := Run(paths, "prometheus", "", args, false, &diff); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFixture(t, paths.Base); got != base {
 		t.Fatalf("base changed: %q", got)
 	}
+
 	output := readFixture(t, paths.Output)
 	for _, want := range []string{"  # local settings\n  app:\n    environment: [DEBUG=1]\n", "source: \"./monitor/prometheus.yml\""} {
 		if !strings.Contains(output, want) {
@@ -78,6 +80,7 @@ func TestOverrideConflicts(t *testing.T) {
 			if tc.override != "" {
 				writeFixture(t, paths.Output, tc.override)
 			}
+
 			var diff bytes.Buffer
 			for _, dryRun := range []bool{false, true} {
 				err := Run(paths, "prometheus", "", nil, dryRun, &diff)
@@ -85,6 +88,7 @@ func TestOverrideConflicts(t *testing.T) {
 					t.Fatalf("expected %q without diff, got %v and %q", tc.want, err, diff.String())
 				}
 			}
+
 			requireMissing(t, filepath.Join(dir, "prometheus"))
 			if got := readFixture(t, paths.Base); got != tc.base {
 				t.Fatalf("base changed: %q", got)
@@ -103,6 +107,7 @@ func TestOverrideRequiresDistinctFilesInSameDirectory(t *testing.T) {
 	base := filepath.Join(dir, "compose.yaml")
 	alias := filepath.Join(dir, "same-file.yaml")
 	writeFixture(t, base, "services: {}\n")
+
 	for _, tc := range []struct{ base, output, want string }{
 		{base, base, "distinct Compose files"},
 		{base, filepath.Join(t.TempDir(), "other.yaml"), "same project directory"},
@@ -113,6 +118,7 @@ func TestOverrideRequiresDistinctFilesInSameDirectory(t *testing.T) {
 			t.Fatalf("expected %q, got %v", tc.want, err)
 		}
 	}
+
 	if err := os.Link(base, alias); err != nil {
 		t.Skipf("hard links unavailable: %v", err)
 	}
@@ -138,20 +144,24 @@ func TestOverrideStopsIfBaseChangesAfterPlanning(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
+
 	basePath := filepath.Join(dir, "compose.yaml")
 	writeFixture(t, basePath, "services: {}\n")
 	base, err := readCompose(root, "compose.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	newBase := "services: {redis: {image: different-writer}}\n"
 	writeFixture(t, basePath, newBase)
 	override := composeSnapshot{name: "compose.dev.yaml"}
 	files := []preset.File{{Path: "custom/config", Data: []byte("config")}}
+
 	if err := apply(root, override, &base, []byte("override"), files, false); err == nil ||
 		!strings.Contains(err.Error(), "changed while preparing the update") {
 		t.Fatalf("expected stale base error, got %v", err)
 	}
+
 	if got := readFixture(t, basePath); got != newBase {
 		t.Fatalf("base changed: %q", got)
 	}

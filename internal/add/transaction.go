@@ -21,6 +21,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 		return errors.New("invalid Compose filename")
 	}
 	planned[compose] = true
+
 	for _, file := range files {
 		name, err := filepath.Localize(file.Path)
 		if err != nil {
@@ -46,6 +47,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 				return fmt.Errorf("inspect parent of artifact %q: %w", file.Path, err)
 			}
 		}
+
 		_, err := root.Lstat(name)
 		if err == nil {
 			return fmt.Errorf("artifact %q already exists", file.Path)
@@ -61,6 +63,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return fmt.Errorf("lock Compose project: %w", err)
 	}
+
 	var created []string
 	defer func() {
 		if err != nil {
@@ -70,6 +73,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 				}
 			}
 		}
+
 		if unlockErr := root.Remove(lockName); unlockErr != nil {
 			if err == nil {
 				err = fmt.Errorf("changes applied, but could not remove project lock: %w", unlockErr)
@@ -78,6 +82,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			}
 		}
 	}()
+
 	if base != nil {
 		if err := checkUnchanged(root, *base); err != nil {
 			return fmt.Errorf("check base Compose: %w", err)
@@ -86,10 +91,12 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	if err := checkArtifacts(root, target.name, files); err != nil {
 		return err
 	}
+
 	mode := os.FileMode(0o644)
 	if secret {
 		mode = 0o600
 	}
+
 	for _, artifact := range files {
 		name := filepath.FromSlash(artifact.Path)
 		if err := createParents(root, filepath.Dir(name), &created); err != nil {
@@ -99,6 +106,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			return fmt.Errorf("write artifact %q: %w", artifact.Path, err)
 		}
 	}
+
 	if target.info == nil {
 		if err := writeNew(root, target.name, merged, mode, &created); err != nil {
 			return fmt.Errorf("create Compose: %w", err)
@@ -114,6 +122,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	if err := writeNew(root, staged, merged, mode, &created); err != nil {
 		return fmt.Errorf("stage Compose: %w", err)
 	}
+
 	if err := checkUnchanged(root, target); err != nil {
 		return err
 	}
@@ -128,6 +137,7 @@ func checkUnchanged(root *os.Root, expected composeSnapshot) error {
 	if err != nil {
 		return err
 	}
+
 	if current.info == nil || !os.SameFile(current.info, expected.info) || current.info.Mode() != expected.info.Mode() ||
 		!bytes.Equal(current.data, expected.data) {
 		return fmt.Errorf("the Compose file %q changed while preparing the update", expected.name)
@@ -139,6 +149,7 @@ func createParents(root *os.Root, dir string, created *[]string) error {
 	if dir == "." {
 		return nil
 	}
+
 	var name string
 	for part := range strings.SplitSeq(dir, string(filepath.Separator)) {
 		name = filepath.Join(name, part)
@@ -150,6 +161,7 @@ func createParents(root *os.Root, dir string, created *[]string) error {
 			*created = append(*created, name)
 			continue
 		}
+
 		if err != nil {
 			return err
 		}
@@ -165,6 +177,7 @@ func writeNew(root *os.Root, name string, data []byte, mode os.FileMode, created
 	if err != nil {
 		return err
 	}
+
 	*created = append(*created, name)
 	_, err = file.Write(data)
 	if err == nil {

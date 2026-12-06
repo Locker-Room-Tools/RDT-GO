@@ -14,11 +14,13 @@ func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertio
 		before = diffPath("a/" + name)
 	}
 	fmt.Fprintf(out, "--- %s\n+++ %s\n", before, diffPath("b/"+name))
+
 	delta := 0
 	for i := 0; i < len(edits); {
 		edit := edits[i]
 		oldLine := bytes.Count(original[:edit.offset], []byte{'\n'})
 		inline := edit.offset != 0 && original[edit.offset-1] != '\n'
+
 		if !inline {
 			lines := diffLines(edit.data)
 			if len(lines) > 0 {
@@ -29,11 +31,13 @@ func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertio
 			i++
 			continue
 		}
+
 		start := bytes.LastIndexByte(original[:edit.offset], '\n') + 1
 		end := len(original)
 		if next := bytes.IndexByte(original[edit.offset:], '\n'); next >= 0 {
 			end = edit.offset + next + 1
 		}
+
 		var changed bytes.Buffer
 		cursor := start
 		for i < len(edits) && (edits[i].offset < end ||
@@ -44,6 +48,7 @@ func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertio
 			i++
 		}
 		redactOriginal(&changed, original[cursor:end])
+
 		lines := diffLines(changed.Bytes())
 		fmt.Fprintf(out, "@@ -%d,1 +%d,%d @@\n", oldLine+1, oldLine+delta+1, len(lines))
 		printLines(out, '-', [][]byte{original[start:end]}, true)
@@ -70,6 +75,7 @@ func diffLines(data []byte) [][]byte {
 	if len(data) == 0 {
 		return nil
 	}
+
 	lines := bytes.SplitAfter(data, []byte{'\n'})
 	if len(lines[len(lines)-1]) == 0 {
 		lines = lines[:len(lines)-1]
@@ -84,6 +90,7 @@ func printLines(out *bytes.Buffer, prefix byte, lines [][]byte, redact bool) {
 			out.WriteString("[redacted]\n")
 			continue
 		}
+
 		out.Write(line)
 		if line[len(line)-1] != '\n' {
 			out.WriteString("\n\\ No newline at end of file\n")

@@ -17,6 +17,7 @@ func ValidatePreset(id, presetDir string, overrides map[string]string) error {
 	if err != nil {
 		return err
 	}
+
 	_, err = validateFragment(result.Compose)
 	return safeComposeError(err, result.HasSecrets)
 }
@@ -31,19 +32,23 @@ func Run(paths ComposeFiles, id, presetDir string, overrides map[string]string, 
 	if err != nil {
 		return err
 	}
+
 	project, err := paths.open()
 	if err != nil {
 		return err
 	}
 	defer project.root.Close()
+
 	target := project.target
 	merged, edits, err := mergeCompose(target.data, result.Compose, project.base)
 	if err != nil {
 		return safeComposeError(err, result.HasSecrets)
 	}
+
 	if err := checkArtifacts(project.root, target.name, result.Files); err != nil {
 		return err
 	}
+
 	if dryRun {
 		var diff bytes.Buffer
 		writeDiff(&diff, target.name, target.data, edits, target.info != nil, result.HasSecrets)
@@ -79,6 +84,7 @@ func (paths ComposeFiles) open() (_ composeProject, err error) {
 			return composeProject{}, errors.New("base and override must be in the same project directory")
 		}
 	}
+
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return composeProject{}, fmt.Errorf("open Compose project directory: %w", err)
@@ -88,10 +94,12 @@ func (paths ComposeFiles) open() (_ composeProject, err error) {
 			_ = root.Close()
 		}
 	}()
+
 	target, err := readCompose(root, filepath.Base(path))
 	if err != nil {
 		return composeProject{}, err
 	}
+
 	var base *composeSnapshot
 	if paths.Base != "" {
 		file, err := readCompose(root, filepath.Base(basePath))
@@ -106,6 +114,7 @@ func (paths ComposeFiles) open() (_ composeProject, err error) {
 		}
 		base = &file
 	}
+
 	return composeProject{root: root, target: target, base: base}, nil
 }
 
@@ -134,6 +143,7 @@ func readCompose(root *os.Root, name string) (composeSnapshot, error) {
 	if !info.Mode().IsRegular() {
 		return snapshot, errors.New("expected a regular file at the Compose path")
 	}
+
 	data, err := root.ReadFile(name)
 	if err != nil {
 		return snapshot, fmt.Errorf("read Compose: %w", err)

@@ -28,6 +28,7 @@ func TestPresetsInDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	users := writeRPCDefinitions(t, projectDir)
 	presets := []struct {
 		id    string
@@ -40,6 +41,7 @@ func TestPresetsInDocker(t *testing.T) {
 		{"prometheus", []string{"--set", "publish=false", "--set", "config_dir=./prom-config"}},
 		{"rabbitmq", []string{"--set", "definitions_file=./rpc-definitions.json"}},
 	}
+
 	imageOverrides := map[string]string{
 		"postgres":    os.Getenv("RDT_TEST_POSTGRES_IMAGE"),
 		"example-web": os.Getenv("RDT_TEST_NGINX_IMAGE"),
@@ -48,6 +50,7 @@ func TestPresetsInDocker(t *testing.T) {
 		"prometheus":  os.Getenv("RDT_TEST_PROMETHEUS_IMAGE"),
 		"rabbitmq":    os.Getenv("RDT_TEST_RABBITMQ_IMAGE"),
 	}
+
 	for _, entry := range presets {
 		args := append([]string{"add", entry.id, "-f", composePath}, entry.flags...)
 		if image := imageOverrides[entry.id]; image != "" {
@@ -69,41 +72,50 @@ func TestPresetsInDocker(t *testing.T) {
       - target: 5672
         host_ip: 127.0.0.1
 `))
+
 	t.Setenv("POSTGRES_USER", "rdt_test")
 	t.Setenv("POSTGRES_DB", "rdt_test")
 	t.Setenv("POSTGRES_PASSWORD", rand.Text())
+
 	project := "rdt-test-" + strings.ToLower(rand.Text())
 	options := []string{"compose", "-p", project, "-f", composePath, "-f", override}
 	compose := func(timeout time.Duration, args ...string) string {
 		t.Helper()
 		return command(t, timeout, "docker", append(append([]string(nil), options...), args...)...)
 	}
+
 	t.Cleanup(func() { compose(45*time.Second, "down", "-v", "--remove-orphans") })
 	t.Cleanup(func() {
 		if t.Failed() {
 			compose(15*time.Second, "logs", "--tail", "60")
 		}
 	})
+
 	compose(15*time.Second, "config", "--quiet")
 	compose(4*time.Minute, "up", "-d", "--wait", "--wait-timeout", "120",
 		"postgres", "example-web", "nginx-proxy", "redis", "rabbitmq")
+
 	check := func(want string, args ...string) {
 		t.Helper()
 		if result := compose(15*time.Second, args...); !strings.Contains(result, want) {
 			t.Fatalf("want %q, got %q", want, result)
 		}
 	}
+
 	result := compose(15*time.Second, "exec", "-T", "postgres", "sh", "-ec",
 		`PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc 'select 1'`)
 	if strings.TrimSpace(result) != "1" {
 		t.Fatalf("unexpected Postgres query result: %q", result)
 	}
+
 	check("Hello from example-web", "exec", "-T", "nginx-proxy", "wget", "-qO-", "http://127.0.0.1:80/")
+
 	check("appendonly\nyes", "exec", "-T", "redis", "redis-cli", "--raw", "CONFIG", "GET", "appendonly")
 	check("OK", "exec", "-T", "redis", "redis-cli", "SET", "rdt:check", "persisted")
 	compose(30*time.Second, "restart", "redis")
 	compose(30*time.Second, "up", "-d", "--wait", "--wait-timeout", "20", "redis")
 	check("persisted", "exec", "-T", "redis", "redis-cli", "GET", "rdt:check")
+
 	addr := strings.TrimSpace(compose(10*time.Second, "port", "rabbitmq", "5672"))
 	check("guest", "exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "eval",
 		"application:get_env(rabbit, loopback_users).")
@@ -125,6 +137,7 @@ func verifyRPC(t *testing.T, addr string, users map[string]string) {
 		endpoint := url.URL{Scheme: "amqp", Host: addr, User: url.UserPassword(user, users[user]), Path: "/" + vhost}
 		return amqp.DialConfig(endpoint.String(), amqp.Config{Dial: amqp.DefaultDial(5 * time.Second)})
 	}
+
 	connect := func(user string) *amqp.Connection {
 		t.Helper()
 		conn, err := dial(user, "rpc")
@@ -134,6 +147,7 @@ func verifyRPC(t *testing.T, addr string, users map[string]string) {
 		t.Cleanup(func() { _ = conn.Close() })
 		return conn
 	}
+
 	channel := func(conn *amqp.Connection) *amqp.Channel {
 		t.Helper()
 		ch, err := conn.Channel()
@@ -143,6 +157,7 @@ func verifyRPC(t *testing.T, addr string, users map[string]string) {
 		t.Cleanup(func() { _ = ch.Close() })
 		return ch
 	}
+
 	worker := channel(connect("worker"))
 	publish := func(ch *amqp.Channel, exchange, key string, request amqp.Publishing) {
 		t.Helper()
@@ -152,6 +167,7 @@ func verifyRPC(t *testing.T, addr string, users map[string]string) {
 			t.Fatal(err)
 		}
 	}
+
 	get := func(ch *amqp.Channel, queue string) amqp.Delivery {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -168,6 +184,7 @@ func verifyRPC(t *testing.T, addr string, users map[string]string) {
 		t.Fatalf("no message arrived on %s", queue)
 		return amqp.Delivery{}
 	}
+
 	alice, bob := connect("alice"), connect("bob")
 	for _, caller := range []struct {
 		name string
@@ -177,10 +194,12 @@ func verifyRPC(t *testing.T, addr string, users map[string]string) {
 		publish(client, "rpc.requests", caller.name, amqp.Publishing{
 			CorrelationId: caller.name, Body: []byte("request"), ReplyTo: "untrusted-client-input",
 		})
+
 		request := get(worker, "rpc.work")
 		if request.RoutingKey != caller.name || string(request.Body) != "request" {
 			t.Fatalf("unexpected request for %s", caller.name)
 		}
+
 		publish(worker, "rpc.replies", request.RoutingKey,
 			amqp.Publishing{CorrelationId: request.CorrelationId, Body: []byte("reply")})
 		reply := get(client, "rpc.replies."+caller.name)
@@ -196,10 +215,12 @@ func verifyRPC(t *testing.T, addr string, users map[string]string) {
 			t.Fatalf("expected AMQP ACCESS_REFUSED, got %v", err)
 		}
 	}
+
 	_, _, err := channel(alice).Get("rpc.replies.bob", true)
 	denied(err)
 	_, err = channel(alice).QueueDeclare("rpc.unauthorized", false, false, false, false, nil)
 	denied(err)
+
 	spoof := channel(alice)
 	closed := spoof.NotifyClose(make(chan *amqp.Error, 1))
 	publish(spoof, "rpc.requests", "bob", amqp.Publishing{Body: []byte("denied")})
@@ -222,6 +243,7 @@ func writeRPCDefinitions(t *testing.T, projectDir string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var definitions map[string]json.RawMessage
 	if err := json.Unmarshal(example, &definitions); err != nil {
 		t.Fatal(err)
@@ -231,6 +253,7 @@ func writeRPCDefinitions(t *testing.T, projectDir string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	users := map[string]string{"alice": rand.Text(), "bob": rand.Text(), "worker": rand.Text()}
 	for user, password := range users {
 		// RabbitMQ SHA-256 hashes store the four-byte salt followed by SHA-256(salt || password).
@@ -240,6 +263,7 @@ func writeRPCDefinitions(t *testing.T, projectDir string) map[string]string {
 		encoded := base64.StdEncoding.EncodeToString(append(salt, hash[:]...))
 		example = bytes.ReplaceAll(example, []byte("REPLACE_"+strings.ToUpper(user)+"_HASH"), []byte(encoded))
 	}
+
 	writeFile(t, filepath.Join(projectDir, "rpc-definitions.json"), example)
 	return users
 }
@@ -256,6 +280,7 @@ func command(t *testing.T, timeout time.Duration, name string, args ...string) s
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+
 	output, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, output)

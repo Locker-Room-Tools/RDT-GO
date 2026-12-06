@@ -27,11 +27,13 @@ func run(args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "compose" {
 		return runCompose(args[1:], out)
 	}
+
 	command := "add"
 	if len(args) > 0 && args[0] == "preset" {
 		command = "validate"
 		args = args[1:]
 	}
+
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		_, err := fmt.Fprintln(out, usage)
 		return err
@@ -55,6 +57,7 @@ func run(args []string, out io.Writer) error {
 		flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
 		flags.BoolVar(&dryRun, "dry-run", false, "show the proposed diff")
 	}
+
 	overrides := make(map[string]string)
 	var overrideErr error
 	flags.Func("set", "override a parameter with key=value", func(input string) error {
@@ -66,6 +69,7 @@ func run(args []string, out io.Writer) error {
 		overrides[key] = value
 		return nil
 	})
+
 	if err := flags.Parse(args[2:]); err != nil {
 		if overrideErr != nil {
 			return overrideErr
@@ -79,6 +83,7 @@ func run(args []string, out io.Writer) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments. " + usage)
 	}
+
 	if command == "validate" {
 		if err := add.ValidatePreset(args[1], *presetDir, overrides); err != nil {
 			return err
@@ -86,6 +91,7 @@ func run(args []string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Preset %q is valid.\n", args[1])
 		return err
 	}
+
 	if paths.Output == "" {
 		return errors.New("empty Compose path. " + usage)
 	}
@@ -97,5 +103,6 @@ func run(args []string, out io.Writer) error {
 	if baseSet && (paths.Base == "" || !outputSet) {
 		return errors.New("--base requires an existing Compose path and an explicit -f override path")
 	}
+
 	return add.Run(paths, args[1], *presetDir, overrides, dryRun, out)
 }

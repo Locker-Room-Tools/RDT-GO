@@ -25,6 +25,7 @@ func validateFragment(fragment []byte) (*yaml.Node, error) {
 	if incoming == nil {
 		return nil, errors.New("preset Compose fragment is empty")
 	}
+
 	serviceCount := 0
 	if err := eachEntry(incoming, func(key, section *yaml.Node) error {
 		switch key.Value {
@@ -32,10 +33,12 @@ func validateFragment(fragment []byte) (*yaml.Node, error) {
 		default:
 			return fmt.Errorf("unsupported preset Compose section %q", key.Value)
 		}
+
 		if err := eachEntry(section, func(entry, definition *yaml.Node) error {
 			if entry.Tag == "!!merge" {
 				return errors.New("a preset section cannot introduce a merge key")
 			}
+
 			if key.Value == "services" {
 				if definition.Kind == yaml.AliasNode {
 					definition = definition.Alias
@@ -53,6 +56,7 @@ func validateFragment(fragment []byte) (*yaml.Node, error) {
 	}); err != nil {
 		return nil, err
 	}
+
 	if serviceCount != 1 {
 		return nil, errors.New("preset must define exactly one Compose service")
 	}
@@ -69,19 +73,23 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []i
 		}
 		return append(bom, merged...), edits, err
 	}
+
 	incoming, err := validateFragment(fragment)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	current, err := parseMapping(original)
 	if err != nil {
 		return nil, nil, fmt.Errorf("existing Compose: %w", err)
 	}
+
 	if base != nil {
 		if err := checkOverride(*base, current, incoming); err != nil {
 			return nil, nil, err
 		}
 	}
+
 	var edits []insertion
 	if current == nil {
 		if len(original) > 0 && original[len(original)-1] != '\n' {
@@ -99,6 +107,7 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []i
 				missing.Content = append(missing.Content, key, section)
 				return nil
 			}
+
 			if !slices.Contains(current.Content, target) {
 				return fmt.Errorf("cannot extend inherited Compose section %q", key.Value)
 			}
@@ -108,9 +117,11 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []i
 			if base != nil && target.Tag == "!reset" {
 				return fmt.Errorf("cannot add to a reset Compose section %q", key.Value)
 			}
+
 			if err := checkEntryConflicts(key.Value, target, section); err != nil {
 				return err
 			}
+
 			if len(section.Content) != 0 {
 				edit, err := insertEntries(original, target, section)
 				if err != nil {
@@ -123,6 +134,7 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []i
 		if err != nil {
 			return nil, nil, err
 		}
+
 		if len(missing.Content) != 0 {
 			edit, err := insertEntries(original, current, missing)
 			if err != nil {
@@ -131,6 +143,7 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []i
 			edits = append(edits, edit)
 		}
 	}
+
 	return renderInsertions(original, edits)
 }
 
@@ -144,6 +157,7 @@ func renderInsertions(original []byte, edits []insertion) ([]byte, []insertion, 
 		cursor = edit.offset
 	}
 	merged.Write(original[cursor:])
+
 	if _, err := parseMapping(merged.Bytes()); err != nil {
 		return nil, nil, fmt.Errorf("merged Compose: %w", err)
 	}
@@ -154,6 +168,7 @@ func checkOverride(base composeSnapshot, override, incoming *yaml.Node) error {
 	if hasMergeDirective(incoming) {
 		return errors.New("override additions cannot use !reset or !override in preset templates")
 	}
+
 	baseRoot, err := parseOverrideBase(base, override)
 	if err != nil {
 		return err
@@ -161,6 +176,7 @@ func checkOverride(base composeSnapshot, override, incoming *yaml.Node) error {
 	if baseRoot == nil {
 		return nil
 	}
+
 	if err := eachEntry(incoming, func(key, section *yaml.Node) error {
 		target, err := lookup(baseRoot, key.Value)
 		if err != nil || target == nil {
@@ -184,10 +200,12 @@ func parseOverrideBase(base composeSnapshot, override *yaml.Node) (*yaml.Node, e
 	if err != nil {
 		return nil, fmt.Errorf("base Compose %q: %w", base.name, err)
 	}
+
 	for _, root := range []*yaml.Node{baseRoot, override} {
 		if root == nil {
 			continue
 		}
+
 		include, err := lookup(root, "include")
 		if err != nil {
 			return nil, err
@@ -234,6 +252,7 @@ func parseMapping(data []byte) (*yaml.Node, error) {
 		}
 		return nil, errors.New("multiple YAML documents")
 	}
+
 	anchors := make(map[string]bool)
 	var check func(*yaml.Node) error
 	check = func(node *yaml.Node) error {
@@ -243,6 +262,7 @@ func parseMapping(data []byte) (*yaml.Node, error) {
 			}
 			anchors[node.Anchor] = true
 		}
+
 		if node.Kind == yaml.MappingNode {
 			seen := make(map[string]bool)
 			for i := 0; i < len(node.Content); i += 2 {
@@ -257,6 +277,7 @@ func parseMapping(data []byte) (*yaml.Node, error) {
 				seen[name] = true
 			}
 		}
+
 		for _, child := range node.Content {
 			if err := check(child); err != nil {
 				return err
@@ -264,6 +285,7 @@ func parseMapping(data []byte) (*yaml.Node, error) {
 		}
 		return nil
 	}
+
 	root := doc.Content[0]
 	if err := check(root); err != nil {
 		return nil, err
@@ -278,11 +300,13 @@ func eachEntry(mapping *yaml.Node, visit func(key, value *yaml.Node) error) erro
 	if mapping.Kind != yaml.MappingNode {
 		return errors.New("expected a YAML mapping")
 	}
+
 	for i := 0; i < len(mapping.Content); i += 2 {
 		key := mapping.Content[i]
 		if key.Tag != "!!str" && key.Tag != "!!merge" {
 			return errors.New("expected a string YAML key")
 		}
+
 		if err := visit(key, mapping.Content[i+1]); err != nil {
 			return err
 		}
@@ -300,6 +324,7 @@ func lookup(mapping *yaml.Node, name string) (*yaml.Node, error) {
 			return nil
 		}
 		visited[node] = true
+
 		switch node.Kind {
 		case yaml.AliasNode:
 			return search(node.Alias)
@@ -323,12 +348,14 @@ func lookup(mapping *yaml.Node, name string) (*yaml.Node, error) {
 			}); err != nil {
 				return err
 			}
+
 			if found == nil && inherited != nil {
 				return search(inherited)
 			}
 			return nil
 		}
 	}
+
 	err := search(mapping)
 	return found, err
 }
@@ -342,6 +369,7 @@ func insertEntries(original []byte, target, addition *yaml.Node) (insertion, err
 		if err != nil {
 			return insertion{}, err
 		}
+
 		var withoutComments func(*yaml.Node) *yaml.Node
 		withoutComments = func(input *yaml.Node) *yaml.Node {
 			result := *input
@@ -352,10 +380,12 @@ func insertEntries(original []byte, target, addition *yaml.Node) (insertion, err
 			}
 			return &result
 		}
+
 		data, err := yaml.Marshal(withoutComments(&node))
 		if err != nil {
 			return insertion{}, err
 		}
+
 		data = bytes.TrimSpace(data)
 		if len(data) < 2 || data[0] != '{' || data[len(data)-1] != '}' {
 			return insertion{}, errors.New("cannot encode flow YAML entries")
@@ -373,6 +403,7 @@ func insertEntries(original []byte, target, addition *yaml.Node) (insertion, err
 	if !bytes.HasPrefix(original[offset:], []byte(indent)) {
 		return insertion{}, errors.New("unsupported Compose mapping indentation")
 	}
+
 	// Keep leading comments with the entry they described.
 	for offset > 0 {
 		previous := bytes.LastIndexByte(original[:offset-1], '\n') + 1
@@ -382,12 +413,14 @@ func insertEntries(original []byte, target, addition *yaml.Node) (insertion, err
 		}
 		offset = previous
 	}
+
 	var encoded bytes.Buffer
 	encoder := yaml.NewEncoder(&encoded)
 	encoder.SetIndent(2)
 	if err := encoder.Encode(&node); err != nil {
 		return insertion{}, err
 	}
+
 	newline := "\n"
 	if end := bytes.IndexByte(original[offset:], '\n'); end > 0 && original[offset+end-1] == '\r' {
 		newline = "\r\n"
@@ -400,6 +433,7 @@ func insertEntries(original []byte, target, addition *yaml.Node) (insertion, err
 		}
 		data.WriteString(newline)
 	}
+
 	return insertion{offset, []byte(data.String())}, nil
 }
 
@@ -421,6 +455,7 @@ func flowOpening(data []byte, node *yaml.Node) (int, error) {
 		_, size := utf8.DecodeRune(data[offset:])
 		offset += size
 	}
+
 	// Skip a mapping's optional anchor/tag and whitespace before its opening brace.
 	for offset < len(data) && data[offset] != '{' {
 		switch data[offset] {
@@ -436,6 +471,7 @@ func flowOpening(data []byte, node *yaml.Node) (int, error) {
 			return 0, errors.New("cannot locate flow YAML mapping")
 		}
 	}
+
 	if offset == len(data) {
 		return 0, errors.New("cannot locate flow YAML mapping")
 	}

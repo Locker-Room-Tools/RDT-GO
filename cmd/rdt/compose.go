@@ -31,6 +31,7 @@ func runCompose(args []string, out io.Writer) error {
 	flags.StringVar(&changes.Image, "image", "", "set the service image")
 	flags.BoolVar(&changes.ClearPorts, "clear-ports", false, "remove published ports")
 	dryRun := flags.Bool("dry-run", false, "show the proposed diff")
+
 	if err := flags.Parse(args[2:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			_, err := fmt.Fprintln(out, usage)
@@ -41,10 +42,12 @@ func runCompose(args []string, out io.Writer) error {
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments. " + usage)
 	}
+
 	var imageSet bool
 	flags.Visit(func(f *flag.Flag) { imageSet = imageSet || f.Name == "image" })
 	if imageSet && changes.Image == "" {
 		return errors.New("--image requires an image reference")
 	}
+
 	return add.OverrideService(paths, args[1], changes, *dryRun, out)
 }
