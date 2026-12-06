@@ -59,7 +59,13 @@ test -s "$workspace/example-config/default.conf"
 grep -Fq './example-config/default.conf' "$workspace/example.yaml"
 
 env -i PATH= "$rdt" add postgres -f "$workspace/postgres.yaml"
-grep -Fq '${POSTGRES_PASSWORD}' "$workspace/postgres.yaml"
+grep -Fq '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}' "$workspace/postgres.yaml"
+status=0
+env -i PATH= "$rdt" --json compose check -f "$workspace/postgres.yaml" \
+    > "$workspace/compose-unavailable.json" 2> "$workspace/compose-check.err" || status=$?
+test "$status" -eq 1
+grep -Fq '"code":"compose_unavailable"' "$workspace/compose-unavailable.json"
+test ! -s "$workspace/compose-check.err"
 
 env -i PATH= "$rdt" add nginx-proxy -f "$workspace/nginx.yaml" --set config_dir=./custom --dry-run > "$workspace/preview"
 grep -Fq '+++ b/custom/nginx.conf' "$workspace/preview"
@@ -169,6 +175,91 @@ grep -Fq 'output.elasticsearch:' "$alternate/elastic-beat/filebeat.yml"
 grep -Fq './elastic-logs' "$alternate/filebeat-elastic.yaml"
 
 if docker compose version >/dev/null 2>&1; then
+    mkdir "$workspace/check"
+    check="$workspace/check"
+    unset RDT_SMOKE_UNSET_A RDT_SMOKE_UNSET_Z RDT_SMOKE_CHECK_TOKEN RDT_SMOKE_MISSING_DOTENV
+    : > "$check/empty.env"
+    cat > "$check/legacy.yaml" <<'YAML'
+services:
+  app:
+    image: alpine:3
+    environment:
+      A: '${RDT_SMOKE_UNSET_Z}'
+      B: '${RDT_SMOKE_UNSET_A}'
+      C: '${RDT_SMOKE_UNSET_A}'
+      DEFAULT: '${RDT_SMOKE_WITH_DEFAULT:-fallback}'
+      RUNTIME: '$${RDT_SMOKE_RUNTIME}'
+YAML
+    status=0
+    docker compose --env-file "$check/empty.env" -f "$check/legacy.yaml" config --quiet \
+        > "$check/compose.out" 2> "$check/compose.err"
+    grep -Fq 'Defaulting to a blank string' "$check/compose.err"
+    "$rdt" --json compose check -f "$check/legacy.yaml" --env-file "$check/empty.env" \
+        > "$check/legacy.json" 2> "$check/rdt.err" || status=$?
+    test "$status" -eq 1
+    grep -Fq '"missing_variables":["RDT_SMOKE_UNSET_A","RDT_SMOKE_UNSET_Z"]' "$check/legacy.json"
+    grep -Fq '"code":"missing_variables"' "$check/legacy.json"
+    test ! -s "$check/rdt.err"
+
+    status=0
+    env -u POSTGRES_USER -u POSTGRES_PASSWORD -u POSTGRES_DB "$rdt" --json compose check \
+        -f "$workspace/postgres.yaml" --env-file "$check/empty.env" > "$check/postgres.json" || status=$?
+    test "$status" -eq 1
+    grep -Fq '"code":"missing_variables"' "$check/postgres.json"
+    grep -Eq '"missing_variables":\["POSTGRES_(USER|PASSWORD|DB)"\]' "$check/postgres.json"
+
+    cat > "$check/base.yaml" <<'YAML'
+services:
+  app:
+    image: alpine:3
+    depends_on: [absent]
+    environment:
+      TOKEN: '${RDT_SMOKE_CHECK_TOKEN:?private diagnostic marker}'
+YAML
+    cat > "$check/overlay.yaml" <<'YAML'
+services:
+  app:
+    depends_on: !reset []
+YAML
+    printf '%s\n' 'RDT_SMOKE_CHECK_TOKEN=synthetic-compose-secret' > "$check/project.env"
+    cp "$check/base.yaml" "$check/original-base"
+    cp "$check/overlay.yaml" "$check/original-overlay"
+    cp "$check/project.env" "$check/original-env"
+
+    status=0
+    "$rdt" --json compose check -f "$check/base.yaml" -f "$check/overlay.yaml" --env-file "$check/empty.env" \
+        > "$check/required.json" 2> "$check/rdt.err" || status=$?
+    test "$status" -eq 1
+    grep -Fq '"missing_variables":["RDT_SMOKE_CHECK_TOKEN"]' "$check/required.json"
+    test ! -s "$check/rdt.err"
+
+    cat > "$check/required.env" <<'ENV'
+TOKEN=${RDT_SMOKE_MISSING_DOTENV:?private diagnostic marker}
+ENV
+    status=0
+    "$rdt" --json compose check -f "$check/base.yaml" --env-file "$check/required.env" \
+        > "$check/dotenv.json" 2> "$check/rdt.err" || status=$?
+    test "$status" -eq 1
+    grep -Fq '"missing_variables":["RDT_SMOKE_MISSING_DOTENV"]' "$check/dotenv.json"
+    test ! -s "$check/rdt.err"
+
+    env -u DOCKER_CONTEXT DOCKER_HOST="unix://$check/no-daemon.sock" "$rdt" --json compose check \
+        -f "$check/base.yaml" -f "$check/overlay.yaml" --env-file "$check/project.env" > "$check/valid.json"
+    grep -Fxq '{"schema_version":1,"ok":true,"result":{"valid":true}}' "$check/valid.json"
+    status=0
+    "$rdt" --json compose check -f "$check/overlay.yaml" -f "$check/base.yaml" --env-file "$check/project.env" \
+        > "$check/invalid.json" 2> "$check/rdt.err" || status=$?
+    test "$status" -eq 1
+    grep -Fq '"code":"invalid_compose"' "$check/invalid.json"
+    test ! -s "$check/rdt.err"
+    if grep -Fq -e 'synthetic-compose-secret' -e 'private diagnostic marker' "$check"/*.json; then
+        printf '%s\n' 'Compose check exposed a value or raw diagnostic.' >&2
+        exit 1
+    fi
+    cmp "$check/original-base" "$check/base.yaml"
+    cmp "$check/original-overlay" "$check/overlay.yaml"
+    cmp "$check/original-env" "$check/project.env"
+
     cat > "$workspace/catalog.env" <<'ENV'
 ELASTIC_PASSWORD=smoke
 FILEBEAT_ELASTICSEARCH_USER=smoke

@@ -158,6 +158,17 @@ Rendering errors identify the source file or the `files.<key>.path` field in the
 
 RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.
 
+## Check a Compose project
+
+```sh
+./bin/rdt compose check -f compose.yaml -f compose.dev.yaml --env-file .env.dev
+./bin/rdt --json compose check -f compose.yaml -f compose.dev.yaml --env-file .env.dev
+```
+
+Supply one or more local Compose files in merge order. The optional `--env-file` is passed to Docker Compose for interpolation. Without that flag, Compose uses its usual environment lookup. The check runs `docker compose config --quiet`. It reads the project and works without a running Docker daemon.
+
+RDT treats unset variable warnings as failures, including warnings from older generated files that Compose would otherwise accept. Defaults in expressions such as `${PORT:-8080}` still work. New Postgres presets declare `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` as required at Compose time. The check reports the missing names Compose identifies, which can stop after the first required-variable error. Neither the resolved model nor raw Compose diagnostics are returned.
+
 ## CLI API for scripts
 
 Put the global `--json` flag before the command to receive one JSON document on stdout.
@@ -177,6 +188,7 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 | `preset list` | `presets` is an alphabetical array of IDs. |
 | `preset show` | `preset` and `parameters`. Each parameter has `name`, `type`, `required`, `secret`, and `has_default`. Public declared defaults have a typed `default`. Public integer bounds appear as `min` and `max` when declared. |
 | `preset validate` | `preset` and `valid: true`. |
+| `compose check` | `valid` is true on success and false on a failed check. Missing-variable errors add a sorted `missing_variables` array. |
 | `add`, `compose override` | `status` is `planned` or `applied`. `project_dir` is the cleaned parent of the provided output path. A relative path uses the command's working directory. Each entry in `files` has a project-relative `path` and an `action` of `create` or `update`. A plan also includes the redacted `diff`. |
 | `--help` | `usage` contains the CLI help text. |
 
@@ -189,6 +201,10 @@ Failures have `ok: false` and an `error` with a stable `code` and a human-readab
 | `preset_error` | Preset lookup, inspection, rendering or validation failed. |
 | `project_error` | The Compose project could not be read or the requested change could not be planned. This includes conflicts found before writing. |
 | `apply_error` | The transaction failed while acquiring the lock, writing, or cleaning up. Inspect the project before retrying. If Compose was committed and lock cleanup failed, the failure also includes `result.status: "applied"`. |
+| `compose_unavailable` | The Docker Compose CLI is unavailable. |
+| `invalid_compose` | Compose rejected the model or an input file is unavailable. |
+| `missing_variables` | Compose reports unresolved interpolation variables. |
+| `compose_check_failed` | The check timed out or Compose could not run. |
 | `operation_error` | An uncategorized command failure. |
 
 Use `--dry-run` to preview a mutation without writing. Its diff redacts existing text on changed lines and hides rendered values for secret-bearing presets. JSON responses use the same redaction rules as text output.

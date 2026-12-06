@@ -34,7 +34,7 @@ func TestPostgres(t *testing.T) {
 	}
 
 	for _, key := range []string{"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} {
-		if service.Environment[key] != "${"+key+"}" {
+		if service.Environment[key] != "${"+key+":?set "+key+"}" {
 			t.Errorf("missing Compose environment reference for %s", key)
 		}
 	}

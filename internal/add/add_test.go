@@ -27,7 +27,7 @@ func TestAddPreservesExistingCompose(t *testing.T) {
 		"  # existing web service\n  web:\n    <<: *base\n    image: ${WEB_IMAGE}\n    environment: [\"TOKEN=${TOKEN}\"]\n",
 		"# volumes note\nvolumes:\n",
 		"  keep: {}\n",
-		"${POSTGRES_PASSWORD}",
+		"${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}",
 	} {
 		if !strings.Contains(output, kept) {
 			t.Errorf("missing original or rendered content %q\n%s", kept, output)

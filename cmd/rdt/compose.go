@@ -12,6 +12,9 @@ func runCompose(args []string) (commandResult, error) {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		return helpResult{usage}, nil
 	}
+	if len(args) > 0 && args[0] == "check" {
+		return runComposeCheck(args[1:])
+	}
 	if len(args) < 2 || args[0] != "override" {
 		return nil, invalidArguments("expected compose override and a service name. " + usage)
 	}

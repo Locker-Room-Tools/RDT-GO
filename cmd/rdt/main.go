@@ -16,6 +16,7 @@ const usage = `Usage:
   rdt preset list [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [--set key=value]... [--preset-dir <dir>]
+  rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--dry-run]
   rdt --json <command> ...`
 
