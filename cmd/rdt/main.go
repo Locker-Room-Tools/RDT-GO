@@ -14,6 +14,7 @@ import (
 
 const usage = `Usage:
   rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [[--set key=value]... | --params-stdin] [--dry-run]
+  rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
   rdt preset list [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
@@ -51,6 +52,10 @@ func run(args []string, input io.Reader, out io.Writer) error {
 func execute(args []string, input io.Reader) (commandResult, error) {
 	if len(args) > 0 && args[0] == "compose" {
 		return runCompose(args[1:])
+	}
+
+	if len(args) > 0 && args[0] == "remove" {
+		return runRemove(args[1:])
 	}
 
 	if len(args) > 1 && args[0] == "preset" {
@@ -118,16 +123,8 @@ func execute(args []string, input io.Reader) (commandResult, error) {
 		return nil, invalidArguments("--params-stdin cannot be combined with --set")
 	}
 	if command == "add" {
-		if paths.Output == "" {
-			return nil, invalidArguments("empty Compose path. " + usage)
-		}
-		var baseSet, outputSet bool
-		flags.Visit(func(f *flag.Flag) {
-			baseSet = baseSet || f.Name == "base"
-			outputSet = outputSet || f.Name == "f"
-		})
-		if baseSet && (paths.Base == "" || !outputSet) {
-			return nil, invalidArguments("--base requires an existing Compose path and an explicit -f override path")
+		if err := validateComposePaths(flags, paths); err != nil {
+			return nil, err
 		}
 	}
 
@@ -147,4 +144,20 @@ func execute(args []string, input io.Reader) (commandResult, error) {
 	}
 
 	return mutationResult(add.Run(paths, args[1], *presetDir, overrides, dryRun))
+}
+
+func validateComposePaths(flags *flag.FlagSet, paths add.ComposeFiles) error {
+	if paths.Output == "" {
+		return invalidArguments("empty Compose path. " + usage)
+	}
+
+	var baseSet, outputSet bool
+	flags.Visit(func(f *flag.Flag) {
+		baseSet = baseSet || f.Name == "base"
+		outputSet = outputSet || f.Name == "f"
+	})
+	if baseSet && (paths.Base == "" || !outputSet) {
+		return invalidArguments("--base requires an existing Compose path and an explicit -f override path")
+	}
+	return nil
 }

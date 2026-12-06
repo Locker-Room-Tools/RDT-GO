@@ -209,7 +209,72 @@ env -i PATH= "$rdt" add filebeat -f "$alternate/filebeat-elastic.yaml" \
 grep -Fq 'output.elasticsearch:' "$alternate/elastic-beat/filebeat.yml"
 grep -Fq './elastic-logs' "$alternate/filebeat-elastic.yaml"
 
+mkdir "$workspace/remove"
+remove_project="$workspace/remove"
+cat > "$remove_project/compose.yaml" <<'YAML'
+# user-owned comment
+services:
+  cache:
+    image: redis:8-alpine
+    environment: {TOKEN: synthetic-remove-secret}
+    volumes: [cache-data:/data]
+  app:
+    image: alpine:3
+    depends_on: [cache]
+volumes:
+  cache-data: {}
+YAML
+printf '%s\n' 'existing config' > "$remove_project/existing.conf"
+printf '%s\n' 'CACHE_TOKEN=preserve-this' > "$remove_project/.env"
+cp "$remove_project/compose.yaml" "$remove_project/before.yaml"
+env -i PATH= "$rdt" --json remove cache -f "$remove_project/compose.yaml" --dry-run > "$remove_project/plan.json"
+grep -Fq '"status":"planned"' "$remove_project/plan.json"
+grep -Fq '"service_present":false,"dependents":["app"]' "$remove_project/plan.json"
+grep -Fq -- '-[redacted]' "$remove_project/plan.json"
+if grep -Fq 'synthetic-remove-secret' "$remove_project/plan.json"; then
+    printf '%s\n' 'The remove preview exposed existing Compose content.' >&2
+    exit 1
+fi
+cmp "$remove_project/before.yaml" "$remove_project/compose.yaml"
+env -i PATH= "$rdt" --json remove cache -f "$remove_project/compose.yaml" > "$remove_project/applied.json"
+grep -Fq '"status":"applied"' "$remove_project/applied.json"
+grep -Fxq '# user-owned comment' "$remove_project/compose.yaml"
+grep -Fxq '  cache-data: {}' "$remove_project/compose.yaml"
+grep -Fxq '    depends_on: [cache]' "$remove_project/compose.yaml"
+grep -Fxq 'existing config' "$remove_project/existing.conf"
+grep -Fxq 'CACHE_TOKEN=preserve-this' "$remove_project/.env"
+if grep -Eq '^  cache:' "$remove_project/compose.yaml"; then
+    printf '%s\n' 'The selected service entry still exists.' >&2
+    exit 1
+fi
+
+cat > "$remove_project/override.yaml" <<'YAML'
+services:
+  cache:
+    image: redis:8
+  oneoff:
+    image: alpine:3
+YAML
+env -i PATH= "$rdt" --json remove cache --base "$remove_project/before.yaml" -f "$remove_project/override.yaml" \
+    > "$remove_project/base-service.json"
+grep -Fq '"scope":"override","service_present":true,"dependents":["app"]' "$remove_project/base-service.json"
+env -i PATH= "$rdt" --json remove oneoff --base "$remove_project/before.yaml" -f "$remove_project/override.yaml" \
+    > "$remove_project/override-service.json"
+grep -Fq '"scope":"override","service_present":false' "$remove_project/override-service.json"
+if grep -Eq '^  (cache|oneoff):' "$remove_project/override.yaml"; then
+    printf '%s\n' 'The selected override entry still exists.' >&2
+    exit 1
+fi
+grep -Fxq '  cache:' "$remove_project/before.yaml"
+
 if docker compose version >/dev/null 2>&1; then
+    docker compose -f "$remove_project/before.yaml" -f "$remove_project/override.yaml" config --services \
+        > "$remove_project/effective.txt"
+    grep -Fxq 'cache' "$remove_project/effective.txt"
+    if grep -Fxq 'oneoff' "$remove_project/effective.txt"; then
+        printf '%s\n' 'The override-only service still exists in the effective model.' >&2
+        exit 1
+    fi
     mkdir "$workspace/check"
     check="$workspace/check"
     unset RDT_SMOKE_UNSET_A RDT_SMOKE_UNSET_Z RDT_SMOKE_CHECK_TOKEN RDT_SMOKE_MISSING_DOTENV

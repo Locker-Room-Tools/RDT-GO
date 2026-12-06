@@ -51,6 +51,18 @@ type FileChange struct {
 }
 
 func finishChange(project composeProject, outputPath string, merged []byte, edits []insertion, files []preset.File, dryRun, secret bool) (ChangeResult, error) {
+	var diff bytes.Buffer
+	if dryRun {
+		target := project.target
+		writeDiff(&diff, target.name, target.data, edits, target.info != nil, secret)
+		for _, file := range files {
+			writeDiff(&diff, file.Path, nil, []insertion{{0, file.Data}}, false, secret)
+		}
+	}
+	return finishProjectChange(project, outputPath, merged, files, dryRun, secret, diff.String())
+}
+
+func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, dryRun, secret bool, diff string) (ChangeResult, error) {
 	target := project.target
 	action := "create"
 	if target.info != nil {
@@ -66,12 +78,7 @@ func finishChange(project composeProject, outputPath string, merged []byte, edit
 	}
 
 	if dryRun {
-		var diff bytes.Buffer
-		writeDiff(&diff, target.name, target.data, edits, target.info != nil, secret)
-		for _, file := range files {
-			writeDiff(&diff, file.Path, nil, []insertion{{0, file.Data}}, false, secret)
-		}
-		result.Status, result.Diff = Planned, diff.String()
+		result.Status, result.Diff = Planned, diff
 		return result, nil
 	}
 

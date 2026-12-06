@@ -3,17 +3,14 @@ package add
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 )
 
 func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertion, exists, secret bool) {
-	before := "/dev/null"
-	if exists {
-		before = diffPath("a/" + name)
-	}
-	fmt.Fprintf(out, "--- %s\n+++ %s\n", before, diffPath("b/"+name))
+	writeDiffHeader(out, name, exists)
 
 	delta := 0
 	for i := 0; i < len(edits); {
@@ -55,6 +52,40 @@ func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertio
 		printLines(out, '+', lines, secret)
 		delta += len(lines) - 1
 	}
+}
+
+func writeRemovalDiff(out *bytes.Buffer, name string, original []byte, edit removalEdit) {
+	writeDiffHeader(out, name, true)
+
+	start := bytes.LastIndexByte(original[:edit.start], '\n') + 1
+	end := edit.end
+	if end > 0 && original[end-1] != '\n' {
+		if next := bytes.IndexByte(original[end:], '\n'); next >= 0 {
+			end += next + 1
+		} else {
+			end = len(original)
+		}
+	}
+
+	before := diffLines(original[start:end])
+	after := diffLines(slices.Concat(original[start:edit.start], edit.replacement, original[edit.end:end]))
+	line := bytes.Count(original[:start], []byte{'\n'})
+	newLine := line
+	if len(after) > 0 {
+		newLine++
+	}
+	fmt.Fprintf(out, "@@ -%d,%d +%d,%d @@\n", line+1, len(before), newLine, len(after))
+	printLines(out, '-', before, true)
+	printLines(out, '+', after, true)
+}
+
+func writeDiffHeader(out *bytes.Buffer, name string, exists bool) {
+	before := "/dev/null"
+	if exists {
+		before = diffPath("a/" + name)
+	}
+	fmt.Fprintf(out, "--- %s\n+++ %s\n", before, diffPath("b/"+name))
+
 }
 
 func redactOriginal(out *bytes.Buffer, data []byte) {

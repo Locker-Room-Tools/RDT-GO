@@ -16,6 +16,9 @@ func TestRun(t *testing.T) {
 	}{
 		{"help", []string{"--help"}, ""},
 		{"command help", []string{"add", "--help"}, ""},
+		{"remove help", []string{"remove", "--help"}, ""},
+		{"remove needs a service", []string{"remove"}, "requires a service name"},
+		{"remove needs an explicit override path with a base", []string{"remove", "app", "--base", "compose.yaml"}, "explicit -f override path"},
 		{"compose check help", []string{"compose", "check", "--help"}, ""},
 		{"compose check requires files", []string{"compose", "check"}, "one or more non-empty -f"},
 		{"compose check rejects an empty env file", []string{"compose", "check", "-f", "compose.yaml", "--env-file", ""}, "invalid compose check flags"},

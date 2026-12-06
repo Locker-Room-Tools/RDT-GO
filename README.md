@@ -169,6 +169,18 @@ Supply one or more local Compose files in merge order. The optional `--env-file`
 
 RDT treats unset variable warnings as failures, including warnings from older generated files that Compose would otherwise accept. Defaults in expressions such as `${PORT:-8080}` still work. New Postgres presets declare `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` as required at Compose time. The check reports the missing names Compose identifies, which can stop after the first required-variable error. Neither the resolved model nor raw Compose diagnostics are returned.
 
+## Remove a service
+
+```sh
+./bin/rdt remove cache -f compose.yaml --dry-run
+./bin/rdt remove cache -f compose.yaml
+./bin/rdt --json remove cache --base compose.yaml -f compose.dev.yaml --dry-run
+```
+
+`remove` deletes an explicit service entry from the selected Compose file. The base path provides context when the selected file is an override. A service defined in the base can still be present after removing its override entry. With a single file, the reported model covers that file. With a base and an override, it covers those two inputs.
+
+The preview redacts existing text and reports services whose direct `depends_on` declarations still reference the selected service. Apply changes only the selected Compose file. Dependency declarations, generated files, environment files, named volume declarations, containers and data stay in place. The command rejects layouts it cannot safely edit, including top-level Compose includes and service anchors that other entries use.
+
 ## CLI API for scripts
 
 Put the global `--json` flag before the command to receive one JSON document on stdout.
@@ -203,6 +215,7 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 | `preset validate` | `preset` and `valid: true`. |
 | `compose check` | `valid` is true on success and false on a failed check. Missing-variable errors add a sorted `missing_variables` array. |
 | `add`, `compose override` | `status` is `planned` or `applied`. `project_dir` is the cleaned parent of the provided output path. A relative path uses the command's working directory. Each entry in `files` has a project-relative `path` and an `action` of `create` or `update`. A plan also includes the redacted `diff`. |
+| `remove` | The usual mutation fields plus `service`, `scope` (`compose` or `override`), `service_present` in the resulting supplied model, and a sorted `dependents` array. |
 | `--help` | `usage` contains the CLI help text. |
 
 Failures have `ok: false` and an `error` with a stable `code` and a human-readable `message`. Exit status is 0 for success, 2 for invalid arguments and 1 for other failures in JSON mode. Callers should branch on the code and use the message for display.
@@ -224,7 +237,6 @@ Use `--dry-run` to preview a mutation without writing. Its diff redacts existing
 
 ## Roadmap
 
-- **Safe removal.** Preview the diff and report dependents before changing the selected Compose file. Distinguish removal of an override entry from removal of the service in the merged project.
 - **Wizard.** Read fields, types and defaults from the selected preset's manifest. Pass answers to the shared core and show the plan before applying.
 - **MCP.** Offer an optional `rdt-mcp` executable that the client explicitly starts over stdio. Its tools call the same core operations as the CLI. Keep MCP SDK dependencies in the optional executable. The ordinary `rdt` binary stays standalone and foreground-only.
 - **Public RPC.** Choose the protocol and transport with the first integration that needs them. Evaluate JSON-RPC over stdio for a client that starts the process, and Protobuf/gRPC for integrations that need an explicit contract and generated typed clients. Type requests, responses and errors at the protocol boundary. Keep custom preset fields dynamic and validate their values against the manifest. [JSON-RPC specification](https://www.jsonrpc.org/specification), [gRPC introduction](https://grpc.io/docs/what-is-grpc/introduction/).

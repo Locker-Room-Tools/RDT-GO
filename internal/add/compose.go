@@ -449,12 +449,17 @@ func lineOffset(data []byte, line int) int {
 	return offset
 }
 
-func flowOpening(data []byte, node *yaml.Node) (int, error) {
+func nodeOffset(data []byte, node *yaml.Node) int {
 	offset := lineOffset(data, node.Line)
 	for range node.Column - 1 {
 		_, size := utf8.DecodeRune(data[offset:])
 		offset += size
 	}
+	return offset
+}
+
+func flowOpening(data []byte, node *yaml.Node) (int, error) {
+	offset := nodeOffset(data, node)
 
 	// Skip a mapping's optional anchor/tag and whitespace before its opening brace.
 	for offset < len(data) && data[offset] != '{' {
