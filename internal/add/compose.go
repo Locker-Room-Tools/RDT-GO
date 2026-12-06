@@ -59,10 +59,10 @@ func validateFragment(fragment []byte) (*yaml.Node, error) {
 	return incoming, nil
 }
 
-func mergeCompose(original, fragment []byte) ([]byte, []insertion, error) {
+func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []insertion, error) {
 	bom := []byte{0xef, 0xbb, 0xbf}
 	if bytes.HasPrefix(original, bom) {
-		merged, edits, err := mergeCompose(original[len(bom):], fragment)
+		merged, edits, err := mergeCompose(original[len(bom):], fragment, base)
 		for i := range edits {
 			edits[i].offset += len(bom)
 		}
@@ -75,6 +75,11 @@ func mergeCompose(original, fragment []byte) ([]byte, []insertion, error) {
 	current, err := parseMapping(original)
 	if err != nil {
 		return nil, nil, fmt.Errorf("existing Compose: %w", err)
+	}
+	if base != nil {
+		if err := checkOverride(*base, current, incoming); err != nil {
+			return nil, nil, err
+		}
 	}
 	var edits []insertion
 	if current == nil {
@@ -99,16 +104,10 @@ func mergeCompose(original, fragment []byte) ([]byte, []insertion, error) {
 			if target.Kind != yaml.MappingNode {
 				return fmt.Errorf("existing Compose section %q must be an editable mapping", key.Value)
 			}
-			if err := eachEntry(section, func(entry, _ *yaml.Node) error {
-				existing, err := lookup(target, entry.Value)
-				if err != nil {
-					return err
-				}
-				if existing != nil {
-					return fmt.Errorf("entry %q already exists in Compose %s", entry.Value, key.Value)
-				}
-				return nil
-			}); err != nil {
+			if base != nil && target.Tag == "!reset" {
+				return fmt.Errorf("cannot add to a reset Compose section %q", key.Value)
+			}
+			if err := checkEntryConflicts(key.Value, target, section); err != nil {
 				return err
 			}
 			if len(section.Content) != 0 {
@@ -144,6 +143,67 @@ func mergeCompose(original, fragment []byte) ([]byte, []insertion, error) {
 		return nil, nil, fmt.Errorf("merged Compose: %w", err)
 	}
 	return merged.Bytes(), edits, nil
+}
+
+func checkOverride(base composeSnapshot, override, incoming *yaml.Node) error {
+	if hasMergeDirective(incoming) {
+		return errors.New("override additions cannot use !reset or !override in preset templates")
+	}
+	baseRoot, err := parseMapping(base.data)
+	if err != nil {
+		return fmt.Errorf("base Compose %q: %w", base.name, err)
+	}
+	for _, root := range []*yaml.Node{baseRoot, override} {
+		if root == nil {
+			continue
+		}
+		include, err := lookup(root, "include")
+		if err != nil {
+			return err
+		}
+		if include != nil {
+			return errors.New("--base cannot check Compose files with a top-level include")
+		}
+	}
+	if baseRoot == nil {
+		return nil
+	}
+	if err := eachEntry(incoming, func(key, section *yaml.Node) error {
+		target, err := lookup(baseRoot, key.Value)
+		if err != nil || target == nil {
+			return err
+		}
+		if target.Kind == yaml.AliasNode {
+			target = target.Alias
+		}
+		if target.Kind != yaml.MappingNode {
+			return fmt.Errorf("expected a mapping in section %q", key.Value)
+		}
+		return checkEntryConflicts(key.Value, target, section)
+	}); err != nil {
+		return fmt.Errorf("base Compose %q: %w", base.name, err)
+	}
+	return nil
+}
+
+func hasMergeDirective(node *yaml.Node) bool {
+	if node.Tag == "!reset" || node.Tag == "!override" {
+		return true
+	}
+	return slices.ContainsFunc(node.Content, hasMergeDirective)
+}
+
+func checkEntryConflicts(section string, existing, incoming *yaml.Node) error {
+	return eachEntry(incoming, func(entry, _ *yaml.Node) error {
+		match, err := lookup(existing, entry.Value)
+		if err != nil {
+			return err
+		}
+		if match != nil {
+			return fmt.Errorf("entry %q already exists in Compose %s", entry.Value, section)
+		}
+		return nil
+	})
 }
 
 func parseMapping(data []byte) (*yaml.Node, error) {

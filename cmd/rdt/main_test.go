@@ -20,6 +20,8 @@ func TestRun(t *testing.T) {
 		{"validate help", []string{"preset", "validate", "--help"}, ""},
 		{"missing preset", []string{"preset", "validate"}, "Usage:"},
 		{"validate rejects project flags", []string{"preset", "validate", "postgres", "-f", "other.yaml"}, "invalid validate flags"},
+		{"base requires explicit override", []string{"add", "postgres", "--base", "compose.yaml"}, "explicit -f override path"},
+		{"base path cannot be empty", []string{"add", "postgres", "--base", "", "-f", "override.yaml"}, "requires an existing Compose path"},
 		{"validate checks bounds", []string{"preset", "validate", "postgres", "--set", "port=70000"}, "must be between 1 and 65535"},
 		{"flag help", []string{"add", "postgres", "--help"}, ""},
 		{"unknown command", []string{"list"}, "Usage:"},

@@ -61,6 +61,21 @@ if grep -Fq 'ports:' "$workspace/redis.yaml" "$workspace/rabbitmq.yaml" "$worksp
     exit 1
 fi
 
+mkdir "$workspace/project"
+project="$workspace/project"
+printf 'services:\n  app:\n    image: nginx:stable-alpine\n' > "$project/compose.yaml"
+cp "$project/compose.yaml" "$project/base-before.yaml"
+env -i PATH= "$rdt" add nginx-proxy --base "$project/compose.yaml" -f "$project/compose.dev.yaml" \
+    --set config_dir=./proxy --set upstream=app:80 --dry-run > "$project/override.diff"
+grep -Fq '+++ b/compose.dev.yaml' "$project/override.diff"
+test ! -e "$project/compose.dev.yaml"
+test ! -e "$project/proxy"
+env -i PATH= "$rdt" add nginx-proxy --base "$project/compose.yaml" -f "$project/compose.dev.yaml" \
+    --set config_dir=./proxy --set upstream=app:80
+cmp "$project/base-before.yaml" "$project/compose.yaml"
+test -s "$project/proxy/nginx.conf"
+grep -Fq './proxy/nginx.conf' "$project/compose.dev.yaml"
+
 if docker compose version >/dev/null 2>&1; then
     docker compose -f "$workspace/example.yaml" config --quiet
     docker compose -f "$workspace/nginx.yaml" config --quiet
@@ -71,7 +86,11 @@ if docker compose version >/dev/null 2>&1; then
     RABBITMQ_USER=smoke RABBITMQ_PASSWORD=smoke \
         docker compose -f "$workspace/rabbitmq.yaml" config --quiet
     docker compose -f "$workspace/rabbit-rpc.yaml" config --quiet
-    printf '%s\n' 'Docker Compose accepted every shipped preset, including both RabbitMQ modes.'
+    docker compose -f "$project/compose.yaml" -f "$project/compose.dev.yaml" config --quiet
+    services=$(docker compose -f "$project/compose.yaml" -f "$project/compose.dev.yaml" config --services)
+    printf '%s\n' "$services" | grep -Fxq 'app'
+    printf '%s\n' "$services" | grep -Fxq 'nginx-proxy'
+    printf '%s\n' 'Docker Compose accepted every shipped preset and the generated override.'
 else
     printf '%s\n' 'Docker Compose CLI unavailable. Skipped Compose validation.'
 fi

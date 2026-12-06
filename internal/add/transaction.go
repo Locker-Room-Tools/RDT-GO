@@ -57,7 +57,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, compose string, original []byte, expected os.FileInfo, merged []byte, files []preset.File, secret bool) (err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool) (err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return fmt.Errorf("lock Compose project: %w", err)
 	}
@@ -78,7 +78,12 @@ func apply(root *os.Root, compose string, original []byte, expected os.FileInfo,
 			}
 		}
 	}()
-	if err := checkArtifacts(root, compose, files); err != nil {
+	if base != nil {
+		if err := checkUnchanged(root, *base); err != nil {
+			return fmt.Errorf("check base Compose: %w", err)
+		}
+	}
+	if err := checkArtifacts(root, target.name, files); err != nil {
 		return err
 	}
 	mode := os.FileMode(0o644)
@@ -94,30 +99,38 @@ func apply(root *os.Root, compose string, original []byte, expected os.FileInfo,
 			return fmt.Errorf("write artifact %q: %w", artifact.Path, err)
 		}
 	}
-	if expected == nil {
-		if err := writeNew(root, compose, merged, mode, &created); err != nil {
+	if target.info == nil {
+		if err := writeNew(root, target.name, merged, mode, &created); err != nil {
 			return fmt.Errorf("create Compose: %w", err)
 		}
 		return nil
 	}
 
 	staged := lockName + string(filepath.Separator) + rand.Text()
-	mode = expected.Mode().Perm()
+	mode = target.info.Mode().Perm()
 	if secret {
 		mode &= 0o600
 	}
 	if err := writeNew(root, staged, merged, mode, &created); err != nil {
 		return fmt.Errorf("stage Compose: %w", err)
 	}
-	current, info, err := readCompose(root, compose)
+	if err := checkUnchanged(root, target); err != nil {
+		return err
+	}
+	if err := root.Rename(staged, target.name); err != nil {
+		return fmt.Errorf("publish Compose: %w", err)
+	}
+	return nil
+}
+
+func checkUnchanged(root *os.Root, expected composeSnapshot) error {
+	current, err := readCompose(root, expected.name)
 	if err != nil {
 		return err
 	}
-	if info == nil || !os.SameFile(info, expected) || info.Mode() != expected.Mode() || !bytes.Equal(current, original) {
-		return errors.New("the Compose file changed while preparing the update")
-	}
-	if err := root.Rename(staged, compose); err != nil {
-		return fmt.Errorf("publish Compose: %w", err)
+	if current.info == nil || !os.SameFile(current.info, expected.info) || current.info.Mode() != expected.info.Mode() ||
+		!bytes.Equal(current.data, expected.data) {
+		return fmt.Errorf("the Compose file %q changed while preparing the update", expected.name)
 	}
 	return nil
 }

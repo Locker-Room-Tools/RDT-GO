@@ -12,7 +12,7 @@ import (
 )
 
 const usage = `Usage:
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--set key=value]... [--dry-run]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--set key=value]... [--dry-run]
   rdt preset validate <preset> [--set key=value]... [--preset-dir <dir>]`
 
 func main() {
@@ -44,10 +44,11 @@ func run(args []string, out io.Writer) error {
 	// flag diagnostics include raw arguments, which can contain secrets.
 	flags.SetOutput(io.Discard)
 	presetDir := flags.String("preset-dir", "", "local preset catalog")
-	compose := "compose.yaml"
+	paths := add.ComposeFiles{Output: "compose.yaml"}
 	var dryRun bool
 	if command == "add" {
-		flags.StringVar(&compose, "f", compose, "path to the Compose file")
+		flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
+		flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
 		flags.BoolVar(&dryRun, "dry-run", false, "show the proposed diff")
 	}
 	overrides := make(map[string]string)
@@ -81,8 +82,16 @@ func run(args []string, out io.Writer) error {
 		_, err := fmt.Fprintf(out, "Preset %q is valid.\n", args[1])
 		return err
 	}
-	if compose == "" {
+	if paths.Output == "" {
 		return errors.New("empty Compose path. " + usage)
 	}
-	return add.Run(compose, args[1], *presetDir, overrides, dryRun, out)
+	var baseSet, outputSet bool
+	flags.Visit(func(f *flag.Flag) {
+		baseSet = baseSet || f.Name == "base"
+		outputSet = outputSet || f.Name == "f"
+	})
+	if baseSet && (paths.Base == "" || !outputSet) {
+		return errors.New("--base requires an existing Compose path and an explicit -f override path")
+	}
+	return add.Run(paths, args[1], *presetDir, overrides, dryRun, out)
 }

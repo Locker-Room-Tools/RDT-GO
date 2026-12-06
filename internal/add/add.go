@@ -21,32 +21,64 @@ func ValidatePreset(id, presetDir string, overrides map[string]string) error {
 	return safeComposeError(err, result.HasSecrets)
 }
 
-func Run(path, id, presetDir string, overrides map[string]string, dryRun bool, output io.Writer) error {
+type ComposeFiles struct {
+	Output string
+	Base   string
+}
+
+func Run(paths ComposeFiles, id, presetDir string, overrides map[string]string, dryRun bool, output io.Writer) error {
 	result, err := preset.Render(id, presetDir, overrides)
 	if err != nil {
 		return err
 	}
-	path = filepath.Clean(path)
+	path := filepath.Clean(paths.Output)
+	basePath := filepath.Clean(paths.Base)
+	if paths.Base != "" {
+		baseDir, err := filepath.Abs(filepath.Dir(basePath))
+		if err != nil {
+			return err
+		}
+		outputDir, err := filepath.Abs(filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		if baseDir != outputDir {
+			return errors.New("base and override must be in the same project directory")
+		}
+	}
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return fmt.Errorf("open Compose project directory: %w", err)
 	}
 	defer root.Close()
-	name := filepath.Base(path)
-	original, info, err := readCompose(root, name)
+	target, err := readCompose(root, filepath.Base(path))
 	if err != nil {
 		return err
 	}
-	merged, edits, err := mergeCompose(original, result.Compose)
+	var base *composeSnapshot
+	if paths.Base != "" {
+		file, err := readCompose(root, filepath.Base(basePath))
+		if err != nil {
+			return fmt.Errorf("read base Compose: %w", err)
+		}
+		if file.info == nil {
+			return fmt.Errorf("base Compose %q does not exist", file.name)
+		}
+		if file.name == lockName || file.name == target.name || (target.info != nil && os.SameFile(file.info, target.info)) {
+			return errors.New("base and override must be distinct Compose files")
+		}
+		base = &file
+	}
+	merged, edits, err := mergeCompose(target.data, result.Compose, base)
 	if err != nil {
 		return safeComposeError(err, result.HasSecrets)
 	}
-	if err := checkArtifacts(root, name, result.Files); err != nil {
+	if err := checkArtifacts(root, target.name, result.Files); err != nil {
 		return err
 	}
 	if dryRun {
 		var diff bytes.Buffer
-		writeDiff(&diff, name, original, edits, info != nil, result.HasSecrets)
+		writeDiff(&diff, target.name, target.data, edits, target.info != nil, result.HasSecrets)
 		for _, file := range result.Files {
 			writeDiff(&diff, file.Path, nil, []insertion{{0, file.Data}}, false, result.HasSecrets)
 		}
@@ -54,7 +86,7 @@ func Run(path, id, presetDir string, overrides map[string]string, dryRun bool, o
 		return err
 	}
 
-	return apply(root, name, original, info, merged, result.Files, result.HasSecrets)
+	return apply(root, target, base, merged, result.Files, result.HasSecrets)
 }
 
 func safeComposeError(err error, secret bool) error {
@@ -64,20 +96,28 @@ func safeComposeError(err error, secret bool) error {
 	return err
 }
 
-func readCompose(root *os.Root, name string) ([]byte, os.FileInfo, error) {
+type composeSnapshot struct {
+	name string
+	data []byte
+	info os.FileInfo
+}
+
+func readCompose(root *os.Root, name string) (composeSnapshot, error) {
+	snapshot := composeSnapshot{name: name}
 	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil, nil
+		return snapshot, nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("inspect Compose: %w", err)
+		return snapshot, fmt.Errorf("inspect Compose: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("expected a regular file at the Compose path")
+		return snapshot, errors.New("expected a regular file at the Compose path")
 	}
 	data, err := root.ReadFile(name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read Compose: %w", err)
+		return snapshot, fmt.Errorf("read Compose: %w", err)
 	}
-	return data, info, nil
+	snapshot.data, snapshot.info = data, info
+	return snapshot, nil
 }

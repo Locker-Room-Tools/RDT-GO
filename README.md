@@ -13,6 +13,18 @@ make build
 
 The default Compose file is `compose.yaml` in the current directory. With `-f`, the file's parent directory must exist and becomes the project root. RDT adds entries to existing YAML mappings, and refuses to overwrite a service, shared Compose resource, or generated artifact. Symlinks in artifact paths and a symlink at the Compose file are refused.
 
+## Add to a Compose override
+
+```sh
+./bin/rdt add redis --base compose.yaml -f compose.dev.yaml --dry-run
+./bin/rdt add redis --base compose.yaml -f compose.dev.yaml
+docker compose -f compose.yaml -f compose.dev.yaml config --quiet
+```
+
+`--base` takes an existing regular file and requires an explicit `-f` override path in the same directory. RDT checks both files for service and resource-name conflicts and writes only the override and any generated artifacts. Keep the base first when invoking Compose so that relative paths resolve against the project directory.
+
+Override generation is additive. Compose files using top-level `include` need a separate workflow because they can introduce service and resource names from other files. To change attributes of an existing service, author an override for that service and validate the merged result with Docker Compose.
+
 Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Supply those values through the shell or your Compose environment when running Docker Compose. Nginx uses `upstream=app:8000` by default. Set `--set upstream=service:port` to target the service on your Compose network.
 
 | Preset | Storage and access defaults |
