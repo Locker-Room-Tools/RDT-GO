@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+rdt=$1
+presets=$2
+workspace=$(mktemp -d)
+trap 'rm -rf "$workspace"' EXIT
+
+env -i PATH= "$rdt" add example-web --preset-dir "$presets" -f "$workspace/example.yaml" \
+    --set image=nginx:stable-alpine --set port=8181 --set config_dir=./example-config
+test -s "$workspace/example-config/default.conf"
+grep -Fq './example-config/default.conf' "$workspace/example.yaml"
+
+env -i PATH= "$rdt" add postgres -f "$workspace/postgres.yaml"
+grep -Fq '${POSTGRES_PASSWORD}' "$workspace/postgres.yaml"
+
+env -i PATH= "$rdt" add nginx-proxy -f "$workspace/nginx.yaml" --set config_dir=./custom --dry-run > "$workspace/preview"
+grep -Fq '+++ b/custom/nginx.conf' "$workspace/preview"
+test ! -e "$workspace/custom"
+test ! -e "$workspace/nginx.yaml"
+
+env -i PATH= "$rdt" add nginx-proxy -f "$workspace/nginx.yaml" --set config_dir=./custom
+test -s "$workspace/custom/nginx.conf"
+grep -Fq './custom/nginx.conf' "$workspace/nginx.yaml"
+
+if docker compose version >/dev/null 2>&1; then
+    docker compose -f "$workspace/example.yaml" config --quiet
+    docker compose -f "$workspace/nginx.yaml" config --quiet
+    POSTGRES_USER=smoke POSTGRES_PASSWORD=smoke POSTGRES_DB=smoke \
+        docker compose -f "$workspace/postgres.yaml" config --quiet
+    printf '%s\n' 'Docker Compose accepted all three generated files.'
+else
+    printf '%s\n' 'Docker Compose CLI unavailable. Skipped Compose validation.'
+fi
+printf '%s\n' 'All three presets passed the compiled CLI smoke test with an empty PATH.'

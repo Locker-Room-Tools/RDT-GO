@@ -1,0 +1,58 @@
+# RDT
+
+RDT adds a service and its configuration files to a Compose project. The Go executable includes the built-in presets and runs without Python or Docker.
+
+## Build and run
+
+```sh
+make build
+./bin/rdt add postgres --dry-run
+./bin/rdt add postgres -f compose.yaml
+./bin/rdt add nginx-proxy -f compose.yaml --set config_dir=./custom
+```
+
+The default Compose file is `compose.yaml` in the current directory. With `-f`, the file's parent directory must exist and becomes the project root. RDT adds entries to existing YAML mappings, and refuses to overwrite a service, shared Compose resource, or generated artifact. Symlinks in artifact paths and a symlink at the Compose file are refused.
+
+Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Supply those values through the shell or your Compose environment when running Docker Compose. Nginx uses `upstream=app:8000` by default. Set `--set upstream=service:port` to target the service on your Compose network.
+
+## Use a local preset
+
+```sh
+./bin/rdt add example-web --preset-dir ./examples/presets -f example.yaml \
+  --set image=nginx:stable-alpine --set port=8181 --set config_dir=./example-config
+```
+
+`--preset-dir` selects a catalog. The requested ID resolves to a subdirectory within that catalog. To add a preset, create a directory containing `preset.yaml` and the referenced templates. Use the same structure under `internal/preset/builtin/` to embed it on the next build. The local example shows the complete layout.
+
+A v1 manifest declares `format_version: 1`, a matching `id`, a `compose` template, optional `parameters`, and optional `files`. Parameters declare `type: string|integer|boolean` and may have a typed YAML `default`, `required: true`, or `secret: true`. Required parameters need a value when no default is declared. Optional parameters without a default use the zero value of their type. Overrides use repeated `--set key=value` flags, with the last value winning for a key. Boolean overrides are `true` or `false`. Integers are base 10.
+
+Templates use Go `text/template` with `.Params.<key>` and the `quote` helper for string values in YAML. The rendered Compose fragment defines exactly one service and can also declare volumes, networks, configs, and secrets. Each item in `files` has a template `source` and a project-relative `path`. Use `.Files.<key>` for the path in Compose, including the `./` prefix needed for bind mounts. Output path templates receive only non-secret parameters. Preset templates receive no environment variables.
+
+Dry-run shows the file changes and redacts existing text on changed lines. When a preset uses a secret parameter, dry-run redacts its generated content too. Use Compose environment references for credentials when possible. A literal secret supplied with `--set` is part of the command invocation and can be visible in shell history or the process list.
+
+RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.
+
+## Verify locally
+
+```sh
+make check
+npx --yes --package=@fission-ai/openspec@2.3.0 openspec validate bootstrap-go-preset-engine --strict
+```
+
+The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% overall statement coverage, and reachable Go vulnerabilities via govulncheck. The smoke test runs the compiled CLI with an empty environment and validates generated files when Docker Compose is installed. Developer checks can download tools and vulnerability data. The executable does not download tools at runtime.
+
+To run the Linux executable in a scratch container with no shell, network, Python or Docker CLI, use the commands below on an arm64 Docker host. Set `GOARCH=amd64` for an x86-64 Docker host.
+
+```sh
+scratch=$(mktemp -d)
+mkdir "$scratch/image" "$scratch/project"
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$scratch/image/rdt" ./cmd/rdt
+printf 'FROM scratch\nCOPY rdt /rdt\nENTRYPOINT ["/rdt"]\n' > "$scratch/image/Dockerfile"
+image=$(docker build --network=none --quiet "$scratch/image")
+docker run --rm --network=none --read-only \
+  --mount "type=bind,src=$PWD/examples/presets,dst=/presets,readonly" \
+  --mount "type=bind,src=$scratch/project,dst=/project" \
+  "$image" add example-web --preset-dir /presets -f /project/compose.yaml --set config_dir=./custom
+test -s "$scratch/project/custom/default.conf"
+docker compose -f "$scratch/project/compose.yaml" config --quiet
+```
