@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package rdt.pilot.v1;
+
+option go_package = "rdt/experiments/grpcdotnet/rpc";
+option csharp_namespace = "Rdt.Pilot.V1";
+
+service RdtPreview {
+  rpc DescribePreset(DescribePresetRequest) returns (DescribePresetResponse);
+  rpc PreviewAdd(PreviewAddRequest) returns (PreviewAddResponse);
+}
+
+message DescribePresetRequest {
+  string preset_id = 1;
+}
+
+message DescribePresetResponse {
+  string preset_id = 1;
+  repeated Parameter parameters = 2;
+}
+
+enum ParameterKind {
+  PARAMETER_KIND_UNSPECIFIED = 0;
+  PARAMETER_KIND_STRING = 1;
+  PARAMETER_KIND_BOOLEAN = 2;
+  PARAMETER_KIND_INTEGER = 3;
+}
+
+message Parameter {
+  string name = 1;
+  ParameterKind kind = 2;
+  bool required = 3;
+  bool secret = 4;
+  bool has_default = 5;
+  ParameterValue default_value = 6;
+  optional int64 min = 7;
+  optional int64 max = 8;
+}
+
+message ParameterValue {
+  oneof value {
+    string string_value = 1;
+    bool bool_value = 2;
+    int64 int64_value = 3;
+  }
+}
+
+message PreviewAddRequest {
+  string preset_id = 1;
+  map<string, ParameterValue> parameters = 2;
+  string compose_file = 3;
+  string base_file = 4;
+}
+
+enum FileAction {
+  FILE_ACTION_UNSPECIFIED = 0;
+  FILE_ACTION_CREATE = 1;
+  FILE_ACTION_UPDATE = 2;
+}
+
+message FileChange {
+  string path = 1;
+  FileAction action = 2;
+}
+
+message PreviewAddResponse {
+  repeated FileChange files = 1;
+  string diff = 2;
+}
