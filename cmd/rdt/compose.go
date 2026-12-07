@@ -30,6 +30,7 @@ func runCompose(args []string) (commandResult, error) {
 	flags.StringVar(&paths.Output, "f", "", "Compose override output file")
 	flags.StringVar(&changes.Image, "image", "", "set the service image")
 	flags.BoolVar(&changes.ClearPorts, "clear-ports", false, "remove published ports")
+	flags.BoolVar(&changes.Replace, "replace", false, "replace explicitly defined override fields")
 	dryRun := flags.Bool("dry-run", false, "show the proposed diff")
 
 	if err := flags.Parse(args[2:]); err != nil {

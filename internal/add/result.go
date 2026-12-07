@@ -52,13 +52,13 @@ type FileChange struct {
 	Action string `json:"action"`
 }
 
-func finishChange(project composeProject, outputPath string, merged []byte, edits []insertion, files []preset.File, dryRun, secret bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, dryRun, secret bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	var diff bytes.Buffer
 	if dryRun || confirm != nil {
 		target := project.target
 		writeDiff(&diff, target.name, target.data, edits, target.info != nil, secret)
 		for _, file := range files {
-			writeDiff(&diff, file.Path, nil, []insertion{{0, file.Data}}, false, secret)
+			writeDiff(&diff, file.Path, nil, []composeEdit{{data: file.Data}}, false, secret)
 		}
 	}
 	return finishProjectChange(project, outputPath, merged, files, dryRun, secret, diff.String(), confirm)

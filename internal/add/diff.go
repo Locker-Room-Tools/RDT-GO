@@ -9,7 +9,7 @@ import (
 	"unicode"
 )
 
-func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertion, exists, secret bool) {
+func writeDiff(out *bytes.Buffer, name string, original []byte, edits []composeEdit, exists, secret bool) {
 	writeDiffHeader(out, name, exists)
 
 	delta := 0
@@ -18,7 +18,7 @@ func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertio
 		oldLine := bytes.Count(original[:edit.offset], []byte{'\n'})
 		inline := edit.offset != 0 && original[edit.offset-1] != '\n'
 
-		if !inline {
+		if !inline && edit.remove == 0 {
 			lines := diffLines(edit.data)
 			if len(lines) > 0 {
 				fmt.Fprintf(out, "@@ -%d,0 +%d,%d @@\n", oldLine, oldLine+delta+1, len(lines))
@@ -30,10 +30,7 @@ func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertio
 		}
 
 		start := bytes.LastIndexByte(original[:edit.offset], '\n') + 1
-		end := len(original)
-		if next := bytes.IndexByte(original[edit.offset:], '\n'); next >= 0 {
-			end = edit.offset + next + 1
-		}
+		end := diffLineEnd(original, edit.offset, edit.remove)
 
 		var changed bytes.Buffer
 		cursor := start
@@ -41,17 +38,30 @@ func writeDiff(out *bytes.Buffer, name string, original []byte, edits []insertio
 			edits[i].offset == end && inline && end == len(original) && original[end-1] != '\n') {
 			redactOriginal(&changed, original[cursor:edits[i].offset])
 			changed.Write(edits[i].data)
-			cursor = edits[i].offset
+			cursor = edits[i].offset + edits[i].remove
+			end = max(end, diffLineEnd(original, edits[i].offset, edits[i].remove))
 			i++
 		}
 		redactOriginal(&changed, original[cursor:end])
 
-		lines := diffLines(changed.Bytes())
-		fmt.Fprintf(out, "@@ -%d,1 +%d,%d @@\n", oldLine+1, oldLine+delta+1, len(lines))
-		printLines(out, '-', [][]byte{original[start:end]}, true)
-		printLines(out, '+', lines, secret)
-		delta += len(lines) - 1
+		before := diffLines(original[start:end])
+		after := diffLines(changed.Bytes())
+		fmt.Fprintf(out, "@@ -%d,%d +%d,%d @@\n", oldLine+1, len(before), oldLine+delta+1, len(after))
+		printLines(out, '-', before, true)
+		printLines(out, '+', after, secret)
+		delta += len(after) - len(before)
 	}
+}
+
+func diffLineEnd(original []byte, start, removed int) int {
+	end := start + removed
+	if removed > 0 && original[end-1] == '\n' {
+		return end
+	}
+	if next := bytes.IndexByte(original[end:], '\n'); next >= 0 {
+		return end + next + 1
+	}
+	return len(original)
 }
 
 func writeRemovalDiff(out *bytes.Buffer, name string, original []byte, edit removalEdit) {
@@ -89,17 +99,14 @@ func writeDiffHeader(out *bytes.Buffer, name string, exists bool) {
 }
 
 func redactOriginal(out *bytes.Buffer, data []byte) {
-	if len(data) == 0 {
-		return
-	}
-	if data[len(data)-1] == '\n' {
-		if len(data) > 1 {
+	for _, line := range diffLines(data) {
+		if len(line) > 1 || line[0] != '\n' {
 			out.WriteString("[redacted]")
 		}
-		out.WriteByte('\n')
-		return
+		if line[len(line)-1] == '\n' {
+			out.WriteByte('\n')
+		}
 	}
-	out.WriteString("[redacted]")
 }
 
 func diffLines(data []byte) [][]byte {
