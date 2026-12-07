@@ -341,3 +341,7 @@ docker run --rm --network=none --read-only \
 test -s "$scratch/project/custom/default.conf"
 docker compose -f "$scratch/project/compose.yaml" config --quiet
 ```
+
+## License
+
+[MIT](LICENSE).
