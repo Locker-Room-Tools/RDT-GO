@@ -181,6 +181,8 @@ Supply one or more local Compose files in merge order. The optional `--env-file`
 
 RDT treats unset variable warnings as failures, including warnings from older generated files that Compose would otherwise accept. Defaults in expressions such as `${PORT:-8080}` still work. New Postgres presets declare `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` as required at Compose time. The check reports the missing names Compose identifies, which can stop after the first required-variable error. Neither the resolved model nor raw Compose diagnostics are returned.
 
+For a recognized `depends_on` error, RDT explains the problem using the field path `services.<service>.depends_on`. Other invalid configurations can receive a generic error.
+
 ## Remove a service
 
 ```sh

@@ -35,6 +35,10 @@ var unsetComposeVariable = regexp.MustCompile(
 var requiredComposeVariable = regexp.MustCompile(
 	`(?m)^(?:error while interpolating|failed to read) [^\r\n]*?: required variable (` +
 		composeVariableName + `) is missing a value(?::|[ \t]*\r?$)`)
+var invalidDependsOn = regexp.MustCompile(
+	`(?m)^validating [^\r\n]+: services\.[A-Za-z0-9._-]+\.depends_on must be a array\r?$`)
+var undefinedComposeDependency = regexp.MustCompile(
+	`(?m)^service "[A-Za-z0-9._-]+" depends on undefined service "(?:[^"\\\r\n]|\\[^\r\n])*": invalid compose project\r?$`)
 
 // CheckCompose validates the effective Compose model without printing it.
 func CheckCompose(ctx context.Context, files []string, envFile string) (CheckResult, error) {
@@ -88,7 +92,7 @@ func CheckCompose(ctx context.Context, files []string, envFile string) (CheckRes
 	case err == nil:
 		return CheckResult{Valid: true}, nil
 	case errors.As(err, &exitErr) && exitErr.ExitCode() > 0:
-		return checkFailure(ComposeInvalid, "Docker Compose rejected the project configuration")
+		return checkFailure(ComposeInvalid, invalidComposeMessage(stderr.Bytes()))
 	default:
 		return checkFailure(ComposeCheckFailed, "could not run Docker Compose config")
 	}
@@ -118,6 +122,18 @@ func missingComposeVariables(stderr []byte) []string {
 		}
 	}
 	return slices.Sorted(maps.Keys(names))
+}
+
+func invalidComposeMessage(stderr []byte) string {
+	// Paths and identifiers in Compose diagnostics can contain private values.
+	switch {
+	case invalidDependsOn.Match(stderr):
+		return "services.<service>.depends_on must be a list or mapping"
+	case undefinedComposeDependency.Match(stderr):
+		return "services.<service>.depends_on references an undefined service"
+	default:
+		return "Docker Compose rejected the project configuration"
+	}
 }
 
 func checkFailure(kind FailureKind, message string) (CheckResult, error) {
