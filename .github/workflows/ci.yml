@@ -1,0 +1,40 @@
+name: CI
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Quality checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RDT_CI_COMPOSE_VERSION: v5.8.1
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install Docker Compose
+        uses: docker/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a # v2.4.0
+        with:
+          version: ${{ env.RDT_CI_COMPOSE_VERSION }}
+
+      - name: Run the quality gate
+        env:
+          RDT_REQUIRE_COMPOSE: '1'
+        run: |
+          compose_version="$(docker compose version --short)"
+          if [ "${compose_version#v}" != "${RDT_CI_COMPOSE_VERSION#v}" ]; then
+            printf 'Expected Docker Compose %s, got %s.\n' "$RDT_CI_COMPOSE_VERSION" "$compose_version" >&2
+            exit 1
+          fi
+          make check

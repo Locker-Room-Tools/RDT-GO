@@ -453,6 +453,9 @@ ENV
         exit 1
     fi
     printf '%s\n' 'Docker Compose accepted the catalog and applied both generated overrides.'
+elif [ "${RDT_REQUIRE_COMPOSE:-0}" = "1" ]; then
+    printf '%s\n' 'Docker Compose CLI is required for Compose validation.' >&2
+    exit 1
 else
     printf '%s\n' 'Docker Compose CLI unavailable. Skipped Compose validation.'
 fi
