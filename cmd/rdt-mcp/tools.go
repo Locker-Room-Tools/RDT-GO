@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"reflect"
-	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -111,26 +109,7 @@ func (input presetInput) overrides() (map[string]any, error) {
 }
 
 func (input composeInput) composeFiles(projectDir string) (add.ComposeFiles, error) {
-	paths := add.ComposeFiles{}
-	if input.ComposeFile == "" {
-		if input.BaseFile != "" {
-			return paths, errors.New("base_file requires an explicit compose_file")
-		}
-		input.ComposeFile = "compose.yaml"
-	}
-
-	if !composeFileName(input.ComposeFile) || (input.BaseFile != "" && !composeFileName(input.BaseFile)) {
-		return paths, errors.New("use only file names in the configured project directory for Compose paths")
-	}
-	paths.Output = filepath.Join(projectDir, input.ComposeFile)
-	if input.BaseFile != "" {
-		paths.Base = filepath.Join(projectDir, input.BaseFile)
-	}
-	return paths, nil
-}
-
-func composeFileName(name string) bool {
-	return name != "." && filepath.IsLocal(name) && !strings.ContainsAny(name, `/\`)
+	return add.ComposeFilesInDirectory(projectDir, input.ComposeFile, input.BaseFile)
 }
 
 func registerTool[In, Out any](server *mcp.Server, name, description string, run func(In) (Out, error)) {

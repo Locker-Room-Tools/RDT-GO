@@ -1,0 +1,367 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "RDT Local API",
+    "version": "1.0.0",
+    "description": "JSON-RPC 2.0 over local HTTP POST /rpc."
+  },
+  "methods": [
+    {
+      "name": "v1.preset.list",
+      "summary": "List IDs in the selected preset catalog.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "PresetList",
+        "schema": {
+          "$ref": "#/components/schemas/PresetList"
+        }
+      }
+    },
+    {
+      "name": "v1.preset.show",
+      "summary": "Describe the declared parameters of a preset.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "preset",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "result": {
+        "name": "PresetDescription",
+        "schema": {
+          "$ref": "#/components/schemas/PresetDescription"
+        }
+      }
+    },
+    {
+      "name": "v1.preset.validate",
+      "summary": "Validate overrides and render a preset in memory.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "preset",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "params",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Overrides"
+          },
+          "description": "Overrides validated against the preset manifest."
+        }
+      ],
+      "result": {
+        "name": "PresetValidation",
+        "schema": {
+          "$ref": "#/components/schemas/PresetValidation"
+        }
+      }
+    },
+    {
+      "name": "v1.compose.addPreview",
+      "summary": "Preview adding a preset without writing project files.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "preset",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "params",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Overrides"
+          },
+          "description": "Overrides validated against the preset manifest."
+        },
+        {
+          "name": "compose_file",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "A file name in the project directory. Defaults to compose.yaml."
+        },
+        {
+          "name": "base_file",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "A base file name in the same directory. Requires an explicit compose_file."
+        }
+      ],
+      "result": {
+        "name": "AddPreview",
+        "schema": {
+          "$ref": "#/components/schemas/AddPreview"
+        }
+      }
+    },
+    {
+      "name": "v1.compose.removePreview",
+      "summary": "Preview removing an explicit entry from a Compose file.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "service",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "compose_file",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "A file name in the project directory. Defaults to compose.yaml."
+        },
+        {
+          "name": "base_file",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "A base file name in the same directory. Requires an explicit compose_file."
+        }
+      ],
+      "result": {
+        "name": "RemovePreview",
+        "schema": {
+          "$ref": "#/components/schemas/RemovePreview"
+        }
+      }
+    }
+  ],
+  "components": {
+    "schemas": {
+      "ParameterValue": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "integer",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807
+          }
+        ]
+      },
+      "Overrides": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/ParameterValue"
+        }
+      },
+      "ParameterInfo": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "boolean",
+              "integer"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": "boolean"
+          },
+          "has_default": {
+            "type": "boolean"
+          },
+          "default": {
+            "$ref": "#/components/schemas/ParameterValue"
+          },
+          "min": {
+            "type": "integer",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807
+          },
+          "max": {
+            "type": "integer",
+            "minimum": -9223372036854775808,
+            "maximum": 9223372036854775807
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "required",
+          "secret",
+          "has_default"
+        ],
+        "additionalProperties": false
+      },
+      "PresetList": {
+        "type": "object",
+        "properties": {
+          "presets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "additionalProperties": false
+      },
+      "PresetDescription": {
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": "string"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParameterInfo"
+            }
+          }
+        },
+        "required": [
+          "preset",
+          "parameters"
+        ],
+        "additionalProperties": false
+      },
+      "PresetValidation": {
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": "string"
+          },
+          "valid": {
+            "const": true
+          }
+        },
+        "required": [
+          "preset",
+          "valid"
+        ],
+        "additionalProperties": false
+      },
+      "FileChange": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "create",
+              "update"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "AddPreview": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "const": "planned"
+          },
+          "project_dir": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileChange"
+            }
+          },
+          "diff": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "project_dir",
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "RemovePreview": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "const": "planned"
+          },
+          "project_dir": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileChange"
+            }
+          },
+          "diff": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "compose",
+              "override"
+            ]
+          },
+          "service_present": {
+            "type": "boolean"
+          },
+          "dependents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "project_dir",
+          "files",
+          "service",
+          "scope",
+          "service_present",
+          "dependents"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

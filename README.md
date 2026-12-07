@@ -278,9 +278,32 @@ Pass Compose file names relative to the configured project directory. Launch the
 
 For example, call `remove_preview` with `{"service":"cache","base_file":"compose.yaml","compose_file":"compose.dev.yaml"}`. The diff covers the override entry. Check `service_present` before concluding the service disappears from the supplied model. `dependents` lists services whose direct `depends_on` declarations still reference it.
 
-## Roadmap
+## Use the local RPC API
 
-- **Public RPC.** Choose the protocol and transport with the first integration that needs them. Evaluate JSON-RPC over stdio for a client that starts the process, and Protobuf/gRPC for integrations that need an explicit contract and generated typed clients. Type requests, responses and errors at the protocol boundary. Keep custom preset fields dynamic and validate their values against the manifest. [JSON-RPC specification](https://www.jsonrpc.org/specification), [gRPC introduction](https://grpc.io/docs/what-is-grpc/introduction/).
+Build the optional HTTP server with `make build-rpc` and launch it for one Compose project.
+
+```sh
+./bin/rdt-rpc --project-dir /absolute/path/to/compose-project --listen 127.0.0.1:8080
+```
+
+The server prints its RPC URL on stdout. It accepts only a loopback listener. Omitting `--listen` selects an available port. Use `--preset-dir` to select a local catalog. The project directory defaults to the process working directory.
+
+Send JSON-RPC 2.0 requests with named parameters to `POST /rpc` and `Content-Type: application/json`.
+
+```sh
+curl -sS http://127.0.0.1:8080/rpc -H 'Content-Type: application/json' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"v1.preset.validate","params":{"preset":"redis","params":{"port":6380,"publish":true}}}'
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"result":{"preset":"redis","valid":true}}
+```
+
+The [OpenRPC contract](api/openrpc.json) defines the v1 methods `v1.preset.list`, `v1.preset.show`, `v1.preset.validate`, `v1.compose.addPreview`, and `v1.compose.removePreview`. They are read-only and use the same catalog, validation, and redacted Compose plans as the CLI. Compose arguments are file names in the configured project directory. Supply both `compose_file` and `base_file` to preview an override.
+
+Parameter keys come from the selected preset manifest. Send native JSON strings, booleans, and signed 64-bit integer literals. Clients that store JSON numbers in IEEE 754 doubles need a lossless encoder for integers beyond the safe range. Request bodies are limited to 256 KiB and batches to 32 entries.
+
+The endpoint returns JSON-RPC errors with HTTP 200 for accepted JSON requests. Use HTTP status codes for transport errors. RDT operation failures use RPC error code `-32000` and a stable RDT category in `error.data.code`, such as `preset_error` or `project_error`. Notifications receive HTTP 204 and no response body when there is no other reply in the batch.
 
 ## Verify locally
 
@@ -291,7 +314,7 @@ npx --yes --package=@fission-ai/openspec@2.3.0 openspec validate bootstrap-go-pr
 
 The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% overall statement coverage, and reachable Go vulnerabilities via govulncheck. The smoke test runs the compiled CLI with an empty environment and validates generated files when Docker Compose is installed. Developer checks can download tools and vulnerability data. The executable does not download tools at runtime.
 
-`make smoke` uses the compiled CLI with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files. `make mcp-smoke` exercises the compiled MCP adapter over stdio with a temporary local catalog and project. `make check` runs both smoke tests.
+`make smoke` uses the compiled CLI with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files. `make mcp-smoke` exercises the compiled MCP adapter over stdio with a temporary local catalog and project. `make rpc-smoke` exercises the compiled RPC server over loopback HTTP. `make check` runs all three smoke tests.
 
 Pull requests run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in `.github/workflows/ci.yml`. Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
 
