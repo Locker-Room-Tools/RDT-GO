@@ -37,7 +37,14 @@ For a service named `app` in the base file:
 docker compose -f compose.yaml -f compose.prod.yaml config --quiet
 ```
 
-Supply either or both options. `--image` writes a literal image reference. Choose an image compatible with the service's configuration and data volumes. `--clear-ports` emits `ports: !reset []` so Compose removes published ports even when the base declares them. RDT preserves other fields already present in the override and reports a conflict if it already defines a requested field.
+Supply either or both options. `--image` writes a literal image reference. Choose an image compatible with the service's configuration and data volumes. `--clear-ports` emits `ports: !reset []` so Compose removes published ports even when the base declares them. RDT preserves other fields already present in the override and reports a conflict by default if it already defines a requested field.
+
+Use `--replace` to update explicitly defined fields for the selected service. RDT refuses fields inherited through a YAML merge or shared through an alias. Preview the update with `--dry-run` and rerun without it to apply.
+
+```sh
+./bin/rdt compose override app --base compose.yaml -f compose.prod.yaml \
+  --image nginx:stable-alpine --replace --dry-run
+```
 
 Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Supply those values through the shell or your Compose environment when running Docker Compose. Nginx uses `upstream=app:8000` by default. Set `--set upstream=service:port` to target the service on your Compose network.
 

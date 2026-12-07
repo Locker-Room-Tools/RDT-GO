@@ -61,7 +61,7 @@ func serviceEntrySpan(source []byte, root, section *yaml.Node, index int) (remov
 			end = trimEntryTrivia(source, lineOffset(source, key.Line+1), end, next.Column-1)
 			return removalEdit{start: start, end: end}, nil
 		}
-		end, err := flowMappingEnd(source, section)
+		end, err := flowCollectionEnd(source, section, '{', '}')
 		if err != nil {
 			return removalEdit{}, err
 		}
@@ -111,7 +111,9 @@ func trimEntryTrivia(source []byte, floor, end, indent int) int {
 		if lineStart < floor {
 			break
 		}
-		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("...")) ||
+		markerSuffix, marker := bytes.CutPrefix(line, []byte("..."))
+		markerSuffix = bytes.TrimSpace(markerSuffix)
+		if len(trimmed) == 0 || (marker && (len(markerSuffix) == 0 || markerSuffix[0] == '#')) ||
 			(bytes.HasPrefix(trimmed, []byte("#")) && len(line)-len(bytes.TrimLeft(line, " ")) <= indent) {
 			end = lineStart
 			continue
@@ -121,8 +123,8 @@ func trimEntryTrivia(source []byte, floor, end, indent int) int {
 	return end
 }
 
-func flowMappingEnd(source []byte, section *yaml.Node) (int, error) {
-	start, err := flowOpening(source, section)
+func flowCollectionEnd(source []byte, collection *yaml.Node, opening, closing byte) (int, error) {
+	start, err := flowOpening(source, collection, opening)
 	if err != nil {
 		return 0, err
 	}
@@ -155,12 +157,12 @@ func flowMappingEnd(source []byte, section *yaml.Node) (int, error) {
 			depth++
 		case '}', ']':
 			depth--
-			if depth == 0 && char == '}' {
+			if depth == 0 && char == closing {
 				return i, nil
 			}
 		}
 	}
-	return 0, errors.New("cannot locate the end of the flow services mapping")
+	return 0, errors.New("cannot locate the end of the flow YAML collection")
 }
 
 func sameYAMLTree(a, b *yaml.Node) bool {

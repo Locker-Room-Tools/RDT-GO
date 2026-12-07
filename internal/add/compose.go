@@ -12,9 +12,10 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-type insertion struct {
+type composeEdit struct {
 	offset int
 	data   []byte
+	remove int
 }
 
 func validateFragment(fragment []byte) (*yaml.Node, error) {
@@ -65,7 +66,7 @@ func validateFragment(fragment []byte) (*yaml.Node, error) {
 
 var bom = []byte{0xef, 0xbb, 0xbf}
 
-func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []insertion, error) {
+func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []composeEdit, error) {
 	if bytes.HasPrefix(original, bom) {
 		merged, edits, err := mergeCompose(original[len(bom):], fragment, base)
 		for i := range edits {
@@ -90,12 +91,12 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []i
 		}
 	}
 
-	var edits []insertion
+	var edits []composeEdit
 	if current == nil {
 		if len(original) > 0 && original[len(original)-1] != '\n' {
 			fragment = append([]byte{'\n'}, fragment...)
 		}
-		edits = append(edits, insertion{len(original), fragment})
+		edits = append(edits, composeEdit{offset: len(original), data: fragment})
 	} else {
 		missing := &yaml.Node{Kind: yaml.MappingNode}
 		err = eachEntry(incoming, func(key, section *yaml.Node) error {
@@ -144,17 +145,20 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []i
 		}
 	}
 
-	return renderInsertions(original, edits)
+	return renderComposeEdits(original, edits)
 }
 
-func renderInsertions(original []byte, edits []insertion) ([]byte, []insertion, error) {
-	slices.SortFunc(edits, func(a, b insertion) int { return a.offset - b.offset })
+func renderComposeEdits(original []byte, edits []composeEdit) ([]byte, []composeEdit, error) {
+	slices.SortFunc(edits, func(a, b composeEdit) int { return a.offset - b.offset })
 	var merged bytes.Buffer
 	cursor := 0
 	for _, edit := range edits {
+		if edit.offset < cursor || edit.offset > len(original) || edit.remove < 0 || edit.remove > len(original)-edit.offset {
+			return nil, nil, errors.New("overlapping or invalid Compose edits")
+		}
 		merged.Write(original[cursor:edit.offset])
 		merged.Write(edit.data)
-		cursor = edit.offset
+		cursor = edit.offset + edit.remove
 	}
 	merged.Write(original[cursor:])
 
@@ -360,14 +364,14 @@ func lookup(mapping *yaml.Node, name string) (*yaml.Node, error) {
 	return found, err
 }
 
-func insertEntries(original []byte, target, addition *yaml.Node) (insertion, error) {
+func insertEntries(original []byte, target, addition *yaml.Node) (composeEdit, error) {
 	node := *addition
 	if target.Style&yaml.FlowStyle != 0 {
 		node.Style = yaml.FlowStyle
 		// In flow syntax, a parent's position can point to its tag or anchor.
-		offset, err := flowOpening(original, target)
+		offset, err := flowOpening(original, target, '{')
 		if err != nil {
-			return insertion{}, err
+			return composeEdit{}, err
 		}
 
 		var withoutComments func(*yaml.Node) *yaml.Node
@@ -383,25 +387,25 @@ func insertEntries(original []byte, target, addition *yaml.Node) (insertion, err
 
 		data, err := yaml.Marshal(withoutComments(&node))
 		if err != nil {
-			return insertion{}, err
+			return composeEdit{}, err
 		}
 
 		data = bytes.TrimSpace(data)
 		if len(data) < 2 || data[0] != '{' || data[len(data)-1] != '}' {
-			return insertion{}, errors.New("cannot encode flow YAML entries")
+			return composeEdit{}, errors.New("cannot encode flow YAML entries")
 		}
 		data = data[1 : len(data)-1]
 		if len(target.Content) != 0 {
 			data = append(data, ',', ' ')
 		}
-		return insertion{offset + 1, data}, nil
+		return composeEdit{offset: offset + 1, data: data}, nil
 	}
 
 	first := target.Content[0]
 	offset := lineOffset(original, first.Line)
 	indent := strings.Repeat(" ", first.Column-1)
 	if !bytes.HasPrefix(original[offset:], []byte(indent)) {
-		return insertion{}, errors.New("unsupported Compose mapping indentation")
+		return composeEdit{}, errors.New("unsupported Compose mapping indentation")
 	}
 
 	// Keep leading comments with the entry they described.
@@ -418,7 +422,7 @@ func insertEntries(original []byte, target, addition *yaml.Node) (insertion, err
 	encoder := yaml.NewEncoder(&encoded)
 	encoder.SetIndent(2)
 	if err := encoder.Encode(&node); err != nil {
-		return insertion{}, err
+		return composeEdit{}, err
 	}
 
 	newline := "\n"
@@ -434,7 +438,7 @@ func insertEntries(original []byte, target, addition *yaml.Node) (insertion, err
 		data.WriteString(newline)
 	}
 
-	return insertion{offset, []byte(data.String())}, nil
+	return composeEdit{offset: offset, data: []byte(data.String())}, nil
 }
 
 func lineOffset(data []byte, line int) int {
@@ -458,27 +462,27 @@ func nodeOffset(data []byte, node *yaml.Node) int {
 	return offset
 }
 
-func flowOpening(data []byte, node *yaml.Node) (int, error) {
+func flowOpening(data []byte, node *yaml.Node, opening byte) (int, error) {
 	offset := nodeOffset(data, node)
 
-	// Skip a mapping's optional anchor/tag and whitespace before its opening brace.
-	for offset < len(data) && data[offset] != '{' {
+	// Skip the collection's optional anchor/tag and whitespace.
+	for offset < len(data) && data[offset] != opening {
 		switch data[offset] {
 		case ' ', '\t', '\r', '\n':
 			offset++
 		case '&', '!':
-			for offset < len(data) && !strings.ContainsRune(" \t\r\n{", rune(data[offset])) {
+			for offset < len(data) && data[offset] != opening && !strings.ContainsRune(" \t\r\n", rune(data[offset])) {
 				offset++
 			}
 		case '#':
 			offset = lineOffset(data[offset:], 2) + offset
 		default:
-			return 0, errors.New("cannot locate flow YAML mapping")
+			return 0, errors.New("cannot locate flow YAML collection")
 		}
 	}
 
 	if offset == len(data) {
-		return 0, errors.New("cannot locate flow YAML mapping")
+		return 0, errors.New("cannot locate flow YAML collection")
 	}
 	return offset, nil
 }

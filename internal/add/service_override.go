@@ -14,6 +14,7 @@ import (
 type ServiceOverride struct {
 	Image      string
 	ClearPorts bool
+	Replace    bool
 }
 
 func OverrideService(paths ComposeFiles, service string, changes ServiceOverride, dryRun bool) (ChangeResult, error) {
@@ -48,7 +49,7 @@ func OverrideService(paths ComposeFiles, service string, changes ServiceOverride
 		fields.Content = append(fields.Content, yamlString("ports"), reset)
 	}
 
-	merged, edits, err := planServiceOverride(target.data, *project.base, service, fields)
+	merged, edits, err := planServiceOverride(target.data, *project.base, service, fields, changes.Replace)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
@@ -56,7 +57,7 @@ func OverrideService(paths ComposeFiles, service string, changes ServiceOverride
 	return finishChange(project, paths.Output, merged, edits, nil, dryRun, false, nil)
 }
 
-func planServiceOverride(original []byte, base composeSnapshot, name string, fields *yaml.Node) ([]byte, []insertion, error) {
+func planServiceOverride(original []byte, base composeSnapshot, name string, fields *yaml.Node, replace bool) ([]byte, []composeEdit, error) {
 	source := bytes.TrimPrefix(original, bom)
 	override, err := parseMapping(source)
 	if err != nil {
@@ -110,6 +111,9 @@ func planServiceOverride(original []byte, base composeSnapshot, name string, fie
 		return mergeCompose(original, fragment, nil)
 	}
 
+	if replace {
+		return replaceServiceFields(original, override, services, service, fields)
+	}
 	if err := checkEntryConflicts("override", service, fields); err != nil {
 		return nil, nil, fmt.Errorf("service %q: %w", name, err)
 	}
@@ -118,7 +122,7 @@ func planServiceOverride(original []byte, base composeSnapshot, name string, fie
 		return nil, nil, err
 	}
 	edit.offset += len(original) - len(source)
-	return renderInsertions(original, []insertion{edit})
+	return renderComposeEdits(original, []composeEdit{edit})
 }
 
 func referencesAnchor(root, anchor *yaml.Node) bool {
