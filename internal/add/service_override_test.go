@@ -115,6 +115,14 @@ func TestOverrideServiceReplacesOnlySelectedFields(t *testing.T) {
 			changes: ServiceOverride{ClearPorts: true},
 		},
 		{
+			name: "trailing standalone comments indented as port entries",
+			original: "services:\n  app:\n    ports:\n      - '80:80'\n" +
+				"      # keep this restart-secret comment\n\n        # also keep this secret comment\n    restart: always\n",
+			expected: "services:\n  app:\n    ports: !reset []\n" +
+				"      # keep this restart-secret comment\n\n        # also keep this secret comment\n    restart: always\n",
+			changes: ServiceOverride{ClearPorts: true},
+		},
+		{
 			name: "flow with tags, inline bytes, Unicode and no newline",
 			original: "services: {app: {image: old-secret, environment: {TOKEN: 'sëcret'}, " +
 				"ports: !override ['9000:80']}, other: {image: sibling-secret}}",
@@ -143,8 +151,8 @@ func TestOverrideServiceReplacesOnlySelectedFields(t *testing.T) {
 			changes:  ServiceOverride{Image: "nginx:alpine", ClearPorts: true},
 		},
 		{
-			name:     "folded image with a comment",
-			original: "services:\n  app:\n    image: >- # comment-secret\n      image-secret\n    restart: always\n",
+			name:     "folded image with a comment and hash-prefixed scalar data",
+			original: "services:\n  app:\n    image: >- # comment-secret\n      image-secret\n      # scalar-secret\n    restart: always\n",
 			expected: "services:\n  app:\n    image: nginx:alpine # comment-secret\n    restart: always\n",
 			changes:  ServiceOverride{Image: "nginx:alpine"},
 		},
