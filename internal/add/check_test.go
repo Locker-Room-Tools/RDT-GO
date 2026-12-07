@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -57,8 +56,17 @@ case "$RDT_TEST_COMPOSE_OUTCOME" in
         printf 'failed to read project.env: required variable TOKEN is missing a value: synthetic secret\n' >&2
         exit 1
         ;;
+    invalid_depends_on)
+        printf 'validating /private/synthetic-secret-path/compose.yaml: services.synthetic-secret-service.depends_on must be a array\n' >&2
+        exit 1
+        ;;
+    undefined_dependency)
+        printf 'service "synthetic-secret-service" depends on undefined service "synthetic-secret-dependency": invalid compose project\n' >&2
+        exit 1
+        ;;
     invalid)
-        printf 'invalid resolved value: synthetic secret\n' >&2
+        printf 'validating compose.yaml: services.web.depends_on must be a array: synthetic secret\n' >&2
+        printf 'synthetic secret: service "web" depends on undefined service "db": invalid compose project\n' >&2
         exit 1
         ;;
 esac
@@ -72,12 +80,15 @@ esac
 		outcome string
 		code    FailureKind
 		missing []string
+		message string
 	}{
 		{outcome: "valid"},
-		{outcome: "warning", code: VariablesMissing, missing: []string{"UNSET"}},
-		{outcome: "required", code: VariablesMissing, missing: []string{"TOKEN"}},
-		{outcome: "invalid", code: ComposeInvalid},
-		{outcome: "unavailable", code: ComposeUnavailable},
+		{outcome: "warning", code: VariablesMissing, missing: []string{"UNSET"}, message: "missing Compose variables: UNSET"},
+		{outcome: "required", code: VariablesMissing, missing: []string{"TOKEN"}, message: "missing Compose variables: TOKEN"},
+		{outcome: "invalid_depends_on", code: ComposeInvalid, message: "services.<service>.depends_on must be a list or mapping"},
+		{outcome: "undefined_dependency", code: ComposeInvalid, message: "services.<service>.depends_on references an undefined service"},
+		{outcome: "invalid", code: ComposeInvalid, message: "Docker Compose rejected the project configuration"},
+		{outcome: "unavailable", code: ComposeUnavailable, message: "Docker Compose CLI is unavailable"},
 	} {
 		t.Run(test.outcome, func(t *testing.T) {
 			t.Setenv("RDT_TEST_COMPOSE_OUTCOME", test.outcome)
@@ -93,8 +104,8 @@ esac
 			}
 
 			var failure *Failure
-			if !errors.As(err, &failure) || failure.Kind != test.code || strings.Contains(err.Error(), "synthetic secret") {
-				t.Errorf("expected safe %q error, got %v", test.code, err)
+			if !errors.As(err, &failure) || failure.Kind != test.code || err.Error() != test.message {
+				t.Errorf("expected %q error with message %q, got %v", test.code, test.message, err)
 			}
 		})
 	}
