@@ -38,7 +38,7 @@ var requiredComposeVariable = regexp.MustCompile(
 var invalidDependsOn = regexp.MustCompile(
 	`(?m)^validating [^\r\n]+: services\.[A-Za-z0-9._-]+\.depends_on must be a array\r?$`)
 var undefinedComposeDependency = regexp.MustCompile(
-	`(?m)^service "[A-Za-z0-9._-]+" depends on undefined service "[A-Za-z0-9._-]+": invalid compose project\r?$`)
+	`(?m)^service "[A-Za-z0-9._-]+" depends on undefined service "(?:[^"\\\r\n]|\\[^\r\n])*": invalid compose project\r?$`)
 
 // CheckCompose validates the effective Compose model without printing it.
 func CheckCompose(ctx context.Context, files []string, envFile string) (CheckResult, error) {

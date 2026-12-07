@@ -61,12 +61,17 @@ case "$RDT_TEST_COMPOSE_OUTCOME" in
         exit 1
         ;;
     undefined_dependency)
-        printf 'service "synthetic-secret-service" depends on undefined service "synthetic-secret-dependency": invalid compose project\n' >&2
+        printf '%s\n' 'service "synthetic-secret-service" depends on undefined service "synthetic secret \"dependency\"": invalid compose project' >&2
+        exit 1
+        ;;
+    empty_dependency)
+        printf 'service "synthetic-secret-service" depends on undefined service "": invalid compose project\n' >&2
         exit 1
         ;;
     invalid)
         printf 'validating compose.yaml: services.web.depends_on must be a array: synthetic secret\n' >&2
         printf 'synthetic secret: service "web" depends on undefined service "db": invalid compose project\n' >&2
+        printf 'service "web" depends on undefined service "a "malformed" diagnostic": invalid compose project\n' >&2
         exit 1
         ;;
 esac
@@ -87,6 +92,7 @@ esac
 		{outcome: "required", code: VariablesMissing, missing: []string{"TOKEN"}, message: "missing Compose variables: TOKEN"},
 		{outcome: "invalid_depends_on", code: ComposeInvalid, message: "services.<service>.depends_on must be a list or mapping"},
 		{outcome: "undefined_dependency", code: ComposeInvalid, message: "services.<service>.depends_on references an undefined service"},
+		{outcome: "empty_dependency", code: ComposeInvalid, message: "services.<service>.depends_on references an undefined service"},
 		{outcome: "invalid", code: ComposeInvalid, message: "Docker Compose rejected the project configuration"},
 		{outcome: "unavailable", code: ComposeUnavailable, message: "Docker Compose CLI is unavailable"},
 	} {
