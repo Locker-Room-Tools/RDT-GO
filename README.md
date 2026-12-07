@@ -247,9 +247,36 @@ Failures have `ok: false` and an `error` with a stable `code` and a human-readab
 
 Use `--dry-run` to preview a mutation without writing. Its diff redacts existing text on changed lines and hides rendered values for secret-bearing presets. JSON responses use the same redaction rules as text output.
 
+## Use the MCP adapter
+
+Build the optional stdio executable with `make build-mcp`. Configure your MCP client to launch it with an absolute executable path.
+
+```json
+{
+  "mcpServers": {
+    "rdt": {
+      "command": "/absolute/path/to/RDT-go/bin/rdt-mcp",
+      "args": ["--project-dir", "/absolute/path/to/compose-project"]
+    }
+  }
+}
+```
+
+The project directory defaults to the process working directory. Add `--preset-dir /absolute/path/to/catalog` to select a local catalog for the session. The embedded catalog is used by default. The regular `rdt` binary stays independent of the MCP SDK.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `preset_list` | None | Sorted IDs from the selected catalog |
+| `preset_show` | `preset` | Manifest parameter types, constraints and non-secret defaults |
+| `preset_validate` | `preset`, optional `params` | Validation and rendering in memory |
+| `add_preview` | `preset`, optional `params`, `compose_file` and `base_file` | Planned file changes and a redacted diff |
+
+Pass overrides as a JSON object in `params`, for example `{"preset":"redis","params":{"port":6380,"publish":true}}`. The manifest validates field names, types and bounds. JSON parameter objects are limited to 64 KiB.
+
+Pass Compose file names relative to the configured project directory. Launch the server with the subproject directory to preview a nested Compose project. The default `compose_file` is `compose.yaml`. For an override preview, supply both `base_file` and `compose_file`. All tools are read-only and use the same preset validation and preview redaction as the CLI. Keep actual credentials in environment variables referenced by Compose. MCP clients can log submitted tool arguments.
+
 ## Roadmap
 
-- **MCP.** Offer an optional `rdt-mcp` executable that the client explicitly starts over stdio. Its tools call the same core operations as the CLI. Keep MCP SDK dependencies in the optional executable. The ordinary `rdt` binary stays standalone and foreground-only.
 - **Public RPC.** Choose the protocol and transport with the first integration that needs them. Evaluate JSON-RPC over stdio for a client that starts the process, and Protobuf/gRPC for integrations that need an explicit contract and generated typed clients. Type requests, responses and errors at the protocol boundary. Keep custom preset fields dynamic and validate their values against the manifest. [JSON-RPC specification](https://www.jsonrpc.org/specification), [gRPC introduction](https://grpc.io/docs/what-is-grpc/introduction/).
 
 ## Verify locally
@@ -261,7 +288,7 @@ npx --yes --package=@fission-ai/openspec@2.3.0 openspec validate bootstrap-go-pr
 
 The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% overall statement coverage, and reachable Go vulnerabilities via govulncheck. The smoke test runs the compiled CLI with an empty environment and validates generated files when Docker Compose is installed. Developer checks can download tools and vulnerability data. The executable does not download tools at runtime.
 
-`make smoke` uses the compiled binary with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files.
+`make smoke` uses the compiled CLI with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files. `make mcp-smoke` exercises the compiled MCP adapter over stdio with a temporary local catalog and project. `make check` runs both smoke tests.
 
 `make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite exercises Postgres, Redis, Prometheus, RabbitMQ, the Caddy and WireMock pair, MySQL and Core NATS with JetStream. It also checks the Nginx and Apache sites, SPA routing through Traefik, a MariaDB application query, and persistence across Kafka and Valkey restarts. Docker may pull the images. Use `RDT_TEST_<SERVICE>_IMAGE` to select an image or mirror. For example, set `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`.
 
