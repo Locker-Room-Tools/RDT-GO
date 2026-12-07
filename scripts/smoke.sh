@@ -218,9 +218,29 @@ test -s "$alternate/ui/site/index.html"
 grep -Fq './ui/site' "$alternate/compose.yaml"
 grep -Fq './ui/default.conf' "$alternate/compose.yaml"
 grep -Fq 'try_files $uri $uri/ /index.html;' "$alternate/ui/default.conf"
-env -i PATH= "$rdt" add kafka -f "$alternate/kafka.yaml" --set publish=true --set port=19092
+grep -Fq 'KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092' "$workspace/catalog/kafka/compose.yaml"
+env -i PATH= "$rdt" add kafka -f "$alternate/kafka.yaml" \
+    --set publish=true --set port=19092 --set internal_port=29092
 grep -Fq '127.0.0.1:19092:9094' "$alternate/kafka.yaml"
-grep -Fq 'EXTERNAL://localhost:19092' "$alternate/kafka.yaml"
+grep -Fq 'KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:9093,EXTERNAL://:9094' "$alternate/kafka.yaml"
+grep -Fq 'INTERNAL://kafka:29092,EXTERNAL://localhost:19092' "$alternate/kafka.yaml"
+grep -Fq -- '--bootstrap-server localhost:29092' "$alternate/kafka.yaml"
+
+printf '%s\n' '{"internal_port":9094}' | \
+    env -i PATH= "$rdt" add kafka -f "$alternate/kafka-unpublished.yaml" --params-stdin
+grep -Fq 'KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9094' "$alternate/kafka-unpublished.yaml"
+grep -Fq -- '--bootstrap-server localhost:9094' "$alternate/kafka-unpublished.yaml"
+
+for settings in 9093:false 9094:true; do
+    status=0
+    env -i PATH= "$rdt" --json add kafka -f "$workspace/kafka-invalid.yaml" \
+        --set "internal_port=${settings%:*}" --set "publish=${settings#*:}" \
+        > "$workspace/kafka-error.json" || status=$?
+    test "$status" -eq 1
+    grep -Fq '"code":"preset_error"' "$workspace/kafka-error.json"
+    grep -Fq 'parameter \"internal_port\" conflicts with the selected preset settings' "$workspace/kafka-error.json"
+    test ! -e "$workspace/kafka-invalid.yaml"
+done
 env -i PATH= "$rdt" add logstash -f "$alternate/logstash.yaml" --set elasticsearch_url=http://elasticsearch:9200
 grep -Fq 'elasticsearch {' "$alternate/logstash/logstash.conf"
 env -i PATH= "$rdt" add filebeat -f "$alternate/filebeat.yaml" --set logstash_address=logstash:5044

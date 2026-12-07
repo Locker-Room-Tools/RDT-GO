@@ -74,3 +74,13 @@ func TestLegacyPresetsInDocker(t *testing.T) {
 		}
 	})
 }
+
+func TestKafkaInternalListener(t *testing.T) {
+	compose := startCommonProject(t, "services: {}\n", map[string][]string{
+		"kafka": {"--set", "internal_port=29092"},
+	})
+
+	compose("run", "--rm", "--no-deps", "-T", "--entrypoint", "/opt/kafka/bin/kafka-topics.sh",
+		"kafka", "--bootstrap-server", "kafka:29092", "--create", "--topic", "rdt-internal-listener",
+		"--partitions", "1", "--replication-factor", "1")
+}

@@ -13,3 +13,8 @@ parameters:
     min: 1
     max: 65535
     default: 9092
+  internal_port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 9092

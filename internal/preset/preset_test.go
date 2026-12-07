@@ -244,3 +244,20 @@ func localPreset(t *testing.T, manifest, compose string) string {
 	}
 	return catalog
 }
+
+func TestRejectParamUsesDeclaredNames(t *testing.T) {
+	manifest := localManifest + "parameters: {token: {type: string, required: true, secret: true}}\n"
+	const privateValue = "synthetic-template-secret"
+	for _, test := range []struct {
+		source, want string
+	}{
+		{`{{ rejectParam "token" }}`, `parameter "token" conflicts with the selected preset settings`},
+		{`{{ rejectParam .Params.token }}`, "cannot execute template"},
+	} {
+		catalog := localPreset(t, manifest, test.source)
+		_, err := Render("local", catalog, map[string]any{"token": privateValue})
+		if err == nil || !strings.Contains(err.Error(), test.want) || strings.Contains(err.Error(), privateValue) {
+			t.Fatalf("expected a safe rejection with %q, got %v", test.want, err)
+		}
+	}
+}

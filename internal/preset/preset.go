@@ -405,6 +405,12 @@ func execute(source string, values templateData) ([]byte, error) {
 		"dir": func(name string) string {
 			return "./" + path.Dir(name)
 		},
+		"rejectParam": func(name string) (string, error) {
+			if _, ok := values.Params[name]; !ok {
+				return "", errors.New("unknown parameter")
+			}
+			return "", rejectedParameter(name)
+		},
 	}
 
 	tmpl, err := template.New(templateName).Option("missingkey=error").Funcs(functions).Parse(source)
@@ -419,7 +425,18 @@ func execute(source string, values templateData) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
+type rejectedParameter string
+
+func (name rejectedParameter) Error() string {
+	return fmt.Sprintf("parameter %q conflicts with the selected preset settings", string(name))
+}
+
 func safeTemplateError(message string, err error) error {
+	var rejected rejectedParameter
+	if errors.As(err, &rejected) {
+		message = rejected.Error()
+	}
+
 	// shortcut: the standard library exposes template positions in error text, so keep only the numeric line and fall back when the prefix changes.
 	if location, ok := strings.CutPrefix(err.Error(), "template: "+templateName+":"); ok {
 		if field, _, ok := strings.Cut(location, ":"); ok {
