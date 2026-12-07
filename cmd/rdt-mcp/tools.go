@@ -25,10 +25,19 @@ type presetInput struct {
 	Params json.RawMessage `json:"params,omitempty" jsonschema:"Typed parameter overrides defined by the preset manifest"`
 }
 
-type previewInput struct {
-	presetInput
+type composeInput struct {
 	ComposeFile string `json:"compose_file,omitempty" jsonschema:"Compose file name within the configured project directory. Defaults to compose.yaml"`
 	BaseFile    string `json:"base_file,omitempty" jsonschema:"Optional base Compose file name. Requires an explicit compose_file for the override"`
+}
+
+type previewInput struct {
+	presetInput
+	composeInput
+}
+
+type removePreviewInput struct {
+	Service string `json:"service" jsonschema:"Service with an explicit entry in the selected Compose file"`
+	composeInput
 }
 
 type catalogOutput struct {
@@ -81,6 +90,16 @@ func newServer(config settings) *mcp.Server {
 			return add.Run(paths, input.Preset, config.presetDir, values, true)
 		})
 
+	registerTool(server, "remove_preview", "Preview removing an explicit Compose service entry and report its dependents and whether it remains in the supplied model.",
+		func(input removePreviewInput) (add.RemoveResult, error) {
+			paths, err := input.composeFiles(config.projectDir)
+			if err != nil {
+				return add.RemoveResult{}, err
+			}
+
+			return add.Remove(paths, input.Service, true)
+		})
+
 	return server
 }
 
@@ -91,7 +110,7 @@ func (input presetInput) overrides() (map[string]any, error) {
 	return preset.ParseJSONParams(input.Params)
 }
 
-func (input previewInput) composeFiles(projectDir string) (add.ComposeFiles, error) {
+func (input composeInput) composeFiles(projectDir string) (add.ComposeFiles, error) {
 	paths := add.ComposeFiles{}
 	if input.ComposeFile == "" {
 		if input.BaseFile != "" {

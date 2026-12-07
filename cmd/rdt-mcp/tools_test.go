@@ -41,8 +41,22 @@ files:
       - {{ .Files.config }}:/config.txt:ro
 `)
 	writeFixture(t, filepath.Join(presetDir, "config.tmpl"), "{{ .Params.token }}\n")
-	const base = "services: {app: {image: alpine:3}} # keep me\n"
+	const base = `# keep the base
+services:
+  app:
+    image: alpine:3
+    depends_on: [cache]
+  cache:
+    image: redis:alpine
+`
+	const override = `# keep the override
+services:
+  cache:
+    environment:
+      TOKEN: ` + token + `
+`
 	writeFixture(t, filepath.Join(project, "base.yaml"), base)
+	writeFixture(t, filepath.Join(project, "compose.dev.yaml"), override)
 
 	ctx := t.Context()
 	args := []string{"--project-dir", project, "--preset-dir", catalog}
@@ -78,8 +92,8 @@ files:
 	}()
 
 	list, err := session.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != 4 {
-		t.Fatalf("expected four MCP tools, got %v, %v", list, err)
+	if err != nil || len(list.Tools) != 5 {
+		t.Fatalf("expected five MCP tools, got %v, %v", list, err)
 	}
 	for _, tool := range list.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint ||
@@ -92,6 +106,7 @@ files:
 	for _, test := range []struct {
 		name, tool, args, contains string
 		isError                    bool
+		alsoContains               []string
 	}{
 		{name: "catalog", tool: "preset_list", args: "{}", contains: `"presets":["private"]`},
 		{name: "manifest", tool: "preset_show", args: `{"preset":"private"}`, contains: `"has_default":true`},
@@ -106,6 +121,21 @@ files:
 		{name: "outside base", tool: "add_preview", args: "{" + params + `,"compose_file":"override.yaml","base_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
 		{name: "base without override", tool: "add_preview", args: "{" + params + `,"base_file":"base.yaml"}`, contains: "requires an explicit compose_file", isError: true},
 		{name: "invalid argument type", tool: "preset_list", args: `["` + token + `"]`, contains: "must be a JSON object", isError: true},
+		{
+			name: "remove explicit service", tool: "remove_preview",
+			args:         `{"service":"cache","compose_file":"base.yaml"}`,
+			contains:     `"service_present":false`,
+			alsoContains: []string{`"status":"planned"`, `"scope":"compose"`, `"dependents":["app"]`},
+		},
+		{
+			name: "remove override entry", tool: "remove_preview",
+			args:         `{"service":"cache","compose_file":"compose.dev.yaml","base_file":"base.yaml"}`,
+			contains:     `"service_present":true`,
+			alsoContains: []string{`"status":"planned"`, `"scope":"override"`, "[redacted]"},
+		},
+		{name: "missing explicit entry", tool: "remove_preview", args: `{"service":"app","compose_file":"compose.dev.yaml","base_file":"base.yaml"}`, contains: "needs an explicit entry", isError: true},
+		{name: "remove outside project", tool: "remove_preview", args: `{"service":"cache","compose_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
+		{name: "remove refuses apply", tool: "remove_preview", args: `{"service":"cache","compose_file":"base.yaml","apply":true}`, contains: "invalid or unknown tool arguments", isError: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: test.tool, Arguments: json.RawMessage(test.args)})
@@ -122,18 +152,25 @@ files:
 			if result.IsError != test.isError || !strings.Contains(string(data), test.contains) {
 				t.Fatalf("unexpected MCP result: %s", data)
 			}
+			for _, want := range test.alsoContains {
+				if !strings.Contains(string(data), want) {
+					t.Errorf("missing %q in MCP result: %s", want, data)
+				}
+			}
 			if !test.isError && result.StructuredContent == nil {
 				t.Fatal("MCP result is missing structured content")
 			}
 		})
 	}
 
-	data, err := os.ReadFile(filepath.Join(project, "base.yaml"))
-	if err != nil || string(data) != base {
-		t.Fatalf("base was changed: %v", err)
+	for name, want := range map[string]string{"base.yaml": base, "compose.dev.yaml": override} {
+		data, err := os.ReadFile(filepath.Join(project, name))
+		if err != nil || string(data) != want {
+			t.Fatalf("%s changed: %v", name, err)
+		}
 	}
 	entries, err := os.ReadDir(project)
-	if err != nil || len(entries) != 1 || entries[0].Name() != "base.yaml" {
+	if err != nil || len(entries) != 2 {
 		t.Fatalf("preview created files: %v, %v", entries, err)
 	}
 
@@ -143,10 +180,14 @@ files:
 		if err := os.Symlink(outside, filepath.Join(project, "linked.yaml")); err != nil {
 			t.Skipf("symlinks are unavailable: %v", err)
 		}
-		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "add_preview",
-			Arguments: json.RawMessage("{" + params + `,"compose_file":"linked.yaml"}`)})
-		if err != nil || !result.IsError {
-			t.Fatalf("expected rejection of a symlink target, got %v, %v", result, err)
+		for name, args := range map[string]string{
+			"add_preview":    "{" + params + `,"compose_file":"linked.yaml"}`,
+			"remove_preview": `{"service":"cache","compose_file":"linked.yaml"}`,
+		} {
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(args)})
+			if err != nil || !result.IsError {
+				t.Fatalf("%s accepted a symlink target: %v, %v", name, result, err)
+			}
 		}
 	})
 }

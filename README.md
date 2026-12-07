@@ -270,10 +270,13 @@ The project directory defaults to the process working directory. Add `--preset-d
 | `preset_show` | `preset` | Manifest parameter types, constraints and non-secret defaults |
 | `preset_validate` | `preset`, optional `params` | Validation and rendering in memory |
 | `add_preview` | `preset`, optional `params`, `compose_file` and `base_file` | Planned file changes and a redacted diff |
+| `remove_preview` | `service`, optional `compose_file` and `base_file` | Redacted removal diff, direct dependents and service presence after removal |
 
 Pass overrides as a JSON object in `params`, for example `{"preset":"redis","params":{"port":6380,"publish":true}}`. The manifest validates field names, types and bounds. JSON parameter objects are limited to 64 KiB.
 
 Pass Compose file names relative to the configured project directory. Launch the server with the subproject directory to preview a nested Compose project. The default `compose_file` is `compose.yaml`. For an override preview, supply both `base_file` and `compose_file`. All tools are read-only and use the same preset validation and preview redaction as the CLI. Keep actual credentials in environment variables referenced by Compose. MCP clients can log submitted tool arguments.
+
+For example, call `remove_preview` with `{"service":"cache","base_file":"compose.yaml","compose_file":"compose.dev.yaml"}`. The diff covers the override entry. Check `service_present` before concluding the service disappears from the supplied model. `dependents` lists services whose direct `depends_on` declarations still reference it.
 
 ## Roadmap
 
