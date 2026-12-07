@@ -320,7 +320,7 @@ The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% sta
 
 `make smoke` uses the compiled CLI with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files. `make mcp-smoke` exercises the compiled MCP adapter over stdio with a temporary local catalog and project. `make grpc-smoke` exercises the compiled gRPC server using a generated Go client over loopback. `make check` runs all three smoke tests.
 
-Pull requests run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in `.github/workflows/ci.yml`. Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
+Pull requests and pushes to `dev` run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in `.github/workflows/ci.yml`. Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
 
 `make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite exercises Postgres, Redis, Prometheus, RabbitMQ, the Caddy and WireMock pair, MySQL and Core NATS with JetStream. It also checks the Nginx and Apache sites, SPA routing through Traefik, a MariaDB application query, and persistence across Kafka and Valkey restarts. Docker may pull the images. Use `RDT_TEST_<SERVICE>_IMAGE` to select an image or mirror. For example, set `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`.
 
