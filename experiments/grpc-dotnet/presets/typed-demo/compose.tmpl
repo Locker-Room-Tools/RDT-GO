@@ -1,0 +1,8 @@
+services:
+  typed-demo:
+    image: alpine:3
+    environment:
+      LABEL: {{ quote .Params.label }}
+      ENABLED: {{ quote .Params.enabled }}
+      SHARD_LIMIT: {{ quote .Params.shard_limit }}
+      TOKEN: {{ quote .Params.token }}

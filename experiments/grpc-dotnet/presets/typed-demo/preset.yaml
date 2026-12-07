@@ -1,0 +1,8 @@
+format_version: 1
+id: typed-demo
+compose: compose.tmpl
+parameters:
+  label: {type: string, default: gateway}
+  enabled: {type: boolean, default: true}
+  shard_limit: {type: integer, required: true, min: 9007199254740993, max: 9007199254740993}
+  token: {type: string, secret: true}
