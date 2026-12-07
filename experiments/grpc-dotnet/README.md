@@ -1,8 +1,8 @@
-# Go and .NET gRPC pilot
+# .NET gRPC preview example
 
 The pilot exercises one workflow. A generated .NET client reads the parameter metadata for a local preset, then requests a Compose preview. The Go adapter calls RDT's existing manifest reader, parameter validator and dry-run planner.
 
-The [shared contract](rdt.proto) defines both operations. Grpc.Tools generates the C# client at build time. The Go service interface and messages are generated from the same file. Preset parameter keys are dynamic, and `ParameterValue` uses `oneof` for string, boolean and signed 64-bit integer values. Defaults, required fields and bounds come from the manifest.
+The [shared contract](../../api/rdt/v1/rdt.proto) defines both operations. Grpc.Tools generates the C# client at build time. The Go service interface and messages are generated from the same file. Preset parameter keys are dynamic, and `ParameterValue` uses `oneof` for string, boolean and signed 64-bit integer values. Defaults, required fields and bounds come from the manifest.
 
 ## Run the pilot
 
@@ -24,12 +24,11 @@ Use `protoc` 35.1 and the pinned plugins. The `Grpc.Tools` 2.86.0 package used b
 go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
 go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
 
-PATH="$(go env GOPATH)/bin:$PATH" protoc -I experiments/grpc-dotnet \
-  --go_out=experiments/grpc-dotnet/server --go_opt=module=rdt/experiments/grpcdotnet \
-  --go-grpc_out=experiments/grpc-dotnet/server --go-grpc_opt=module=rdt/experiments/grpcdotnet \
-  experiments/grpc-dotnet/rdt.proto
+PATH="$(go env GOPATH)/bin:$PATH" protoc -I api \
+  --go_out=. --go_opt=module=rdt \
+  --go-grpc_out=. --go-grpc_opt=module=rdt api/rdt/v1/rdt.proto
 ```
 
-## Decision
+## Integration model
 
-For a long-lived Go and .NET integration, use gRPC and the shared contract. For occasional local calls, use the JSON CLI through a child process. The pilot covers the metadata-to-preview workflow. Production adoption and JSON-RPC migration are outside this experiment.
+Use the generated client with `rdt-grpc` for long-lived .NET integration. For occasional local calls, use `rdt --json` through a child process.

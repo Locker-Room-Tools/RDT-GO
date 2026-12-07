@@ -2,6 +2,7 @@
 set -eu
 
 pilot=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$pilot/../.." && pwd)
 scratch=$(mktemp -d)
 server_pid=
 cleanup() {
@@ -17,7 +18,7 @@ mkdir "$scratch/project"
 printf 'services:\n  app: {image: alpine:3}\n' > "$scratch/expected.yaml"
 cp "$scratch/expected.yaml" "$scratch/project/compose.yaml"
 
-go -C "$pilot/server" build -trimpath -o "$scratch/server" .
+go -C "$repo" build -trimpath -o "$scratch/server" ./cmd/rdt-grpc
 dotnet build "$pilot/client/Client.csproj" --artifacts-path "$scratch/dotnet" "$@"
 
 "$scratch/server" --project-dir "$scratch/project" --preset-dir "$pilot/presets" > "$scratch/endpoint" &

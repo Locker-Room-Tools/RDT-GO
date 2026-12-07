@@ -1,6 +1,6 @@
 using Grpc.Core;
 using Grpc.Net.Client;
-using Rdt.Pilot.V1;
+using Rdt.Grpc.V1;
 
 if (args.Length != 1)
 {

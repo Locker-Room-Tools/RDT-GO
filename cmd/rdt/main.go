@@ -10,6 +10,7 @@ import (
 
 	"rdt/internal/add"
 	"rdt/internal/preset"
+	"rdt/internal/version"
 )
 
 const usage = `Usage:
@@ -21,6 +22,7 @@ const usage = `Usage:
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
+  rdt --version
   rdt --json <command> ...`
 
 func main() {
@@ -58,6 +60,10 @@ func run(args []string, input io.Reader, out io.Writer) error {
 }
 
 func execute(args []string, input io.Reader) (commandResult, error) {
+	if len(args) == 1 && args[0] == "--version" {
+		return versionResult{Version: version.Value}, nil
+	}
+
 	if len(args) > 0 && args[0] == "compose" {
 		return runCompose(args[1:])
 	}

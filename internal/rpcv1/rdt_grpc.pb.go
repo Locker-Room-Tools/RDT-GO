@@ -2,9 +2,9 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.2
 // - protoc             v7.35.1
-// source: rdt.proto
+// source: rdt/v1/rdt.proto
 
-package rpc
+package rpcv1
 
 import (
 	context "context"
@@ -19,16 +19,22 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	RdtPreview_DescribePreset_FullMethodName = "/rdt.pilot.v1.RdtPreview/DescribePreset"
-	RdtPreview_PreviewAdd_FullMethodName     = "/rdt.pilot.v1.RdtPreview/PreviewAdd"
+	RdtPreview_ListPresets_FullMethodName    = "/rdt.v1.RdtPreview/ListPresets"
+	RdtPreview_DescribePreset_FullMethodName = "/rdt.v1.RdtPreview/DescribePreset"
+	RdtPreview_ValidatePreset_FullMethodName = "/rdt.v1.RdtPreview/ValidatePreset"
+	RdtPreview_PreviewAdd_FullMethodName     = "/rdt.v1.RdtPreview/PreviewAdd"
+	RdtPreview_PreviewRemove_FullMethodName  = "/rdt.v1.RdtPreview/PreviewRemove"
 )
 
 // RdtPreviewClient is the client API for RdtPreview service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type RdtPreviewClient interface {
+	ListPresets(ctx context.Context, in *ListPresetsRequest, opts ...grpc.CallOption) (*ListPresetsResponse, error)
 	DescribePreset(ctx context.Context, in *DescribePresetRequest, opts ...grpc.CallOption) (*DescribePresetResponse, error)
+	ValidatePreset(ctx context.Context, in *ValidatePresetRequest, opts ...grpc.CallOption) (*ValidatePresetResponse, error)
 	PreviewAdd(ctx context.Context, in *PreviewAddRequest, opts ...grpc.CallOption) (*PreviewAddResponse, error)
+	PreviewRemove(ctx context.Context, in *PreviewRemoveRequest, opts ...grpc.CallOption) (*PreviewRemoveResponse, error)
 }
 
 type rdtPreviewClient struct {
@@ -39,10 +45,30 @@ func NewRdtPreviewClient(cc grpc.ClientConnInterface) RdtPreviewClient {
 	return &rdtPreviewClient{cc}
 }
 
+func (c *rdtPreviewClient) ListPresets(ctx context.Context, in *ListPresetsRequest, opts ...grpc.CallOption) (*ListPresetsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPresetsResponse)
+	err := c.cc.Invoke(ctx, RdtPreview_ListPresets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *rdtPreviewClient) DescribePreset(ctx context.Context, in *DescribePresetRequest, opts ...grpc.CallOption) (*DescribePresetResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DescribePresetResponse)
 	err := c.cc.Invoke(ctx, RdtPreview_DescribePreset_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *rdtPreviewClient) ValidatePreset(ctx context.Context, in *ValidatePresetRequest, opts ...grpc.CallOption) (*ValidatePresetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ValidatePresetResponse)
+	err := c.cc.Invoke(ctx, RdtPreview_ValidatePreset_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -59,12 +85,25 @@ func (c *rdtPreviewClient) PreviewAdd(ctx context.Context, in *PreviewAddRequest
 	return out, nil
 }
 
+func (c *rdtPreviewClient) PreviewRemove(ctx context.Context, in *PreviewRemoveRequest, opts ...grpc.CallOption) (*PreviewRemoveResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PreviewRemoveResponse)
+	err := c.cc.Invoke(ctx, RdtPreview_PreviewRemove_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RdtPreviewServer is the server API for RdtPreview service.
 // All implementations must embed UnimplementedRdtPreviewServer
 // for forward compatibility.
 type RdtPreviewServer interface {
+	ListPresets(context.Context, *ListPresetsRequest) (*ListPresetsResponse, error)
 	DescribePreset(context.Context, *DescribePresetRequest) (*DescribePresetResponse, error)
+	ValidatePreset(context.Context, *ValidatePresetRequest) (*ValidatePresetResponse, error)
 	PreviewAdd(context.Context, *PreviewAddRequest) (*PreviewAddResponse, error)
+	PreviewRemove(context.Context, *PreviewRemoveRequest) (*PreviewRemoveResponse, error)
 	mustEmbedUnimplementedRdtPreviewServer()
 }
 
@@ -75,11 +114,20 @@ type RdtPreviewServer interface {
 // pointer dereference when methods are called.
 type UnimplementedRdtPreviewServer struct{}
 
+func (UnimplementedRdtPreviewServer) ListPresets(context.Context, *ListPresetsRequest) (*ListPresetsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPresets not implemented")
+}
 func (UnimplementedRdtPreviewServer) DescribePreset(context.Context, *DescribePresetRequest) (*DescribePresetResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DescribePreset not implemented")
 }
+func (UnimplementedRdtPreviewServer) ValidatePreset(context.Context, *ValidatePresetRequest) (*ValidatePresetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ValidatePreset not implemented")
+}
 func (UnimplementedRdtPreviewServer) PreviewAdd(context.Context, *PreviewAddRequest) (*PreviewAddResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PreviewAdd not implemented")
+}
+func (UnimplementedRdtPreviewServer) PreviewRemove(context.Context, *PreviewRemoveRequest) (*PreviewRemoveResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PreviewRemove not implemented")
 }
 func (UnimplementedRdtPreviewServer) mustEmbedUnimplementedRdtPreviewServer() {}
 func (UnimplementedRdtPreviewServer) testEmbeddedByValue()                    {}
@@ -102,6 +150,24 @@ func RegisterRdtPreviewServer(s grpc.ServiceRegistrar, srv RdtPreviewServer) {
 	s.RegisterService(&RdtPreview_ServiceDesc, srv)
 }
 
+func _RdtPreview_ListPresets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPresetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RdtPreviewServer).ListPresets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RdtPreview_ListPresets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RdtPreviewServer).ListPresets(ctx, req.(*ListPresetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RdtPreview_DescribePreset_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DescribePresetRequest)
 	if err := dec(in); err != nil {
@@ -116,6 +182,24 @@ func _RdtPreview_DescribePreset_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(RdtPreviewServer).DescribePreset(ctx, req.(*DescribePresetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RdtPreview_ValidatePreset_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ValidatePresetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RdtPreviewServer).ValidatePreset(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RdtPreview_ValidatePreset_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RdtPreviewServer).ValidatePreset(ctx, req.(*ValidatePresetRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -138,22 +222,52 @@ func _RdtPreview_PreviewAdd_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RdtPreview_PreviewRemove_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PreviewRemoveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RdtPreviewServer).PreviewRemove(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RdtPreview_PreviewRemove_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RdtPreviewServer).PreviewRemove(ctx, req.(*PreviewRemoveRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RdtPreview_ServiceDesc is the grpc.ServiceDesc for RdtPreview service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var RdtPreview_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "rdt.pilot.v1.RdtPreview",
+	ServiceName: "rdt.v1.RdtPreview",
 	HandlerType: (*RdtPreviewServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ListPresets",
+			Handler:    _RdtPreview_ListPresets_Handler,
+		},
 		{
 			MethodName: "DescribePreset",
 			Handler:    _RdtPreview_DescribePreset_Handler,
 		},
 		{
+			MethodName: "ValidatePreset",
+			Handler:    _RdtPreview_ValidatePreset_Handler,
+		},
+		{
 			MethodName: "PreviewAdd",
 			Handler:    _RdtPreview_PreviewAdd_Handler,
 		},
+		{
+			MethodName: "PreviewRemove",
+			Handler:    _RdtPreview_PreviewRemove_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "rdt.proto",
+	Metadata: "rdt/v1/rdt.proto",
 }

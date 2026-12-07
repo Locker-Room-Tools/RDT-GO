@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"rdt/internal/add"
+	"rdt/internal/version"
 )
 
 type settings struct {
@@ -19,6 +20,11 @@ type settings struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Fprintf(os.Stdout, "rdt-mcp %s\n", version.Value)
+		return
+	}
+
 	if err := run(os.Args[1:], os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "rdt-mcp:", err)
 		os.Exit(1)

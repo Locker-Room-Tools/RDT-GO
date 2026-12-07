@@ -7,27 +7,34 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
+
+	"google.golang.org/grpc"
 
 	"rdt/internal/add"
+	rpc "rdt/internal/rpcv1"
+	"rdt/internal/version"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Fprintf(os.Stdout, "rdt-grpc %s\n", version.Value)
+		return
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
-		fmt.Fprintln(os.Stderr, "rdt-rpc:", err)
+		fmt.Fprintln(os.Stderr, "rdt-grpc:", err)
 		os.Exit(1)
 	}
 }
 
 func run(ctx context.Context, args []string, out, stderr io.Writer) error {
-	flags := flag.NewFlagSet("rdt-rpc", flag.ContinueOnError)
+	flags := flag.NewFlagSet("rdt-grpc", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	address := flags.String("listen", "127.0.0.1:0", "loopback IP and port (0 selects an available port)")
 	project := flags.String("project-dir", ".", "directory containing the Compose files to preview")
@@ -61,21 +68,15 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	defer listener.Close()
 
 	bound := listener.Addr().String()
-	server := &http.Server{
-		Handler:           newHandler(bound, projectDir, presetDir),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       30 * time.Second,
-		MaxHeaderBytes:    16 * 1024,
-	}
-	stop := context.AfterFunc(ctx, func() { _ = server.Close() })
+	server := grpc.NewServer(grpc.MaxRecvMsgSize(256 * 1024))
+	rpc.RegisterRdtPreviewServer(server, previewServer{projectDir: projectDir, catalogDir: presetDir})
+	stop := context.AfterFunc(ctx, server.Stop)
 	defer stop()
 
-	if _, err := fmt.Fprintf(out, "http://%s/rpc\n", bound); err != nil {
+	if _, err := fmt.Fprintf(out, "http://%s\n", bound); err != nil {
 		return err
 	}
-	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+	if err := server.Serve(listener); !errors.Is(err, grpc.ErrServerStopped) {
 		return err
 	}
 	return nil

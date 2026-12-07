@@ -98,3 +98,12 @@ func mutationResult(result add.ChangeResult, err error) (commandResult, error) {
 	}
 	return changeResult{result}, err
 }
+
+type versionResult struct {
+	Version string `json:"version"`
+}
+
+func (r versionResult) writeText(out io.Writer) error {
+	_, err := fmt.Fprintf(out, "rdt %s\n", r.Version)
+	return err
+}

@@ -1,13 +1,22 @@
 syntax = "proto3";
 
-package rdt.pilot.v1;
+package rdt.v1;
 
-option go_package = "rdt/experiments/grpcdotnet/rpc";
-option csharp_namespace = "Rdt.Pilot.V1";
+option go_package = "rdt/internal/rpcv1";
+option csharp_namespace = "Rdt.Grpc.V1";
 
 service RdtPreview {
+  rpc ListPresets(ListPresetsRequest) returns (ListPresetsResponse);
   rpc DescribePreset(DescribePresetRequest) returns (DescribePresetResponse);
+  rpc ValidatePreset(ValidatePresetRequest) returns (ValidatePresetResponse);
   rpc PreviewAdd(PreviewAddRequest) returns (PreviewAddResponse);
+  rpc PreviewRemove(PreviewRemoveRequest) returns (PreviewRemoveResponse);
+}
+
+message ListPresetsRequest {}
+
+message ListPresetsResponse {
+  repeated string preset_ids = 1;
 }
 
 message DescribePresetRequest {
@@ -45,6 +54,16 @@ message ParameterValue {
   }
 }
 
+message ValidatePresetRequest {
+  string preset_id = 1;
+  map<string, ParameterValue> parameters = 2;
+}
+
+message ValidatePresetResponse {
+  string preset_id = 1;
+  bool valid = 2;
+}
+
 message PreviewAddRequest {
   string preset_id = 1;
   map<string, ParameterValue> parameters = 2;
@@ -66,4 +85,25 @@ message FileChange {
 message PreviewAddResponse {
   repeated FileChange files = 1;
   string diff = 2;
+}
+
+message PreviewRemoveRequest {
+  string service = 1;
+  string compose_file = 2;
+  string base_file = 3;
+}
+
+enum RemovalScope {
+  REMOVAL_SCOPE_UNSPECIFIED = 0;
+  REMOVAL_SCOPE_COMPOSE = 1;
+  REMOVAL_SCOPE_OVERRIDE = 2;
+}
+
+message PreviewRemoveResponse {
+  repeated FileChange files = 1;
+  string diff = 2;
+  string service = 3;
+  RemovalScope scope = 4;
+  bool service_present = 5;
+  repeated string dependents = 6;
 }

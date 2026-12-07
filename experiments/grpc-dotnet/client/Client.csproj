@@ -9,6 +9,6 @@
     <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
     <PackageReference Include="Google.Protobuf" Version="3.36.2" />
     <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="all" />
-    <Protobuf Include="../rdt.proto" GrpcServices="Client" />
+    <Protobuf Include="../../../api/rdt/v1/rdt.proto" GrpcServices="Client" />
   </ItemGroup>
 </Project>

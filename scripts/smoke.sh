@@ -6,6 +6,9 @@ presets=$2
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
 
+env -i PATH= "$rdt" --version | grep -Eq '^rdt (dev|v[0-9]+\.[0-9]+\.[0-9]+)$'
+env -i PATH= "$rdt" --json --version | grep -Eq '"schema_version":1,"ok":true,"result":\{"version":"(dev|v[0-9]+\.[0-9]+\.[0-9]+)"\}'
+
 mkdir "$workspace/catalog"
 env -i PATH= "$rdt" preset list > "$workspace/builtin-ids"
 env -i PATH= "$rdt" --json preset list > "$workspace/catalog.json" 2> "$workspace/json-stderr"
