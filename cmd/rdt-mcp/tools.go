@@ -137,8 +137,12 @@ func registerTool[In, Out any](server *mcp.Server, name, description string, run
 	schema, err := jsonschema.For[In](&jsonschema.ForOptions{
 		TypeSchemas: map[reflect.Type]*jsonschema.Schema{
 			reflect.TypeFor[json.RawMessage](): {
-				Type:                 "object",
-				AdditionalProperties: &jsonschema.Schema{Types: []string{"string", "boolean", "integer"}},
+				Type: "object",
+				AdditionalProperties: &jsonschema.Schema{AnyOf: []*jsonschema.Schema{
+					{Type: "string"},
+					{Type: "boolean"},
+					{Type: "integer"},
+				}},
 			},
 		},
 	})

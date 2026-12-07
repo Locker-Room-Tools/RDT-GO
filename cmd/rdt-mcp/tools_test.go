@@ -7,9 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -99,6 +101,10 @@ services:
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint ||
 			tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint {
 			t.Errorf("%s is missing its local read-only annotation", tool.Name)
+		}
+
+		if tool.Name == "add_preview" || tool.Name == "preset_validate" {
+			checkParameterSchema(t, tool)
 		}
 	}
 
@@ -190,6 +196,30 @@ services:
 			}
 		}
 	})
+}
+
+func checkParameterSchema(t *testing.T, tool *mcp.Tool) {
+	t.Helper()
+	data, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema jsonschema.Schema
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	params := schema.Properties["params"]
+	if params == nil || params.Type != "object" || params.AdditionalProperties == nil {
+		t.Fatalf("%s is missing its dynamic params schema", tool.Name)
+	}
+	value := params.AdditionalProperties
+	var types []string
+	for _, branch := range value.AnyOf {
+		types = append(types, branch.Type)
+	}
+	if len(value.Types) != 0 || !slices.Equal(types, []string{"string", "boolean", "integer"}) {
+		t.Fatalf("%s advertises unexpected parameter types: %v", tool.Name, types)
+	}
 }
 
 func TestMCPSettings(t *testing.T) {
