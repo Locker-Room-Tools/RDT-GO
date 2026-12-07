@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -129,16 +130,14 @@ func overrideValueEdits(source []byte, root, services, service *yaml.Node, index
 	case old.Style&yaml.DoubleQuotedStyle != 0:
 		end, err = quotedValueEnd(source[:limit], old, '"')
 	case !flow:
-		commentIndent := len(source)
+		end = trimEntryTrivia(source, lineOffset(source, old.Line+1), end, len(source))
 		last := old
 		for len(last.Content) != 0 {
 			last = last.Content[len(last.Content)-1]
 		}
-		if last.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
-			// A deeper hash-prefixed line can be part of a block scalar.
-			commentIndent = oldKey.Column - 1
+		if last.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 && end < limit {
+			end = trimBlockScalarTrivia(source, root, end, limit)
 		}
-		end = trimEntryTrivia(source, lineOffset(source, old.Line+1), end, commentIndent)
 	}
 	if err != nil || end <= start {
 		return nil, errors.New("cannot locate the end of the YAML value")
@@ -180,6 +179,19 @@ func overrideValueEdits(source []byte, root, services, service *yaml.Node, index
 		edits = append(edits, *body)
 	}
 	return edits, nil
+}
+
+func trimBlockScalarTrivia(source []byte, root *yaml.Node, start, limit int) int {
+	offsets := []int{start}
+	for line := range bytes.Lines(source[start:limit]) {
+		offsets = append(offsets, offsets[len(offsets)-1]+len(line))
+	}
+	// Removing fewer trailing lines preserves the scalar once its full value is present.
+	boundary := sort.Search(len(offsets)-1, func(i int) bool {
+		parsed, err := parseMapping(slices.Concat(source[:offsets[i]], source[limit:]))
+		return err == nil && parsed != nil && sameYAMLTree(root, parsed)
+	})
+	return offsets[boundary]
 }
 
 func quotedValueEnd(source []byte, node *yaml.Node, quote byte) (int, error) {
