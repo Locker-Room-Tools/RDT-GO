@@ -91,6 +91,7 @@ func TestPrometheusURLsIncomplete(t *testing.T) {
 		{"interpolated listen argument", metrics + "  other: {image: prom/prometheus:v3, command: ['${LISTEN_FLAG:---web.listen-address=:9191}']}\n"},
 		{"interpolated flag name", metrics + "  other: {image: prom/prometheus:v3, command: ['--web.${LISTEN_FLAG:-listen-address}=:9191']}\n"},
 		{"interpolated command", metrics + "  other: {image: prom/prometheus:v3, command: '$PROMETHEUS_COMMAND'}\n"},
+		{"scalar interpolation can split into flags", metrics + "  other: {image: prom/prometheus:v3, command: '--config.file=${CONFIG_PATH}'}\n"},
 		{"interpolated listen port", metrics + "  other: {image: prom/prometheus:v3, command: ['--web.listen-address=:${PORT:-9191}']}\n"},
 		{"malformed listen port", metrics + "  other: {image: prom/prometheus:v3, command: [--web.listen-address, ':invalid']}\n"},
 		{"missing listen address", metrics + "  other: {image: prom/prometheus:v3, command: --web.listen-address}\n"},

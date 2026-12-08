@@ -144,6 +144,10 @@ func prometheusPort(command *yaml.Node) string {
 		if command.Decode(&line) != nil {
 			return ""
 		}
+		// Compose interpolates string commands before splitting them into arguments.
+		if strings.Contains(line, "$") {
+			return ""
+		}
 		args = strings.Fields(line)
 	}
 	var listenPort string
