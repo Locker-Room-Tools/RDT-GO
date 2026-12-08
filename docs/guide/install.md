@@ -128,6 +128,27 @@ rdt.exe preset list
 
 To keep the PATH entry in new terminals, add `%LOCALAPPDATA%\RDT\bin` to your user `Path` under **Edit environment variables for your account**, then open a new terminal.
 
+## Update a portable installation
+
+If you installed an earlier release, download and verify v0.3.0 and replace the installed binaries once using the manual steps above. This release adds the update command for future portable upgrades.
+
+```sh
+rdt update --check
+rdt update
+```
+
+`--check` reports the installed version, the latest stable GitHub release, and the archive for the running executable's operating system and architecture. Use `rdt --json update --check` for JSON output.
+
+Run `rdt update` and choose `y` to install, press Enter to defer, or choose `s` to skip that release. A skip is saved for your user account. Future checks report that release as skipped, and a newer release is offered normally. Run `rdt update --yes` to approve the latest release explicitly, including one you previously skipped. Use `rdt --json update --yes` for scripted installs. Apply updates only from stable release builds and use your package manager to upgrade installations it manages.
+
+Run the portable updater from the extracted `rdt-vX.Y.Z-<platform>` archive directory with its notices, or from the directory where you installed the executables and `rdt-LICENSE.txt` and `rdt-THIRD-PARTY-NOTICES.txt`. This includes the wizard's default bin directory and custom bin directories with those notices. The updater replaces `rdt` and the RDT companion executables already present in the same directory. It preserves project files, configuration, notices, and local `rdt.proto` copies. Extract those supporting files separately if you need the copies shipped with the new release.
+
+The updater obtains release metadata over HTTPS from the official GitHub repository, compares the downloaded archive against the release's `SHA256SUMS`, and also checks GitHub's asset digests when available. It keeps the previous executables in a `.rdt-backup-*` directory beside the installation. Keep that directory until you have verified the new version. On Windows, close other RDT processes before applying the update so they can be replaced.
+
+If an interrupted update leaves a `.rdt-install` directory, first make sure no installer, uninstaller, or updater is running. If it contains a `backup.txt` file, that file names the backup directory for this attempt. Close RDT processes and copy any executables in that backup back into the installation directory. Remove the stale `.rdt-install` directory after recovery, then rerun the update. If the download was interrupted, remove the stale lock and retry.
+
+The current Windows ZIP layout can support a WinGet package using `InstallerType: zip`, `NestedInstallerType: portable`, and an `InstallerSha256` for each architecture. WinGet can expose multiple executables from the same package through `NestedInstallerFiles`, so a single package could install all three commands. The wizard remains the option for selecting which companions to install. [WinGet ZIP installer specification](https://github.com/microsoft/winget-cli/blob/master/doc/specs/%23140%20-%20ZIP%20Support.md)
+
 ## Uninstall
 
 Use `rdt uninstall` for installations made with the RDT shell or PowerShell installer. Choose `rdt` for the CLI, `rdt-mcp` for the MCP adapter, `rdt-grpc` for the gRPC server, or `all` for the full installation. Use these names on Windows as well.
