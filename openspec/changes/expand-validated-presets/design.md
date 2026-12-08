@@ -1,6 +1,6 @@
 ## Context
 
-The Python catalog provides Redis, Prometheus and RabbitMQ presets. RabbitMQ's startup definitions can provision broker identities and topology without introducing account management into RDT.
+RabbitMQ's startup definitions can provision broker identities and topology during service startup.
 
 ## Goals / Non-Goals
 

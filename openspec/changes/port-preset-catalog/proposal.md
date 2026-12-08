@@ -1,10 +1,10 @@
 ## Why
 
-Users of the Python release should find the same service choices in the Go catalog.
+Users of RDT 2.1.1 should find the same service choices in the Go catalog.
 
 ## What Changes
 
-- Make all 32 preset IDs from Python 2.1.1 available in the Go binary.
+- Make all 32 preset IDs from RDT 2.1.1 available in the Go binary.
 - Include standalone examples for presets that shipped web content or configuration.
 - Generate and validate Compose for every embedded preset in the smoke test.
 
@@ -12,7 +12,7 @@ Users of the Python release should find the same service choices in the Go catal
 
 ### New Capabilities
 
-- `legacy-preset-catalog`: Generate the services from the Python release through the embedded Go catalog.
+- `legacy-preset-catalog`: Generate the services from RDT 2.1.1 through the embedded Go catalog.
 
 ### Modified Capabilities
 

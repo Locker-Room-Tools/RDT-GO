@@ -1,8 +1,18 @@
-# RDT
+# RDT Go
 
-RDT adds a service and its configuration files to a Compose project. The Go executable includes the built-in presets and runs without Python or Docker.
+RDT is a Go CLI for generating, previewing, and validating Docker Compose projects. Use its built-in presets to add services and configuration files, preview changes to existing projects, and update Compose overrides. Preset discovery, file generation, and previews work without Docker. The `rdt compose check` command uses Docker Compose to validate a project.
 
-## Build and run
+## Install
+
+Download the archive for your operating system and CPU architecture from [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases). Verify it against the release's `SHA256SUMS`, extract it, and put `rdt` (or `rdt.exe` on Windows) on your PATH. The archive also includes the optional MCP adapter and local gRPC server.
+
+```sh
+rdt --version
+rdt preset list
+rdt add postgres --dry-run
+```
+
+## Build from source
 
 ```sh
 make build
@@ -88,7 +98,7 @@ List the available preset IDs and see which parameters a preset accepts.
 
 `list` prints one ID per line in alphabetical order. `show` reads the manifest and prints parameter types, required values, declared defaults, and integer bounds. A dash in the default column means the manifest declares no default. Secret defaults are redacted. Both commands work without a Compose project or Docker.
 
-The Go binary includes all 32 preset IDs from Python 2.1.1 at `82cd9bf`, plus `caddy`, `nats`, and `wiremock`.
+The embedded catalog includes 35 presets.
 
 | Category | Presets |
 | --- | --- |
@@ -99,9 +109,9 @@ The Go binary includes all 32 preset IDs from Python 2.1.1 at `82cd9bf`, plus `c
 | Identity and monitoring | `keycloak`, `prometheus`, `grafana` |
 | Admin and testing | `pgadmin`, `phpmyadmin`, `kafka-ui`, `mongo-express`, `wiremock` |
 
-### Starting migrated services
+### Starting services from presets
 
-These are single-node development configurations. New databases, brokers, and collectors stay on the Compose network by default. Published ports on the migrated presets bind to loopback. Web services and admin UIs publish there by default. Use `--set publish=false` to disable publication or `--set port=...` to avoid collisions. Review authentication, transport security, storage and backups before sharing a deployment.
+These are single-node development configurations. Databases, brokers, and collectors in this section stay on the Compose network by default. Their optional host ports bind to loopback. Web services and admin UIs in this section publish on loopback by default. Use `--set publish=false` to disable publication or `--set port=...` to avoid collisions. Review authentication, transport security, storage and backups before sharing a deployment.
 
 Pass credentials through the Compose environment. Bootstrap credentials apply to new data volumes. Supply the following variables where relevant.
 
@@ -301,13 +311,24 @@ Generate client bindings from the [v1 Protobuf contract](api/rdt/v1/rdt.proto). 
 
 Parameter keys come from the selected preset manifest. The Protobuf `oneof` carries a string, boolean, or signed 64-bit integer. The manifest checks each value. The [C# example](experiments/grpc-dotnet/README.md) runs preset discovery and preview with generated client bindings.
 
-## Package a release locally
+## Publish a release
+
+Add release notes at `docs/releases/vMAJOR.MINOR.PATCH.md` and merge them into `main`. Tag the release commit and push the tag to GitHub. The following commands publish `v0.1.0` from its release commit.
+
+```sh
+git tag -a v0.1.0 -m "RDT v0.1.0"
+git push origin v0.1.0
+```
+
+GitHub Actions runs `make check`, builds the archives, verifies their checksums, and publishes them with the version's release notes in [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases).
+
+To package the same version locally, choose a new output directory.
 
 ```sh
 sh scripts/package-release.sh v0.1.0 dist/v0.1.0
 ```
 
-The script creates archives for Linux, macOS and Windows on amd64 and arm64. Each contains `rdt`, `rdt-mcp`, `rdt-grpc`, the gRPC contract, release notes and third-party notices. Use `SHA256SUMS` to verify the archives. The binaries report the archive version with `--version`.
+The script creates archives for Linux, macOS and Windows on amd64 and arm64. Each contains `rdt`, `rdt-mcp`, `rdt-grpc`, the gRPC contract, the license, release notes and third-party notices. Use `SHA256SUMS` to verify the archives. The binaries report the archive version with `--version`.
 
 ## Verify locally
 
@@ -320,13 +341,13 @@ The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% sta
 
 `make smoke` uses the compiled CLI with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files. `make mcp-smoke` exercises the compiled MCP adapter over stdio with a temporary local catalog and project. `make grpc-smoke` exercises the compiled gRPC server using a generated Go client over loopback. `make check` runs all three smoke tests.
 
-Pull requests and pushes to `dev` run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in `.github/workflows/ci.yml`. Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
+Pull requests, pushes to `dev` and `main`, and release tags run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in `.github/workflows/ci.yml`. Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
 
 `make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite exercises Postgres, Redis, Prometheus, RabbitMQ, the Caddy and WireMock pair, MySQL and Core NATS with JetStream. It also checks the Nginx and Apache sites, SPA routing through Traefik, a MariaDB application query, and persistence across Kafka and Valkey restarts. Docker may pull the images. Use `RDT_TEST_<SERVICE>_IMAGE` to select an image or mirror. For example, set `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`.
 
 Run the additional catalog smoke tests sequentially with `./scripts/runtime-remaining.sh`. Pass preset IDs to rerun selected cases. Each test starts its required dependency in an isolated Compose project, binds HTTP probes to a temporary loopback port, and removes its containers and volumes before continuing. The script prints the location of its TSV summary and per-preset logs. It accepts the same `RDT_TEST_<SERVICE>_IMAGE` overrides as the runtime suite. Set `MSSQL_ACCEPT_EULA=Y` and `SEQ_ACCEPT_EULA=Y` only after accepting the respective licenses. The SQL Server and Oracle XE cases request Linux amd64, which may require emulation on an ARM64 Docker host.
 
-To run the Linux executable in a scratch container with no shell, network, Python or Docker CLI, use the commands below on an arm64 Docker host. Set `GOARCH=amd64` for an x86-64 Docker host.
+To run the Linux executable in a scratch container with networking disabled, use the commands below on an arm64 Docker host. Set `GOARCH=amd64` for an x86-64 Docker host.
 
 ```sh
 scratch=$(mktemp -d)

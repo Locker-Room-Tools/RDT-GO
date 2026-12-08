@@ -7,7 +7,7 @@ The CLI SHALL add exactly one service from a version 1 embedded or explicitly se
 #### Scenario: Add an unregistered local preset
 
 - **WHEN** the operator invokes the compiled binary with a valid local preset directory and valid overrides
-- **THEN** RDT creates the Compose project and declared files without fetching anything or invoking Docker or Python
+- **THEN** RDT creates the Compose project and declared files without network access or invoking an external command
 
 #### Scenario: Reject invalid inputs
 
