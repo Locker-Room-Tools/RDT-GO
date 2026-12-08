@@ -1,0 +1,66 @@
+name: Installers
+
+on:
+  pull_request:
+    paths:
+      - scripts/install.sh
+      - scripts/install.ps1
+      - .github/workflows/installers.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/install.sh
+      - scripts/install.ps1
+      - .github/workflows/installers.yml
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    name: Shell installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install RDT and optional components
+        shell: bash
+        run: |
+          bin_dir="$RUNNER_TEMP/rdt installer/bin"
+          sh scripts/install.sh --version v0.1.0 --non-interactive --bin-dir "$bin_dir"
+          test "$("$bin_dir/rdt" --version)" = "rdt v0.1.0"
+          test ! -e "$bin_dir/rdt-mcp"
+          test ! -e "$bin_dir/rdt-grpc"
+          sh scripts/install.sh --version v0.1.0 --mcp --bin-dir "$bin_dir"
+          test "$("$bin_dir/rdt-mcp" --version)" = "rdt-mcp v0.1.0"
+          test ! -e "$bin_dir/rdt-grpc"
+          sh scripts/install.sh --version v0.1.0 --grpc --bin-dir "$bin_dir"
+          test "$("$bin_dir/rdt-grpc" --version)" = "rdt-grpc v0.1.0"
+          test -s "$bin_dir/rdt.proto"
+          test ! -e "$bin_dir/.rdt-install"
+
+  powershell:
+    name: Windows PowerShell installer
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install RDT and optional components
+        shell: powershell
+        run: |
+          $binDir = Join-Path $env:RUNNER_TEMP 'rdt installer\bin'
+          & ./scripts/install.ps1 -Version v0.1.0 -NonInteractive -BinDir $binDir
+          if ((& (Join-Path $binDir 'rdt.exe') --version) -ne 'rdt v0.1.0' -or
+              (Test-Path (Join-Path $binDir 'rdt-mcp.exe')) -or
+              (Test-Path (Join-Path $binDir 'rdt-grpc.exe'))) { throw 'Expected a CLI-only install.' }
+          & ./scripts/install.ps1 -Version v0.1.0 -Mcp -BinDir $binDir
+          if ((& (Join-Path $binDir 'rdt-mcp.exe') --version) -ne 'rdt-mcp v0.1.0' -or
+              (Test-Path (Join-Path $binDir 'rdt-grpc.exe'))) { throw 'Expected the MCP adapter.' }
+          & ./scripts/install.ps1 -Version v0.1.0 -Grpc -BinDir $binDir
+          if ((& (Join-Path $binDir 'rdt-grpc.exe') --version) -ne 'rdt-grpc v0.1.0' -or
+              !(Test-Path (Join-Path $binDir 'rdt.proto')) -or
+              (Test-Path (Join-Path $binDir '.rdt-install'))) { throw 'Expected a complete gRPC install.' }

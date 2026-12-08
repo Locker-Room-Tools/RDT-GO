@@ -1,0 +1,161 @@
+#!/bin/sh
+set -eu
+
+fail() {
+    printf 'rdt install: %s\n' "$*" >&2
+    exit 1
+}
+
+ask() {
+    while :; do
+        printf 'Install %s? [y/N] ' "$1" >&3
+        IFS= read -r answer <&3 || fail 'Installation cancelled.'
+        case "$answer" in
+            [Yy]|[Yy][Ee][Ss]) return 0 ;;
+            ''|[Nn]|[Nn][Oo]) return 1 ;;
+        esac
+    done
+}
+
+cleanup() {
+    status=$?
+    if [ -n "$stage" ]; then
+        if [ "$status" -ne 0 ]; then
+            for name in $installed; do
+                rm -f "$bin_dir/$name"
+            done
+        fi
+        rm -rf "$stage"
+    fi
+    rm -rf "$scratch"
+}
+
+main() {
+    releases=https://github.com/Locker-Room-Tools/RDT-GO/releases
+    version=
+    bin_dir="$HOME/.local/bin"
+    mcp=false
+    grpc=false
+    prompt=true
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --mcp) mcp=true; prompt=false ;;
+            --grpc) grpc=true; prompt=false ;;
+            --non-interactive) prompt=false ;;
+            --bin-dir|--version)
+                [ "$#" -ge 2 ] && [ -n "$2" ] || fail "$1 requires a value."
+                case "$1" in
+                    --bin-dir) bin_dir=$2 ;;
+                    --version) version=$2 ;;
+                esac
+                shift
+                ;;
+            -h|--help)
+                printf '%s\n' 'Usage: sh install.sh [--mcp] [--grpc] [--non-interactive] [--version vX.Y.Z] [--bin-dir DIR]'
+                return
+                ;;
+            *) fail "Unknown option: $1" ;;
+        esac
+        shift
+    done
+
+    case "$(uname -s)" in
+        Darwin) os=darwin ;;
+        Linux) os=linux ;;
+        *) fail 'This script supports Linux and macOS. On Windows, use install.ps1.' ;;
+    esac
+    case "$(uname -m)" in
+        x86_64|amd64) arch=amd64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) fail 'RDT requires an amd64 or arm64 system.' ;;
+    esac
+    case "$bin_dir" in
+        /*) ;;
+        *) bin_dir="$PWD/$bin_dir" ;;
+    esac
+
+    if "$prompt" && ( : </dev/tty ) 2>/dev/null; then
+        exec 3<>/dev/tty
+        printf 'RDT CLI will be installed. Choose optional components.\n' >&3
+        if ask 'the MCP adapter (rdt-mcp)'; then mcp=true; fi
+        if ask 'the local gRPC server (rdt-grpc)'; then grpc=true; fi
+        exec 3>&-
+    fi
+
+    if [ -z "$version" ]; then
+        url=$(curl -fsSIL --proto '=https' --proto-redir '=https' -o /dev/null -w '%{url_effective}' "$releases/latest")
+        version=${url#"$releases/tag/"}
+    fi
+    printf '%s\n' "$version" | awk 'NR == 1 && /^v[0-9]+\.[0-9]+\.[0-9]+$/ { valid = 1 }
+        END { exit !(NR == 1 && valid) }' || fail 'Expected a release version of the form vX.Y.Z.'
+
+    base="rdt-$version-$os-$arch"
+    archive="$base.tar.gz"
+    scratch=$(mktemp -d)
+    stage=
+    installed=
+    trap cleanup EXIT
+    trap 'exit 1' HUP INT TERM
+
+    printf 'Downloading RDT %s for %s/%s.\n' "$version" "$os" "$arch"
+    url="$releases/download/$version"
+    curl -fsSL --proto '=https' --proto-redir '=https' -o "$scratch/SHA256SUMS" "$url/SHA256SUMS"
+    checksum=$(awk -v file="$archive" '
+        $2 == "./" file || $2 == file {
+            if (length($1) != 64 || $1 ~ /[^0-9a-fA-F]/) exit 1
+            print $1
+            matches++
+        }
+        END { if (matches != 1) exit 1 }
+    ' "$scratch/SHA256SUMS") || fail "No unique checksum for $archive."
+    curl -fsSL --proto '=https' --proto-redir '=https' -o "$scratch/$archive" "$url/$archive"
+    (
+        cd "$scratch"
+        printf '%s  %s\n' "$checksum" "$archive" > checksum
+        if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c checksum
+        else
+            shasum -a 256 -c checksum
+        fi
+    ) || fail "Checksum verification failed for $archive."
+
+    mkdir -p "$bin_dir"
+    lock="$bin_dir/.rdt-install"
+    mkdir "$lock" || fail "Cannot acquire the installation directory $lock."
+    stage=$lock
+    set -- rdt
+    if "$mcp"; then set -- "$@" rdt-mcp; fi
+    if "$grpc"; then set -- "$@" rdt-grpc rdt.proto; fi
+    set -- "$@" rdt-LICENSE.txt rdt-THIRD-PARTY-NOTICES.txt
+    for name in "$@"; do
+        mode=644
+        member=$name
+        case "$name" in
+            rdt|rdt-mcp|rdt-grpc) mode=755 ;;
+            rdt-LICENSE.txt) member=LICENSE ;;
+            rdt-THIRD-PARTY-NOTICES.txt) member=THIRD-PARTY-NOTICES.txt ;;
+        esac
+        tar -xOzf "$scratch/$archive" "$base/$member" > "$stage/$name"
+        [ -s "$stage/$name" ] || fail "The archive contains an empty $member."
+        chmod "$mode" "$stage/$name"
+        target="$bin_dir/$name"
+        if [ -L "$target" ] || { [ -e "$target" ] && ! { [ -f "$target" ] && cmp -s "$stage/$name" "$target"; }; }; then
+            fail "$target already exists with different contents. Choose another --bin-dir."
+        fi
+    done
+
+    for name in "$@"; do
+        target="$bin_dir/$name"
+        if [ ! -e "$target" ]; then
+            installed="$installed $name"
+            mv "$stage/$name" "$target"
+        fi
+    done
+    printf 'RDT %s is ready in %s.\n' "$version" "$bin_dir"
+    case ":${PATH:-}:" in
+        *":$bin_dir:"*) ;;
+        *) printf 'Add %s to PATH to run RDT by name.\n' "$bin_dir" ;;
+    esac
+}
+
+main "$@"
