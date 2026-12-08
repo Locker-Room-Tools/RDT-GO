@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="{{ page.lang | default: site.lang | default: 'en-US' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% seo %}
+  <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}?v={{ site.github.build_revision }}">
+  <link rel="icon" type="image/svg+xml" href="{{ '/assets/rdt-logo.svg' | relative_url }}">
+  {% include head-custom.html %}
+</head>
+<body>
+  <div class="container-lg px-3 my-5 markdown-body">
+    <header class="border-bottom pb-2 mb-4">
+      <a class="d-inline-flex flex-items-center f3 text-bold text-gray-dark" href="{{ '/' | relative_url }}">
+        <img class="mr-2" src="{{ '/assets/rdt-logo.svg' | relative_url }}#light" width="32" height="32" alt="">
+        {{ site.title | escape }}
+      </a>
+    </header>
+
+    <main>
+      {{ content }}
+    </main>
+
+    {% if site.github.private != true and site.github.license %}
+    <footer class="border-top border-gray-light mt-5 pt-3 text-right text-gray">
+      This site is open source. {% github_edit_link "Improve this page" %}.
+    </footer>
+    {% endif %}
+  </div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/anchor-js/4.1.0/anchor.min.js" integrity="sha256-lZaRhKri35AyJSypXXs4o6OPFTbTmUoltBbDCbdzegg=" crossorigin="anonymous"></script>
+  <script>anchors.add();</script>
+</body>
+</html>

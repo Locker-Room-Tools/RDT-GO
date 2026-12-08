@@ -1,4 +1,5 @@
 # Keep the Pages site out of generated source archives.
 /docs/_config.yml export-ignore
+/docs/_layouts export-ignore
 /docs/index.md export-ignore
 /docs/guide export-ignore

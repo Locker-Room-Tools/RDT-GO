@@ -1,4 +1,4 @@
-# RDT Go
+# <a href="https://locker-room-tools.github.io/RDT-GO/"><img src="docs/assets/rdt-logo.svg" width="32" height="32" alt=""> RDT Go</a>
 
 RDT is a Go CLI for generating, previewing, and validating Docker Compose projects. Use its built-in service presets to add configuration, preview changes, and update Compose overrides.
 
