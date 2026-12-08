@@ -8,6 +8,8 @@ Use the [installation wizard](https://locker-room-tools.github.io/RDT-GO/#get-st
 
 The [manual installation guide](https://locker-room-tools.github.io/RDT-GO/guide/install.html) covers selecting a release archive, verifying its checksum, and adding RDT to your PATH.
 
+See [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases) for version history and downloads.
+
 ## Build from source
 
 ```sh
