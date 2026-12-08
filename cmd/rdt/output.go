@@ -88,8 +88,26 @@ func (r changeResult) writeText(out io.Writer) error {
 	if r.Status != add.Planned {
 		return nil
 	}
+	if r.Network != "" {
+		if _, err := fmt.Fprintf(out, "Network %q\n", r.Network); err != nil {
+			return err
+		}
+	}
 	_, err := io.WriteString(out, r.Diff)
 	return err
+}
+
+type networkListResult struct {
+	Networks []string `json:"networks"`
+}
+
+func (r networkListResult) writeText(out io.Writer) error {
+	for _, name := range r.Networks {
+		if _, err := fmt.Fprintln(out, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func mutationResult(result add.ChangeResult, err error) (commandResult, error) {

@@ -268,7 +268,7 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 			}
 			overrides[p.Name] = answer
 		}
-		ui.preview(id, overrides, showForm)
+		ui.chooseNetwork(id, overrides, showForm)
 	})
 	form.AddButton("Compose files", func() { ui.chooseComposeFiles(showForm) })
 	showForm()
@@ -308,13 +308,38 @@ func (ui *serviceTUI) chooseComposeFiles(back func()) {
 	ui.show("Compose files", "Tab/Shift+Tab Move   Enter Select   Esc Cancel", form, form, back)
 }
 
-func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) {
+func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, back func()) {
+	networks, err := add.DeclaredNetworks(ui.paths)
+	if err != nil {
+		ui.status.SetText(err.Error())
+		return
+	}
+	if len(networks) == 0 {
+		ui.preview(id, overrides, "", back)
+		return
+	}
+	list := tview.NewList().ShowSecondaryText(false)
+	list.AddItem("Preset default", "", 0, nil)
+	for _, name := range networks {
+		list.AddItem(tview.Escape(fmt.Sprintf("%q", name)), "", 0, nil)
+	}
+	list.SetSelectedFunc(func(index int, _, _ string, _ rune) {
+		var network string
+		if index > 0 {
+			network = networks[index-1]
+		}
+		ui.preview(id, overrides, network, back)
+	})
+	ui.showWithTarget(id+" · Network", "↑/↓ Select   Enter Preview   Esc Edit parameters", list, list, back)
+}
+
+func (ui *serviceTUI) preview(id string, overrides map[string]any, network string, back func()) {
 	// Keep the confirmed transaction's original snapshot until the user decides.
 	plans := make(chan add.ChangeResult)
 	decisions := make(chan bool)
 	done := make(chan tuiResult)
 	go func() {
-		change, err := add.RunConfirmed(ui.paths, ui.loaded, overrides, func(plan add.ChangeResult) (bool, error) {
+		change, err := add.RunConfirmed(ui.paths, ui.loaded, overrides, network, func(plan add.ChangeResult) (bool, error) {
 			plans <- plan
 			return <-decisions, nil
 		})
@@ -359,7 +384,11 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) 
 	button := tview.NewFlex().AddItem(apply, 10, 0, false)
 	body := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(diff, 0, 1, true).AddItem(button, 1, 0, false)
-	ui.showWithTarget(id+" · Preview", "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc Edit parameters", body, diff, func() {
+	title := id + " · Preview"
+	if plan.Network != "" {
+		title += fmt.Sprintf("\nNetwork %q", plan.Network)
+	}
+	ui.showWithTarget(title, "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc Edit parameters", body, diff, func() {
 		ui.finishPreview(false)
 		back()
 	})

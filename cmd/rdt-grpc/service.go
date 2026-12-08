@@ -89,7 +89,7 @@ func (s previewServer) PreviewAdd(_ context.Context, req *rpc.PreviewAddRequest)
 		return nil, err
 	}
 
-	plan, err := add.Run(paths, req.GetPresetId(), s.catalogDir, overrides, true)
+	plan, err := add.Run(paths, req.GetPresetId(), s.catalogDir, overrides, "", true)
 	if err != nil {
 		return nil, operationError(err)
 	}

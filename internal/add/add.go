@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"rdt/internal/preset"
 )
@@ -28,25 +29,26 @@ type ComposeFiles struct {
 }
 
 // Run plans or applies an addition and returns its affected files.
-func Run(paths ComposeFiles, id, presetDir string, overrides map[string]any, dryRun bool) (ChangeResult, error) {
+// An empty network keeps the preset's network settings.
+func Run(paths ComposeFiles, id, presetDir string, overrides map[string]any, network string, dryRun bool) (ChangeResult, error) {
 	loaded, err := preset.Load(id, presetDir)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
 	}
 	defer loaded.Close()
 
-	return runAdd(paths, loaded, overrides, dryRun, nil)
+	return runAdd(paths, loaded, overrides, network, dryRun, nil)
 }
 
 // RunConfirmed applies the plan shown to the caller only if the caller approves it.
-func RunConfirmed(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func RunConfirmed(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any, network string, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	if confirm == nil {
 		return ChangeResult{}, errors.New("approval is required for a confirmed addition")
 	}
-	return runAdd(paths, loaded, overrides, false, confirm)
+	return runAdd(paths, loaded, overrides, network, false, confirm)
 }
 
-func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any, dryRun bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any, network string, dryRun bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	result, err := loaded.Render(overrides)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
@@ -58,6 +60,20 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	}
 	defer project.root.Close()
 
+	if network != "" {
+		networks, err := project.declaredNetworks()
+		if err != nil {
+			return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
+		}
+		if !slices.Contains(networks, network) {
+			return ChangeResult{}, &Failure{Kind: InputFailure, Err: fmt.Errorf("unknown Compose network %q in the selected Compose files", network)}
+		}
+		result.Compose, err = selectNetwork(result.Compose, network, project.base != nil)
+		if err != nil {
+			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
+		}
+	}
+
 	target := project.target
 	merged, edits, err := mergeCompose(target.data, result.Compose, project.base)
 	if err != nil {
@@ -68,7 +84,7 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	return finishChange(project, paths.Output, merged, edits, result.Files, dryRun, result.HasSecrets, confirm)
+	return finishChange(project, paths.Output, merged, edits, result.Files, network, dryRun, result.HasSecrets, confirm)
 }
 
 type composeProject struct {

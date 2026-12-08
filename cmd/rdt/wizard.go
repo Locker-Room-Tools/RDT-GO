@@ -148,7 +148,26 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		}
 	}
 
-	result, err := add.RunConfirmed(paths, loaded, overrides, func(plan add.ChangeResult) (bool, error) {
+	networks, err := add.DeclaredNetworks(paths)
+	if err != nil {
+		return err
+	}
+	var network string
+	if len(networks) != 0 {
+		if _, err := fmt.Fprintf(out, "Declared Compose networks %q\n", networks); err != nil {
+			return err
+		}
+		answer, err := read("Network (blank for preset default) ", false)
+		if errors.Is(err, io.EOF) {
+			return wizardCanceled(out)
+		}
+		if err != nil {
+			return errors.New("cannot read the Compose network")
+		}
+		network = answer
+	}
+
+	result, err := add.RunConfirmed(paths, loaded, overrides, network, func(plan add.ChangeResult) (bool, error) {
 		if err := (changeResult{plan}).writeText(out); err != nil {
 			return false, err
 		}
