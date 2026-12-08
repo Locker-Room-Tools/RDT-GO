@@ -35,8 +35,10 @@ func TestRunDataMountComposeModel(t *testing.T) {
 		"  shared: {name: inherited-data, driver: local, driver_opts: {type: tmpfs}, labels: {origin: base}}\n" +
 		"  hidden: {name: hidden-data}\n"
 	const keptVolume = "kept: {external: true, name: kept-data}"
+	const resetTail = " # keep\n\n# extension comment\nx-note: unchanged\n"
 	for _, tc := range []struct {
 		name, preset, target, flag, source, base, override, existingName string
+		sectionReset                                                     string
 		masked                                                           bool
 	}{
 		{name: "redis default", preset: "redis", target: "/data", source: "redis-data"},
@@ -59,6 +61,10 @@ func TestRunDataMountComposeModel(t *testing.T) {
 			base: maskedBase, override: "volumes: !override {" + keptVolume + "} # keep\n", masked: true},
 		{name: "postgres volume masked by entry reset", preset: "postgres", target: "/var/lib/postgresql/data", flag: "--data-volume", source: "shared",
 			base: maskedBase, override: "volumes:\n  shared: !reset null # keep\n  hidden: !reset null\n  " + keptVolume + "\n", masked: true},
+		{name: "redis volume masked by section reset null", preset: "redis", target: "/data", flag: "--data-volume", source: "shared",
+			base: maskedBase, override: "volumes: !reset null" + resetTail, sectionReset: "!reset null", masked: true},
+		{name: "postgres volume masked by section reset map", preset: "postgres", target: "/var/lib/postgresql/data", flag: "--data-volume", source: "shared",
+			base: maskedBase, override: "volumes: !reset {}" + resetTail, sectionReset: "!reset {}", masked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -108,7 +114,12 @@ func TestRunDataMountComposeModel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.masked {
+			if tc.sectionReset != "" {
+				want := strings.Replace(tc.override, tc.sectionReset, "!override {shared: {}}", 1)
+				if !bytes.Contains(written, []byte(want)) {
+					t.Fatalf("expected only the reset value to change: %s", written)
+				}
+			} else if tc.masked {
 				if !bytes.Contains(written, []byte(keptVolume)) || !bytes.Contains(written, []byte("# keep")) {
 					t.Fatalf("unrelated overlay content changed: %s", written)
 				}
@@ -141,13 +152,15 @@ func TestRunDataMountComposeModel(t *testing.T) {
 			service := model.Services[tc.preset]
 			wantKind, wantSource, wantDefinitions := "volume", tc.source, 1
 			if tc.masked {
-				wantDefinitions = 2
 				if volume := model.Volumes[tc.source]; volume.Name != "rdt-mount-test_shared" || volume.External ||
 					volume.Driver != "" || len(volume.DriverOpts) != 0 || len(volume.Labels) != 0 {
 					t.Fatalf("expected a fresh default volume, got %+v", volume)
 				}
-				if kept := model.Volumes["kept"]; !kept.External || kept.Name != "kept-data" {
-					t.Fatalf("unrelated volume changed: %+v", kept)
+				if tc.sectionReset == "" {
+					wantDefinitions = 2
+					if kept := model.Volumes["kept"]; !kept.External || kept.Name != "kept-data" {
+						t.Fatalf("unrelated volume changed: %+v", kept)
+					}
 				}
 			}
 			if tc.flag == "--data-bind" {
@@ -172,6 +185,26 @@ func TestRunDataMountComposeModel(t *testing.T) {
 					t.Fatalf("existing volume = %+v, want external %q", volume, tc.existingName)
 				}
 			}
+		})
+	}
+}
+
+func TestRunRejectsSharedVolumeReset(t *testing.T) {
+	for _, section := range []string{"&shared_volumes {shared: !reset null}", "&shared_volumes !reset {}"} {
+		t.Run(section, func(t *testing.T) {
+			dir := t.TempDir()
+			base, override := filepath.Join(dir, "base.yaml"), filepath.Join(dir, "compose.yaml")
+			const originalBase = "services: {}\nvolumes: {shared: {}}\n"
+			originalOverride := "volumes: " + section + "\nx-extension: {volumes: *shared_volumes}\n"
+			writeTUIFile(t, base, originalBase)
+			writeTUIFile(t, override, originalOverride)
+
+			err := run([]string{"add", "redis", "--base", base, "-f", override, "--data-volume", "shared"}, nil, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), "cannot safely edit a shared volumes override") {
+				t.Fatalf("expected shared volume mapping to be rejected, got %v", err)
+			}
+			checkTUIFile(t, base, originalBase)
+			checkTUIFile(t, override, originalOverride)
 		})
 	}
 }

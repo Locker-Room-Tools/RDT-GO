@@ -106,7 +106,25 @@ func maskedDataVolumeEdits(original []byte, root, addition *yaml.Node) ([]compos
 	if err != nil || volumes == nil {
 		return nil, err
 	}
-	if volumes.Kind != yaml.MappingNode || volumes.Tag == "!reset" || !slices.Contains(root.Content, volumes) {
+	sectionIndex := slices.Index(root.Content, volumes)
+	if sectionIndex < 0 {
+		return nil, nil
+	}
+	if volumes.Tag == "!reset" {
+		emptyMap := volumes.Kind == yaml.MappingNode && len(volumes.Content) == 0
+		plainNull := volumes.Kind == yaml.ScalarNode && volumes.Style == yaml.TaggedStyle &&
+			slices.Contains([]string{"", "null", "Null", "NULL", "~"}, volumes.Value)
+		if !emptyMap && !plainNull {
+			return nil, nil
+		}
+		if volumes.Anchor != "" && referencesAnchor(root, volumes) {
+			return nil, errors.New("cannot safely edit a shared volumes override")
+		}
+		// Keep all other base volume keys masked when adding the selected key.
+		fresh := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Tag: "!override", Content: addition.Content}
+		return overrideValueEdits(original, sectionIndex, root.Content[sectionIndex-1], fresh, root)
+	}
+	if volumes.Kind != yaml.MappingNode {
 		return nil, nil
 	}
 
