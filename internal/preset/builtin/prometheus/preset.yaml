@@ -4,7 +4,7 @@ compose: compose.yaml.tmpl
 parameters:
   image:
     type: string
-    default: prom/prometheus:v3.13.6
+    default: prom/prometheus:v3.16.0
   publish:
     type: boolean
     default: true
