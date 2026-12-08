@@ -107,7 +107,7 @@ files:
 		}
 		ui.press(tcell.KeyTab, tcell.KeyEnter)
 		frame = ui.waitFor("token.txt")
-		if strings.Contains(frame, token) || !strings.Contains(frame, "[redacted]") {
+		if strings.Contains(frame, token) || !strings.Contains(frame, "+[redacted]") {
 			t.Fatal("the preview did not redact generated contents")
 		}
 		checkNoTUIFiles(t)
