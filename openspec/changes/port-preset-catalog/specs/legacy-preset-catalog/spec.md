@@ -1,13 +1,13 @@
 ## ADDED Requirements
 
-### Requirement: Availability of the Python preset catalog
+### Requirement: Availability of the original preset catalog
 
-The embedded Go catalog SHALL resolve these IDs from Python 2.1.1: nginx-proxy, nginx-static, nginx-spa, apache-static, apache-php, traefik, postgres, mysql, mariadb, mssql, oracle, mongodb, redis, valkey, cassandra, influxdb, elasticsearch, opensearch, logstash, filebeat, kibana, kafka, rabbitmq, keycloak, prometheus, grafana, zookeeper, pgadmin, phpmyadmin, kafka-ui, mongo-express and seq.
+The embedded Go catalog SHALL resolve these IDs from RDT 2.1.1: nginx-proxy, nginx-static, nginx-spa, apache-static, apache-php, traefik, postgres, mysql, mariadb, mssql, oracle, mongodb, redis, valkey, cassandra, influxdb, elasticsearch, opensearch, logstash, filebeat, kibana, kafka, rabbitmq, keycloak, prometheus, grafana, zookeeper, pgadmin, phpmyadmin, kafka-ui, mongo-express and seq.
 
 #### Scenario: Generate a service using a migrated ID
 
 - **WHEN** a user runs `rdt add` with a migrated preset ID and its required parameters
-- **THEN** RDT resolves the embedded preset and generates its Compose service and declared files without Python or Docker
+- **THEN** RDT resolves the embedded preset and generates its Compose service and declared files without invoking an external command
 
 ### Requirement: Use generated configuration paths for mounts
 

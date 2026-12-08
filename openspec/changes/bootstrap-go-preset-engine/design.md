@@ -1,6 +1,6 @@
 ## Context
 
-The Python implementation computes the Nginx bind mount in a strategy while declaring artifact destinations in the catalog. In v1, the preset folder owns both declarations. The project root is the directory containing the selected Compose file.
+In v1, the preset folder declares both the Nginx bind mount and the artifact destinations. The project root is the directory containing the selected Compose file.
 
 ## Goals / Non-Goals
 
@@ -15,7 +15,7 @@ The Python implementation computes the Nginx bind mount in a strategy while decl
 2. Parse YAML nodes to locate the sections to extend. Insert rendered entries at those locations and verify the resulting document parses. The engine does not model Compose services in Go.
 3. Build the whole plan before mutating files. Create artifacts without overwrite, then publish the Compose file last. Keep a journal of created paths for rollback on errors. Serialize RDT writers in the project directory.
 4. Redact existing Compose content on changed lines and hide generated content for secret-bearing presets. Keep filenames and hunk counts available in preview. Secret parameters cannot control artifact paths.
-5. Use Docker Compose as an optional verification tool during development. The CLI has no runtime dependency on Docker or Python.
+5. Use Docker Compose as an optional verification tool during development. Preset rendering and file generation run in the CLI.
 
 ## Risks / Trade-offs
 

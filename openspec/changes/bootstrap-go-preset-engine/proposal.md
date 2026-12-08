@@ -21,4 +21,4 @@ None.
 
 ## Impact
 
-The Go project starts with a separate Git history and takes behavioral examples from Python RDT 2.1.1 at `82cd9bf`. The current scope covers `add`. Wizard, MCP, Smart Mapping, Jinja compatibility, a registry, migration of other presets, and removal or cleanup commands are outside this change.
+The Go project starts with a separate Git history and takes behavioral examples from RDT 2.1.1 at `82cd9bf`. The current scope covers `add`. Wizard, MCP, Smart Mapping, Jinja compatibility, a registry, migration of other presets, and removal or cleanup commands are outside this change.

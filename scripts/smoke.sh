@@ -45,7 +45,7 @@ grep -Fxq 'example-web' "$workspace/local-ids"
 env -i PATH= "$rdt" preset show example-web --preset-dir "$presets" > "$workspace/show"
 grep -Eq '^port +integer +false +false +8080 +1 +65535$' "$workspace/show"
 
-# Preset IDs in Python 2.1.1 at 82cd9bf.
+# Preset IDs retained from the original catalog.
 for id in nginx-proxy nginx-static nginx-spa apache-static apache-php traefik postgres mysql mariadb \
     mssql oracle mongodb redis valkey cassandra influxdb elasticsearch opensearch logstash filebeat \
     kibana kafka rabbitmq keycloak prometheus grafana zookeeper pgadmin phpmyadmin kafka-ui mongo-express seq; do

@@ -1,6 +1,6 @@
 ## 1. Embedded catalog
 
-- [x] 1.1 Port all missing Python 2.1.1 preset IDs as v1 directories.
+- [x] 1.1 Port all missing RDT 2.1.1 preset IDs as v1 directories.
 - [x] 1.2 Document dependencies, configuration and changes in defaults.
 
 ## 2. Verification
