@@ -1,0 +1,106 @@
+---
+title: Integrations
+---
+
+# Integrations
+
+[Documentation home](../index.md)
+
+## CLI API for scripts
+
+Put the global `--json` flag before the command to receive one JSON document on stdout.
+
+```sh
+rdt --json preset list
+rdt --json preset show nginx-proxy
+rdt --json preset validate postgres --set port=5433
+rdt --json add nginx-proxy -f compose.yaml --set config_dir=./proxy --dry-run
+rdt --json compose override app --base compose.yaml -f compose.dev.yaml --clear-ports
+```
+
+Supply preset overrides to `add` or `preset validate` through stdin with `--params-stdin`.
+
+```sh
+printf '%s\n' '{"port":8187,"config_dir":"./proxy"}' |
+  rdt --json add nginx-proxy -f compose.yaml --params-stdin --dry-run
+printf '%s\n' '{"port":6380,"publish":true}' |
+  rdt --json preset validate redis --params-stdin
+```
+
+Stdin accepts one UTF-8 JSON object up to 64 KiB, including whitespace. Use native JSON strings, booleans and signed 64-bit integers written without fractions or exponents. Duplicate keys, trailing JSON and extra fields are errors. Each command accepts one parameter source, selected with `--params-stdin` or `--set`. Both sources use the preset manifest to validate types, defaults and bounds.
+
+Values read from stdin stay out of process arguments. Mark secrets with `secret: true` so previews are redacted. A template can still write a supplied value to project files. Use Compose environment references for service credentials.
+
+Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a `result` object.
+
+| Command | Result fields |
+| --- | --- |
+| `preset list` | `presets` is an alphabetical array of IDs. |
+| `preset show` | `preset` and `parameters`. Each parameter has `name`, `type`, `required`, `secret`, and `has_default`. Public declared defaults have a typed `default`. Public integer bounds appear as `min` and `max` when declared. |
+| `preset validate` | `preset` and `valid: true`. |
+| `compose check` | `valid` is true on success and false on a failed check. Missing-variable errors add a sorted `missing_variables` array. |
+| `add`, `compose override` | `status` is `planned` or `applied`. `project_dir` is the cleaned parent of the provided output path. A relative path uses the command's working directory. Each entry in `files` has a project-relative `path` and an `action` of `create` or `update`. A plan also includes the redacted `diff`. |
+| `remove` | The usual mutation fields plus `service`, `scope` (`compose` or `override`), `service_present` in the resulting supplied model, and a sorted `dependents` array. |
+| `--help` | `usage` contains the CLI help text. |
+
+Failures have `ok: false` and an `error` with a stable `code` and a human-readable `message`. Exit status is 0 for success, 2 for invalid arguments and 1 for other failures in JSON mode. Callers should branch on the code and use the message for display.
+
+| Error code | Meaning |
+| --- | --- |
+| `invalid_arguments` | The command, flags, or argument combination is invalid. |
+| `catalog_error` | The preset catalog could not be opened or read. |
+| `preset_error` | Preset lookup, inspection, rendering or validation failed. |
+| `project_error` | The Compose project could not be read or the requested change could not be planned. This includes conflicts found before writing. |
+| `apply_error` | The transaction failed while acquiring the lock, writing, or cleaning up. Inspect the project before retrying. If Compose was committed and lock cleanup failed, the failure also includes `result.status: "applied"`. |
+| `compose_unavailable` | The Docker Compose CLI is unavailable. |
+| `invalid_compose` | Compose rejected the model or an input file is unavailable. |
+| `missing_variables` | Compose reports unresolved interpolation variables. |
+| `compose_check_failed` | The check timed out or Compose could not run. |
+| `operation_error` | An uncategorized command failure. |
+
+Use `--dry-run` to preview a mutation without writing. Its diff redacts existing text on changed lines and hides rendered values for secret-bearing presets. JSON responses use the same redaction rules as text output.
+
+## Use the MCP adapter
+
+Use the `rdt-mcp` executable from the release archive or build it with `make build-mcp`. Configure your MCP client to launch it with an absolute executable path.
+
+```json
+{
+  "mcpServers": {
+    "rdt": {
+      "command": "/absolute/path/to/rdt-mcp",
+      "args": ["--project-dir", "/absolute/path/to/compose-project"]
+    }
+  }
+}
+```
+
+The project directory defaults to the process working directory. Add `--preset-dir /absolute/path/to/catalog` to select a local catalog for the session. The embedded catalog is used by default. The regular `rdt` binary stays independent of the MCP SDK.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `preset_list` | None | Sorted IDs from the selected catalog |
+| `preset_show` | `preset` | Manifest parameter types, constraints and non-secret defaults |
+| `preset_validate` | `preset`, optional `params` | Validation and rendering in memory |
+| `add_preview` | `preset`, optional `params`, `compose_file` and `base_file` | Planned file changes and a redacted diff |
+| `remove_preview` | `service`, optional `compose_file` and `base_file` | Redacted removal diff, direct dependents and service presence after removal |
+
+Pass overrides as a JSON object in `params`, for example `{"preset":"redis","params":{"port":6380,"publish":true}}`. The manifest validates field names, types and bounds. JSON parameter objects are limited to 64 KiB.
+
+Pass Compose file names relative to the configured project directory. Launch the server with the subproject directory to preview a nested Compose project. The default `compose_file` is `compose.yaml`. For an override preview, supply both `base_file` and `compose_file`. All tools are read-only and use the same preset validation and preview redaction as the CLI. Keep actual credentials in environment variables referenced by Compose. MCP clients can log submitted tool arguments.
+
+For example, call `remove_preview` with `{"service":"cache","base_file":"compose.yaml","compose_file":"compose.dev.yaml"}`. The diff covers the override entry. Check `service_present` before concluding the service disappears from the supplied model. `dependents` lists services whose direct `depends_on` declarations still reference it.
+
+## Use the local gRPC API
+
+Use the `rdt-grpc` executable from the release archive or build it with `make build-grpc`. Launch it for one Compose project.
+
+```sh
+rdt-grpc --project-dir /absolute/path/to/compose-project --listen 127.0.0.1:8080
+```
+
+The server prints its loopback endpoint. Omitting `--listen` selects an available port. Use `--preset-dir` to select a local catalog. The project directory defaults to the process working directory.
+
+Generate client bindings from the [v1 Protobuf contract](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/api/rdt/v1/rdt.proto). It provides `ListPresets`, `DescribePreset`, `ValidatePreset`, `PreviewAdd`, and `PreviewRemove`. These methods use the same read-only catalog, validation, and Compose preview operations as the CLI. Compose arguments are file names in the configured project directory. Supply both `compose_file` and `base_file` to preview an override.
+
+Parameter keys come from the selected preset manifest. The Protobuf `oneof` carries a string, boolean, or signed 64-bit integer. The manifest checks each value. The [C# example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/experiments/grpc-dotnet/README.md) runs preset discovery and preview with generated client bindings.
