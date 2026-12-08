@@ -14,11 +14,12 @@ import (
 )
 
 type Result struct {
-	InstalledVersion string `json:"installed_version"`
-	LatestVersion    string `json:"latest_version"`
-	Status           string `json:"status"`
-	Asset            string `json:"asset"`
-	Backup           string `json:"backup_directory,omitempty"`
+	InstalledVersion     string `json:"installed_version"`
+	LatestVersion        string `json:"latest_version"`
+	Status               string `json:"status"`
+	Asset                string `json:"asset"`
+	Backup               string `json:"backup_directory,omitempty"`
+	BackupCleanupWarning string `json:"backup_cleanup_warning,omitempty"`
 }
 
 type Decision string
@@ -114,20 +115,23 @@ func run(ctx context.Context, client *http.Client, executable, goos, goarch, ins
 		default:
 			return Result{}, errors.New("invalid update decision")
 		}
-		backup, err := install(ctx, client, dir, goos, goarch, runningInfo, manifest, archive)
+		backup, cleanupErr, err := install(ctx, client, dir, goos, goarch, runningInfo, manifest, archive)
 		if err != nil {
 			return Result{}, err
 		}
 		result.Status = "updated"
 		result.Backup = backup
+		if cleanupErr != nil {
+			result.BackupCleanupWarning = cleanupErr.Error()
+		}
 	}
 	return result, nil
 }
 
-func install(ctx context.Context, client *http.Client, dir, goos, goarch string, executableInfo os.FileInfo, manifest, archive asset) (backup string, err error) {
+func install(ctx context.Context, client *http.Client, dir, goos, goarch string, executableInfo os.FileInfo, manifest, archive asset) (backup string, backupCleanupErr, err error) {
 	stage := filepath.Join(dir, ".rdt-install")
 	if err := os.Mkdir(stage, 0700); err != nil {
-		return "", fmt.Errorf("acquire installation lock %q: %w", stage, err)
+		return "", nil, fmt.Errorf("acquire installation lock %q: %w", stage, err)
 	}
 	defer func() {
 		if backup != "" && err != nil {
@@ -139,42 +143,46 @@ func install(ctx context.Context, client *http.Client, dir, goos, goarch string,
 	}()
 	programs, err := installedPrograms(dir, goos, goarch)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if !os.SameFile(executableInfo, programs[len(programs)-1].info) {
-		return "", errors.New("RDT changed during the update check; retry from the current installation")
+		return "", nil, errors.New("RDT changed during the update check; retry from the current installation")
 	}
 
 	var sums bytes.Buffer
 	if _, err := manifest.download(ctx, client, &sums); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	expected, err := checksum(sums.String(), archive.Name)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 
 	path := filepath.Join(stage, archive.Name)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	digest, downloadErr := archive.download(ctx, client, file)
 	if err = errors.Join(downloadErr, file.Close()); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if digest != expected {
-		return "", fmt.Errorf("SHA-256 mismatch for %s", archive.Name)
+		return "", nil, fmt.Errorf("SHA-256 mismatch for %s", archive.Name)
 	}
 	var names []string
 	for _, program := range programs {
 		names = append(names, program.name)
 	}
 	if err := extract(path, archive.Name, names); err != nil {
-		return "", fmt.Errorf("stage RDT executables: %w", err)
+		return "", nil, fmt.Errorf("stage RDT executables: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return replace(dir, stage, programs, os.Rename)
+	backup, err = replace(dir, stage, programs, os.Rename)
+	if err != nil {
+		return backup, nil, err
+	}
+	return backup, pruneBackups(dir, backup, goos), nil
 }

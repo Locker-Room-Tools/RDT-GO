@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
+
+const backupPrefix = ".rdt-backup-"
 
 func executableNames(goos string) []string {
 	if goos == "windows" {
@@ -210,7 +214,7 @@ func replace(dir, stage string, programs []program, rename func(string, string) 
 			return "", fmt.Errorf("RDT executable %q changed during the update; retry from the current installation", target)
 		}
 	}
-	backup, err := os.MkdirTemp(dir, ".rdt-backup-")
+	backup, err := os.MkdirTemp(dir, backupPrefix)
 	if err != nil {
 		return "", err
 	}
@@ -253,4 +257,65 @@ func replace(dir, stage string, programs []program, rename func(string, string) 
 		return backup, errors.Join(err, fmt.Errorf("rollback incomplete; recover original executables from %q: %w", backup, rollback))
 	}
 	return "", errors.Join(err, os.Remove(backup))
+}
+
+func pruneBackups(dir, keep, goos string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list older update backups in %q: %w", dir, err)
+	}
+	names := executableNames(goos)
+	var failures error
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == filepath.Base(keep) || !strings.HasPrefix(entry.Name(), backupPrefix) {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		err := removeBackupExecutables(path, names)
+		if err == nil {
+			err = os.Remove(path)
+		}
+		if err != nil {
+			failures = errors.Join(failures, fmt.Errorf("remove older update backup %q: %w", path, err))
+		}
+	}
+	return failures
+}
+
+func removeBackupExecutables(path string, names []string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("backup directory changed during cleanup")
+	}
+	// Keep removals tied to the validated directory if its path changes.
+	backup, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	defer backup.Close()
+	current, err := backup.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, current) {
+		return errors.New("backup directory changed during cleanup")
+	}
+	files, err := fs.ReadDir(backup.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if !file.Type().IsRegular() || !slices.Contains(names, file.Name()) {
+			return fmt.Errorf("unexpected entry %q", file.Name())
+		}
+	}
+	for _, file := range files {
+		if err := backup.Remove(file.Name()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
