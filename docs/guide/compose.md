@@ -52,6 +52,12 @@ rdt compose override app --base compose.yaml -f compose.prod.yaml \
 
 ## Add a preset interactively
 
+Run `rdt` from your project directory in a terminal to open the preset catalog and see the path to `compose.yaml`. Use the arrow keys to select a preset and press Enter to open it. Press Ctrl+O in the catalog to select a local preset directory. Submit a blank directory to return to the built-in catalog.
+
+Use Tab and Shift+Tab to move between parameters and Space to toggle a checkbox. Select **Preview** to review the changes. Esc returns to the filled form for edits. Focus **Apply** with Tab and press Enter to write the files. If Compose changes after the preview, return to **Preview** to review a fresh plan before applying.
+
+For line-by-line prompts, use `rdt wizard`.
+
 ```sh
 rdt wizard redis
 rdt wizard example-web --preset-dir ./examples/presets -f example.yaml

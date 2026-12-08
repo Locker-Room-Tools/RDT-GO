@@ -1,0 +1,267 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+	"golang.org/x/term"
+
+	"rdt/internal/add"
+	"rdt/internal/preset"
+)
+
+func isTerminal(stream any) bool {
+	file, ok := stream.(*os.File)
+	return ok && term.IsTerminal(int(file.Fd()))
+}
+
+type serviceTUI struct {
+	app     *tview.Application
+	paths   add.ComposeFiles
+	status  *tview.TextView
+	loaded  *preset.Loaded
+	confirm func(bool) tuiResult
+	result  tuiResult
+}
+
+type tuiResult struct {
+	change add.ChangeResult
+	err    error
+}
+
+func (ui *serviceTUI) run(out io.Writer) error {
+	if ui.app == nil {
+		ui.app = tview.NewApplication()
+	}
+	ui.app.EnablePaste(true)
+	path, err := filepath.Abs("compose.yaml")
+	if err != nil {
+		return err
+	}
+	ui.paths = add.ComposeFiles{Output: path}
+	if err := ui.openCatalog(""); err != nil {
+		return err
+	}
+	defer ui.closePreset()
+	defer ui.finishPreview(false)
+	if err := ui.app.Run(); err != nil {
+		return err
+	}
+	if ui.result.change.Status == add.Applied {
+		_, err = fmt.Fprintln(out, "Applied changes to", path)
+	}
+	return errors.Join(ui.result.err, err)
+}
+
+func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back func()) {
+	header := tview.NewTextView().SetText(title + "\nCompose: " + ui.paths.Output)
+	ui.status = tview.NewTextView()
+	footer := tview.NewTextView().SetText(keys)
+	layout := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(header, 3, 0, false).
+		AddItem(body, 0, 1, true).
+		AddItem(ui.status, 2, 0, false).
+		AddItem(footer, 2, 0, false)
+	ui.app.SetRoot(layout, true).SetFocus(focus)
+	ui.app.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyEscape {
+			back()
+			return nil
+		}
+		return event
+	})
+}
+
+func (ui *serviceTUI) openCatalog(dir string) error {
+	ids, err := preset.List(dir)
+	if err != nil {
+		return err
+	}
+	list := tview.NewList().ShowSecondaryText(false)
+	title := "Presets · Built-in"
+	if dir != "" {
+		title = "Presets · " + dir
+	}
+	show := func() {
+		ui.show(title, "↑/↓ Select   Enter Open   Ctrl+O Catalog directory   Esc Exit", list, list, ui.app.Stop)
+		if len(ids) == 0 {
+			ui.status.SetText("No presets found.")
+		}
+	}
+	for _, id := range ids {
+		list.AddItem(id, "", 0, func() { ui.openPreset(id, dir, show) })
+	}
+	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyCtrlO {
+			ui.chooseCatalog(dir, show)
+			return nil
+		}
+		return event
+	})
+	show()
+	return nil
+}
+
+func (ui *serviceTUI) chooseCatalog(dir string, back func()) {
+	field := tview.NewInputField().SetLabel("Directory ").SetText(dir)
+	field.SetDoneFunc(func(key tcell.Key) {
+		if key == tcell.KeyEnter {
+			if err := ui.openCatalog(field.GetText()); err != nil {
+				ui.status.SetText(err.Error())
+			}
+		}
+	})
+	body := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(field, 1, 0, true)
+	ui.show("Catalog directory (blank for built-in presets)", "Enter Open catalog   Esc Back", body, field, back)
+}
+
+func (ui *serviceTUI) closePreset() {
+	if ui.loaded != nil {
+		ui.loaded.Close()
+		ui.loaded = nil
+	}
+}
+
+func (ui *serviceTUI) openPreset(id, dir string, back func()) {
+	loaded, err := preset.Load(id, dir)
+	if err != nil {
+		ui.status.SetText(err.Error())
+		return
+	}
+	parameters, err := loaded.Describe()
+	if err != nil {
+		loaded.Close()
+		ui.status.SetText(err.Error())
+		return
+	}
+	ui.loaded = loaded
+
+	form := tview.NewForm().SetItemPadding(0)
+	showForm := func() {
+		ui.show(id+" · Parameters", "Tab/Shift+Tab Move   Space Toggle   Enter Select   Esc Catalog", form, form, func() {
+			ui.closePreset()
+			back()
+		})
+	}
+	for _, p := range parameters {
+		label := p.Name
+		if p.Required {
+			label += " *"
+		}
+		if p.Type == "boolean" && !p.Secret {
+			checked, _ := p.Default.(bool)
+			form.AddCheckbox(label, checked, nil)
+			continue
+		}
+		field := tview.NewInputField().SetLabel(label)
+		switch {
+		case p.Secret:
+			field.SetMaskCharacter('*')
+			if p.HasDefault {
+				field.SetPlaceholder("Preset default")
+			}
+		case p.HasDefault:
+			field.SetText(fmt.Sprint(p.Default))
+		}
+		form.AddFormItem(field)
+	}
+	form.AddButton("Preview", func() {
+		overrides := make(map[string]any, len(parameters))
+		for i, p := range parameters {
+			var answer preset.TextValue
+			switch field := form.GetFormItem(i).(type) {
+			case *tview.Checkbox:
+				answer = preset.TextValue(fmt.Sprint(field.IsChecked()))
+			case *tview.InputField:
+				answer = preset.TextValue(field.GetText())
+			}
+			if p.Required && answer == "" {
+				ui.status.SetText(fmt.Sprintf("Parameter %q is required.", p.Name))
+				ui.app.SetFocus(form.SetFocus(i))
+				return
+			}
+			if answer == "" && (p.Type != "string" || p.Secret) {
+				continue
+			}
+			if err := loaded.ValidateAnswer(p.Name, answer); err != nil {
+				ui.status.SetText(err.Error())
+				ui.app.SetFocus(form.SetFocus(i))
+				return
+			}
+			overrides[p.Name] = answer
+		}
+		ui.preview(id, overrides, showForm)
+	})
+	showForm()
+}
+
+func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) {
+	// Keep the confirmed transaction's original snapshot until the user decides.
+	plans := make(chan add.ChangeResult)
+	decisions := make(chan bool)
+	done := make(chan tuiResult)
+	go func() {
+		change, err := add.RunConfirmed(ui.paths, ui.loaded, overrides, func(plan add.ChangeResult) (bool, error) {
+			plans <- plan
+			return <-decisions, nil
+		})
+		done <- tuiResult{change, err}
+	}()
+
+	var plan add.ChangeResult
+	select {
+	case result := <-done:
+		ui.status.SetText(result.err.Error())
+		return
+	case plan = <-plans:
+		ui.confirm = func(apply bool) tuiResult {
+			decisions <- apply
+			return <-done
+		}
+	}
+
+	diff := tview.NewTextView().SetText(plan.Diff)
+	apply := tview.NewButton("Apply").SetSelectedFunc(func() {
+		result := ui.finishPreview(true)
+		if result.err != nil && result.change.Status != add.Applied {
+			back()
+			ui.status.SetText(fmt.Sprintf("%v\nBuild a new preview to retry.", result.err))
+			return
+		}
+		ui.result = result
+		ui.app.Stop()
+	})
+	diff.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyRune {
+			return nil
+		}
+		return event
+	})
+	diff.SetDoneFunc(func(key tcell.Key) {
+		if key == tcell.KeyTab || key == tcell.KeyBacktab {
+			ui.app.SetFocus(apply)
+		}
+	})
+	apply.SetExitFunc(func(tcell.Key) { ui.app.SetFocus(diff) })
+	button := tview.NewFlex().AddItem(apply, 10, 0, false)
+	body := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(diff, 0, 1, true).AddItem(button, 1, 0, false)
+	ui.show(id+" · Preview", "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc Edit parameters", body, diff, func() {
+		ui.finishPreview(false)
+		back()
+	})
+}
+
+func (ui *serviceTUI) finishPreview(apply bool) tuiResult {
+	if ui.confirm == nil {
+		return tuiResult{}
+	}
+	result := ui.confirm(apply)
+	ui.confirm = nil
+	return result
+}

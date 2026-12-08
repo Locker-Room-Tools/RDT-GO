@@ -14,6 +14,7 @@ func TestRun(t *testing.T) {
 		args []string
 		want string
 	}{
+		{"bare command with redirected streams", nil, ""},
 		{"help", []string{"--help"}, ""},
 		{"command help", []string{"add", "--help"}, ""},
 		{"remove help", []string{"remove", "--help"}, ""},
