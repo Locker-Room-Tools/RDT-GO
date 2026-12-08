@@ -144,14 +144,14 @@ type tuiTestDriver struct {
 
 func startTUITest(t *testing.T) *tuiTestDriver {
 	t.Helper()
-	return startTUITestWithOutput(t, io.Discard)
+	return startTUITestWithOutput(t, io.Discard, 160, 35)
 }
 
-func startTUITestWithOutput(t *testing.T, output io.Writer) *tuiTestDriver {
+func startTUITestWithOutput(t *testing.T, output io.Writer, width, height int) *tuiTestDriver {
 	t.Helper()
 	screen := tcell.NewSimulationScreen("UTF-8")
 	app := tview.NewApplication().SetScreen(screen)
-	screen.SetSize(160, 35)
+	screen.SetSize(width, height)
 	frames := make(chan string, 1)
 	app.SetAfterDrawFunc(func(screen tcell.Screen) {
 		var frame strings.Builder

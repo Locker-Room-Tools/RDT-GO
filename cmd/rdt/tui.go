@@ -58,7 +58,7 @@ func (ui *serviceTUI) run(out io.Writer) error {
 	return errors.Join(ui.result.err, err)
 }
 
-func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back func()) {
+func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back func()) *tview.Flex {
 	header := tview.NewTextView().SetText(title + "\nCompose: " + ui.paths.Output)
 	ui.status = tview.NewTextView()
 	footer := tview.NewTextView().SetText(keys)
@@ -74,6 +74,30 @@ func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back
 			return nil
 		}
 		return event
+	})
+	return layout
+}
+
+func (ui *serviceTUI) showWithTarget(title, keys string, body, focus tview.Primitive, back func()) {
+	layout := ui.show(title, keys+"   F2 Target", body, focus, back)
+	screenCapture := ui.app.GetInputCapture()
+	ui.app.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() != tcell.KeyF2 {
+			return screenCapture(event)
+		}
+		previousFocus, previousCapture := ui.app.GetFocus(), ui.app.GetInputCapture()
+		path := tview.NewTextView().SetWordWrap(false).SetText(ui.paths.Output)
+		path.SetDoneFunc(func(key tcell.Key) {
+			if key == tcell.KeyEscape {
+				ui.app.SetRoot(layout, true).SetFocus(previousFocus).SetInputCapture(previousCapture)
+			}
+		})
+		inspection := tview.NewFlex().SetDirection(tview.FlexRow).
+			AddItem(tview.NewTextView().SetText("Compose target"), 1, 0, false).
+			AddItem(path, 0, 1, true).
+			AddItem(tview.NewTextView().SetText("↑/↓ Scroll   Esc Back"), 1, 0, false)
+		ui.app.SetRoot(inspection, true).SetInputCapture(nil)
+		return nil
 	})
 }
 
@@ -143,7 +167,7 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 
 	form := tview.NewForm().SetItemPadding(0)
 	showForm := func() {
-		ui.show(id+" · Parameters", "Tab/Shift+Tab Move   Space Toggle   Enter Select   Esc Catalog", form, form, func() {
+		ui.showWithTarget(id+" · Parameters", "Tab/Shift+Tab Move   Space Toggle   Enter Select   Esc Catalog", form, form, func() {
 			ui.closePreset()
 			back()
 		})
@@ -286,7 +310,7 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) 
 	button := tview.NewFlex().AddItem(apply, 10, 0, false)
 	body := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(diff, 0, 1, true).AddItem(button, 1, 0, false)
-	ui.show(id+" · Preview", "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc Edit parameters", body, diff, func() {
+	ui.showWithTarget(id+" · Preview", "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc Edit parameters", body, diff, func() {
 		ui.finishPreview(false)
 		back()
 	})

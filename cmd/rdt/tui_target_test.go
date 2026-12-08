@@ -33,7 +33,7 @@ func TestServiceTUIComposeTargets(t *testing.T) {
 				t.Fatal(err)
 			}
 			var output bytes.Buffer
-			ui := startTUITestWithOutput(t, &output)
+			ui := startTUITestWithOutput(t, &output, 160, 35)
 			ui.waitFor("Presets · Built-in")
 			ui.openRedis()
 			ui.press(tcell.KeyBacktab, tcell.KeyEnter)
@@ -94,6 +94,53 @@ func TestServiceTUIComposeTargets(t *testing.T) {
 				t.Fatalf("expected only the added service in %s, got %q (%v)", path, got, err)
 			}
 		})
+	}
+}
+
+func TestServiceTUIInspectLongComposeTarget(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 160), "[red]"+strings.Repeat("b", 160))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	target, err := filepath.Abs("compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	ui := startTUITestWithOutput(t, &output, 80, 24)
+	inspect := func(screen string) {
+		t.Helper()
+		ui.press(tcell.KeyF2)
+		lines := strings.Split(ui.waitFor("Compose target"), "\n")
+		var path strings.Builder
+		for _, line := range lines[1:23] {
+			path.WriteString(strings.TrimRight(line, " "))
+		}
+		if path.String() != target {
+			t.Fatalf("%s target = %q, want %q", screen, path.String(), target)
+		}
+		ui.press(tcell.KeyEnter, tcell.KeyTab, tcell.KeyEscape)
+		if frame := ui.waitFor(screen); !strings.Contains(frame, "F2 Target") {
+			t.Fatalf("%s did not advertise F2", screen)
+		}
+	}
+
+	ui.waitFor("Presets · Built-in")
+	ui.openRedis()
+	ui.press(tcell.KeyBacktab, tcell.KeyBacktab)
+	inspect("redis · Parameters")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("redis · Preview")
+	ui.press(tcell.KeyTab)
+	inspect("redis · Preview")
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("expected target to be absent before apply, stat returned %v", err)
+	}
+	ui.press(tcell.KeyEnter)
+	ui.waitForExit()
+	if got := output.String(); got != "Applied changes to "+target+"\n" {
+		t.Fatalf("unexpected result %q", got)
 	}
 }
 
