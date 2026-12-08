@@ -6,7 +6,7 @@ RDT is a Go CLI for generating, previewing, and validating Docker Compose projec
 
 Use the [installation wizard](https://locker-room-tools.github.io/RDT-GO/#get-started) for Linux, macOS, or Windows to install `rdt` and choose the optional MCP adapter and local gRPC server.
 
-For manual installation, download the archive for your operating system and architecture from [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases). Verify it against `SHA256SUMS`, extract it, and put `rdt` (or `rdt.exe` on Windows) on your PATH.
+The [manual installation guide](https://locker-room-tools.github.io/RDT-GO/guide/install.html) covers selecting a release archive, verifying its checksum, and adding RDT to your PATH.
 
 ## Build from source
 

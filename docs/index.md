@@ -42,7 +42,7 @@ sh install.sh --mcp --grpc
 
 The wizard prints the destination. Add it to your PATH if needed and see [Integrations](guide/integrations.md) for how to configure the MCP client or start gRPC. To install into a different directory or pin a release, pass `--bin-dir` and `--version` in the shell or `-BinDir` and `-Version` in PowerShell.
 
-For manual installation, download the archive for your OS and CPU from [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases). You can also [build from source](https://github.com/Locker-Room-Tools/RDT-GO#build-from-source).
+Follow the [manual installation guide](guide/install.md) for release archive downloads and commands for your system. You can also [build from source](https://github.com/Locker-Room-Tools/RDT-GO#build-from-source).
 
 Run these commands in a directory where you want to generate or update `compose.yaml`.
 

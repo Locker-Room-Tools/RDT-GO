@@ -1,0 +1,133 @@
+---
+title: Manual installation
+---
+
+# Manual installation
+
+[Documentation home](../index.md)
+
+The [installation wizard](../index.md#get-started) can select and verify the archive for you. The steps below install the same release files by hand. Each archive contains the `rdt` CLI, the optional `rdt-mcp` adapter and `rdt-grpc` server, and the license and third-party notices.
+
+## Choose an archive
+
+Open [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases) and choose a version. Download the archive for your system and the `SHA256SUMS` file from the same release.
+
+| Operating system | Intel or AMD 64-bit | ARM64 |
+| --- | --- | --- |
+| Linux | `linux-amd64.tar.gz` | `linux-arm64.tar.gz` |
+| macOS | `darwin-amd64.tar.gz` | `darwin-arm64.tar.gz` |
+| Windows | `windows-x86_64.zip` (`windows-amd64.zip` in v0.1.0) | `windows-arm64.zip` |
+
+On Linux or macOS, run `uname -m` to see the architecture. On Windows, run `[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture` in PowerShell. On macOS, Apple silicon uses the `darwin-arm64` archive.
+
+## Linux and macOS
+
+Run the following commands in an empty download directory. This example uses `v0.1.0` for macOS on Apple silicon. Change `version` and `platform` to match the release asset you chose.
+
+```sh
+version=v0.1.0
+platform=darwin-arm64
+package="rdt-$version-$platform"
+archive="$package.tar.gz"
+release="https://github.com/Locker-Room-Tools/RDT-GO/releases/download/$version"
+curl -fLO "$release/$archive"
+curl -fLO "$release/SHA256SUMS"
+```
+
+Check the checksum for the downloaded archive. Continue when the tool prints `OK`.
+
+```sh
+awk -v file="$archive" '$2 == file || $2 == "./" file' SHA256SUMS > archive.sha256
+if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum -c archive.sha256
+else
+    shasum -a 256 -c archive.sha256
+fi
+```
+
+Extract the archive and copy the CLI and its notices into `~/.local/bin`, the wizard's default install directory.
+
+```sh
+tar -xzf "$archive"
+bin="$HOME/.local/bin"
+mkdir -p "$bin"
+install -m 755 "$package/rdt" "$bin/rdt"
+install -m 644 "$package/LICENSE" "$bin/rdt-LICENSE.txt"
+install -m 644 "$package/THIRD-PARTY-NOTICES.txt" "$bin/rdt-THIRD-PARTY-NOTICES.txt"
+```
+
+Run the command for each optional component you want. Copy the Protobuf contract with gRPC if you plan to generate client bindings.
+
+```sh
+install -m 755 "$package/rdt-mcp" "$bin/rdt-mcp"
+install -m 755 "$package/rdt-grpc" "$bin/rdt-grpc"
+install -m 644 "$package/rdt.proto" "$bin/rdt.proto"
+```
+
+Add the directory to your current terminal's PATH and verify the installation.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+rdt --version
+rdt preset list
+```
+
+To keep the PATH entry in new terminals, put the `export` line in your shell startup file, such as `~/.zshrc` for Zsh or `~/.bashrc` for Bash.
+
+## Windows PowerShell
+
+Run the following commands in an empty download directory. This example uses the Windows x86-64 asset from `v0.1.0`. Change `$version` and `$platform` to match the release asset you chose.
+
+```powershell
+$version = 'v0.1.0'
+$platform = 'windows-amd64'
+$package = "rdt-$version-$platform"
+$archive = "$package.zip"
+$release = "https://github.com/Locker-Room-Tools/RDT-GO/releases/download/$version"
+Invoke-WebRequest -UseBasicParsing -Uri "$release/$archive" -OutFile $archive
+Invoke-WebRequest -UseBasicParsing -Uri "$release/SHA256SUMS" -OutFile 'SHA256SUMS'
+```
+
+Check the downloaded ZIP against its entry in `SHA256SUMS`. Continue if verification succeeds.
+
+```powershell
+$escapedName = [regex]::Escape($archive)
+$records = @(Select-String -LiteralPath 'SHA256SUMS' -Pattern "^([0-9a-f]{64})\s+(?:\./)?${escapedName}$")
+if ($records.Count -ne 1 -or
+    (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $records[0].Matches[0].Groups[1].Value) {
+    throw "Checksum verification failed for $archive."
+}
+```
+
+Extract the archive and copy the CLI and its notices into `%LOCALAPPDATA%\RDT\bin`, the wizard's default install directory.
+
+```powershell
+Expand-Archive -LiteralPath $archive -DestinationPath .
+$bin = Join-Path $env:LOCALAPPDATA 'RDT\bin'
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+Copy-Item -LiteralPath (Join-Path $package 'rdt.exe') -Destination $bin
+Copy-Item -LiteralPath (Join-Path $package 'LICENSE') -Destination (Join-Path $bin 'rdt-LICENSE.txt')
+Copy-Item -LiteralPath (Join-Path $package 'THIRD-PARTY-NOTICES.txt') -Destination (Join-Path $bin 'rdt-THIRD-PARTY-NOTICES.txt')
+```
+
+Run the command for each optional component you want. Copy the Protobuf contract with gRPC if you plan to generate client bindings.
+
+```powershell
+Copy-Item -LiteralPath (Join-Path $package 'rdt-mcp.exe') -Destination $bin
+Copy-Item -LiteralPath (Join-Path $package 'rdt-grpc.exe') -Destination $bin
+Copy-Item -LiteralPath (Join-Path $package 'rdt.proto') -Destination $bin
+```
+
+Add the directory to your current PowerShell session's PATH and verify the installation.
+
+```powershell
+$env:Path = "$bin;$env:Path"
+rdt.exe --version
+rdt.exe preset list
+```
+
+To keep the PATH entry in new terminals, add `%LOCALAPPDATA%\RDT\bin` to your user `Path` under **Edit environment variables for your account**, then open a new terminal.
+
+## Try RDT
+
+Run `rdt add redis --dry-run` from your Compose project directory to preview file changes. Follow the [Compose workflows guide](compose.md) for additional commands or the [integration guide](integrations.md) to configure MCP or gRPC.
