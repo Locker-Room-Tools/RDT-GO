@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [dev, main]
+    branches: [dev, main, ci/windows-tui-lfatgo2f]
   workflow_call:
 
 permissions:
@@ -12,6 +12,7 @@ permissions:
 jobs:
   check:
     name: Quality checks
+    if: github.ref_name != 'ci/windows-tui-lfatgo2f'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -42,3 +43,25 @@ jobs:
             exit 1
           fi
           make check
+
+  windows-tui:
+    name: Windows terminal checks
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Test the TUI, wizard, and JSON
+        run: go test ./cmd/rdt -run '^Test(ServiceTUI|Run$|Wizard|JSON)'
+      - name: Check startup and cancellation in a Windows pseudoconsole
+        run: |
+          $binary = Join-Path $env:RUNNER_TEMP 'rdt-tui.exe'
+          go build -o $binary ./cmd/rdt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --only-binary=:all: pywinpty==3.1.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/smoke-tui-windows.py $binary

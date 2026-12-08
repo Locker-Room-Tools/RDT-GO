@@ -14,6 +14,7 @@ import (
 )
 
 const usage = `Usage:
+  rdt
   rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [[--set key=value]... | --params-stdin] [--dry-run]
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
@@ -39,6 +40,13 @@ func main() {
 }
 
 func run(args []string, input io.Reader, out io.Writer) error {
+	if len(args) == 0 {
+		if isTerminal(input) && isTerminal(out) {
+			return (&serviceTUI{}).run(out)
+		}
+		return helpResult{usage}.writeText(out)
+	}
+
 	jsonMode := len(args) > 0 && args[0] == "--json"
 	if jsonMode {
 		args = args[1:]
