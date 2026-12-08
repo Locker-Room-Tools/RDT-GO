@@ -1,0 +1,13 @@
+title: RDT Go
+description: Generate, preview, and validate Docker Compose projects with reusable service presets.
+theme: jekyll-theme-primer
+exclude:
+  - adrs
+  - development.md
+  - qa
+  - releases
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default

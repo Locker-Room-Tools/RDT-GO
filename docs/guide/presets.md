@@ -1,0 +1,95 @@
+---
+title: Preset catalog
+---
+
+# Preset catalog
+
+[Documentation home](../index.md)
+
+List the available preset IDs and see which parameters a preset accepts.
+
+```sh
+rdt preset list
+rdt preset show nginx-proxy
+```
+
+`list` prints one ID per line in alphabetical order. `show` reads the manifest and prints parameter types, required values, declared defaults, and integer bounds. A dash in the default column means the manifest declares no default. Secret defaults are redacted. Both commands work without a Compose project or Docker.
+
+The embedded catalog includes 35 presets.
+
+| Category | Presets |
+| --- | --- |
+| Web and proxies | `nginx-proxy`, `nginx-static`, `nginx-spa`, `apache-static`, `apache-php`, `traefik`, `caddy` |
+| Databases and caches | `postgres`, `mysql`, `mariadb`, `mssql`, `oracle`, `mongodb`, `redis`, `valkey`, `cassandra`, `influxdb` |
+| Search and logging | `elasticsearch`, `opensearch`, `logstash`, `filebeat`, `kibana`, `seq` |
+| Messaging and coordination | `kafka`, `rabbitmq`, `nats`, `zookeeper` |
+| Identity and monitoring | `keycloak`, `prometheus`, `grafana` |
+| Admin and testing | `pgadmin`, `phpmyadmin`, `kafka-ui`, `mongo-express`, `wiremock` |
+
+## Common presets
+
+Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Supply those values through the shell or your Compose environment when running Docker Compose. Nginx uses `upstream=app:8000` by default. Set `--set upstream=service:port` to target the service on your Compose network.
+
+| Preset | Storage and access defaults |
+| --- | --- |
+| `postgres` | Named data volume and loopback host port. |
+| `nginx-proxy` | Read-only config mount and a published HTTP port for proxy traffic. |
+| `caddy` | Reverse proxy on loopback HTTP by default. An explicit `domain` enables public HTTP and HTTPS. |
+| `mysql` | Named data volume, explicit root and application credentials, and network-only MySQL access by default. |
+| `redis` | AOF on a named volume. Access stays on the Compose network unless `publish=true` is set. This config assumes a trusted network. Configure Redis ACLs for shared networks. |
+| `prometheus` | Named data volume, read-only self-scrape config and loopback UI. Set `publish=false` for Compose-network-only access. |
+| `rabbitmq` | Named data volume and Compose-network-only AMQP. Use `publish=true` for loopback access. |
+| `nats` | Core NATS on the project network. Enable `jetstream=true` to store streams on a named volume. |
+| `wiremock` | Mock HTTP server with a generated `GET /hello` stub. Accessible on the project network by default. |
+
+Compose requires `RABBITMQ_USER` and `RABBITMQ_PASSWORD` when starting RabbitMQ in single-user development mode. To provision multiple users and vhosts, use `--set definitions_file=./rpc-definitions.json` and supply the file before starting the service. See the [RPC permissions example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/rabbitmq-rpc/README.md).
+
+MySQL initializes `MYSQL_DATABASE` and the application account `MYSQL_USER` using distinct `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` values provided through the Compose environment. Use the application account for requests from other containers. Set `publish=true` on MySQL, WireMock or NATS to publish its client port on loopback. WireMock and the generated NATS configuration assume a trusted project network. The NATS monitoring endpoint listens only on loopback inside its container.
+
+To try the proxy and test stub together:
+
+```sh
+rdt add wiremock
+rdt add caddy --set upstream=wiremock:8080
+docker compose up -d --wait
+curl http://127.0.0.1:8081/hello
+```
+
+Set `domain` to a public hostname to use Caddy's automatic HTTPS. Point its DNS records at the host and make TCP ports 80 and 443 reachable. Preserve the Caddy data volume across container recreation. When an editor replaces the mounted Caddyfile atomically, recreate the container to load the new inode. See [Caddy's automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https) and the [official image's bind-mount notes](https://hub.docker.com/_/caddy).
+
+## Starting services from presets
+
+These are single-node development configurations. Databases, brokers, and collectors in this section stay on the Compose network by default. Their optional host ports bind to loopback. Web services and admin UIs in this section publish on loopback by default. Use `--set publish=false` to disable publication or `--set port=...` to avoid collisions. Review authentication, transport security, storage and backups before sharing a deployment.
+
+Pass credentials through the Compose environment. Bootstrap credentials apply to new data volumes. Supply the following variables where relevant.
+
+| Preset | Compose environment |
+| --- | --- |
+| `mariadb` | `MARIADB_ROOT_PASSWORD`, `MARIADB_DATABASE`, `MARIADB_USER`, `MARIADB_PASSWORD` |
+| `mssql` | `MSSQL_SA_PASSWORD`, `MSSQL_ACCEPT_EULA=Y` after reviewing the SQL Server Developer license |
+| `oracle` | `ORACLE_PASSWORD`. Optionally set both `ORACLE_APP_USER` and `ORACLE_APP_PASSWORD`. |
+| `mongodb` | `MONGO_USER`, `MONGO_PASSWORD`, optional `MONGO_DB` |
+| `influxdb` | `INFLUXDB_USER`, `INFLUXDB_PASSWORD`, `INFLUXDB_ADMIN_TOKEN` |
+| `elasticsearch`, `opensearch` | `ELASTIC_PASSWORD` and `OPENSEARCH_PASSWORD`, respectively |
+| `kibana` | `KIBANA_SYSTEM_PASSWORD`, `KIBANA_ENCRYPTION_KEY` (at least 32 characters) |
+| `keycloak` | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`, and the three `POSTGRES_*` variables listed above |
+| `grafana`, `pgadmin` | `GRAFANA_USER` and `GRAFANA_PASSWORD`, or `PGADMIN_EMAIL` and `PGADMIN_PASSWORD`, respectively |
+| `mongo-express` | `MONGO_URL` (for example `mongodb://USER:URL_ENCODED_PASSWORD@mongodb:27017/?authSource=admin`), `MONGO_EXPRESS_USER`, `MONGO_EXPRESS_PASSWORD` |
+| `seq` | `SEQ_ADMIN_PASSWORD`, `SEQ_ACCEPT_EULA=Y` after reviewing the Seq license |
+
+- Static web presets generate example content in `site_dir`. `nginx-spa` falls back to `index.html`. Traefik routes to `upstream` using a generated file and runs without a Docker socket mount.
+- Kafka uses KRaft standalone. Set `internal_port=29092` to move Compose-network clients to `kafka:29092`. The default internal port is 9092. Kafka UI starts read-only and defaults to `bootstrap_servers=kafka:9092`. Set `bootstrap_servers` to match a custom internal port. When `publish=true`, host clients connect at `localhost:<port>`. Port 9093 belongs to the controller and publishing also reserves port 9094 inside the container. ZooKeeper is available as a standalone service.
+- Keycloak uses PostgreSQL in development mode. Start PostgreSQL first or use `db_host` and `db_port` to point it at another instance. For phpMyAdmin, `db_host` defaults to `mysql`. For Grafana, `prometheus_url` defaults to `http://prometheus:9090`.
+- Elasticsearch uses authenticated HTTP for the local stack. Create the [Kibana service account password](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/built-in-users.html) for `kibana_system` before starting Kibana. OpenSearch uses its demo TLS certificates and may need a [host setting for memory maps](https://docs.opensearch.org/2.19/install-and-configure/install-opensearch/docker/).
+- Logstash listens for Beats and writes to stdout by default. With `elasticsearch_url`, set `LOGSTASH_ELASTICSEARCH_USER` and `LOGSTASH_ELASTICSEARCH_PASSWORD` for an account authorized to write to the destination.
+- Filebeat reads `*.log` from `logs_dir` and defaults to console output. Set `logstash_address=logstash:5044` or `elasticsearch_url=http://elasticsearch:9200`. Logstash takes precedence if both are set. Direct Elasticsearch output requires `FILEBEAT_ELASTICSEARCH_USER` and `FILEBEAT_ELASTICSEARCH_PASSWORD`. The generated development setup mounts its own config read-only and lets Filebeat load it with the generating user's file ownership.
+- Default SQL Server and Oracle XE images target Linux x86-64. An Oracle Free image on ARM64 uses different service names and requires compatible client settings. [SQL Server container support](https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-docker-container-deployment?view=sql-server-ver16), [Oracle XE image support](https://github.com/gvenzl/oci-oracle-xe#oracle-xe-on-apple-m-chips).
+
+Try Traefik with the Nginx SPA in a new project.
+
+```sh
+rdt add nginx-spa --set publish=false --set site_dir=./ui/site
+rdt add traefik --set upstream=nginx-spa:80 --set port=8080
+docker compose up -d --wait
+curl http://127.0.0.1:8080/a/client/route
+```

@@ -1,0 +1,92 @@
+---
+title: Compose workflows
+---
+
+# Compose workflows
+
+[Documentation home](../index.md)
+
+## Add a service
+
+Preview the generated files, then apply the same command to write them.
+
+```sh
+rdt add redis -f compose.yaml --dry-run
+rdt add redis -f compose.yaml
+```
+
+The default Compose file is `compose.yaml` in the current directory. With `-f`, the file's parent directory must exist and becomes the project root. RDT adds entries to existing YAML mappings, and refuses to overwrite a service, shared Compose resource, or generated artifact. Symlinks in artifact paths and a symlink at the Compose file are refused.
+
+## Add to a Compose override
+
+```sh
+rdt add redis --base compose.yaml -f compose.dev.yaml --dry-run
+rdt add redis --base compose.yaml -f compose.dev.yaml
+docker compose -f compose.yaml -f compose.dev.yaml config --quiet
+```
+
+`--base` takes an existing regular file and requires an explicit `-f` override path in the same directory. RDT checks both files for service and resource-name conflicts and writes only the override and any generated artifacts. Keep the base first when invoking Compose so that relative paths resolve against the project directory.
+
+Compose files using top-level `include` need a separate workflow because they can introduce service and resource names from other files.
+
+## Override an existing service
+
+For a service named `app` in the base file:
+
+```sh
+rdt compose override app --base compose.yaml -f compose.prod.yaml \
+  --image nginx:alpine --clear-ports --dry-run
+rdt compose override app --base compose.yaml -f compose.prod.yaml \
+  --image nginx:alpine --clear-ports
+docker compose -f compose.yaml -f compose.prod.yaml config --quiet
+```
+
+Supply either or both options. `--image` writes a literal image reference. Choose an image compatible with the service's configuration and data volumes. `--clear-ports` emits `ports: !reset []` so Compose removes published ports even when the base declares them. RDT preserves other fields already present in the override and reports a conflict by default if it already defines a requested field.
+
+Use `--replace` to update explicitly defined fields for the selected service. RDT refuses fields inherited through a YAML merge or shared through an alias. Preview the update with `--dry-run` and rerun without it to apply.
+
+```sh
+rdt compose override app --base compose.yaml -f compose.prod.yaml \
+  --image nginx:stable-alpine --replace --dry-run
+```
+
+## Add a preset interactively
+
+```sh
+rdt wizard redis
+rdt wizard example-web --preset-dir ./examples/presets -f example.yaml
+rdt wizard redis --base compose.yaml -f compose.dev.yaml
+```
+
+The wizard prompts for parameters in alphabetical order using the selected manifest's types, defaults and integer bounds. Press Enter to keep a default. An optional parameter with no default uses its type's zero value. Use a JSON-quoted string such as `""` to explicitly supply an empty string. A terminal hides input for secret parameters, and the preview applies the same redaction as `rdt add --dry-run`.
+
+Review the planned file changes and enter `y` or `yes` to apply them. Any other confirmation, end of input or Ctrl+C at a terminal prompt cancels. Scripts can use `rdt --json add --params-stdin`.
+
+## Check a Compose project
+
+```sh
+rdt compose check -f compose.yaml -f compose.dev.yaml --env-file .env.dev
+rdt --json compose check -f compose.yaml -f compose.dev.yaml --env-file .env.dev
+```
+
+Supply one or more local Compose files in merge order. The optional `--env-file` is passed to Docker Compose for interpolation. Without that flag, Compose uses its usual environment lookup. The check runs `docker compose config --quiet`. It reads the project and works without a running Docker daemon.
+
+RDT treats unset variable warnings as failures, including warnings from older generated files that Compose would otherwise accept. Defaults in expressions such as `${PORT:-8080}` still work. New Postgres presets declare `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` as required at Compose time. The check reports the missing names Compose identifies, which can stop after the first required-variable error. Neither the resolved model nor raw Compose diagnostics are returned.
+
+For a recognized `depends_on` error, RDT explains the problem using the field path `services.<service>.depends_on`. Other invalid configurations can receive a generic error.
+
+## Remove a service
+
+```sh
+rdt remove cache -f compose.yaml --dry-run
+rdt remove cache -f compose.yaml
+rdt --json remove cache --base compose.yaml -f compose.dev.yaml --dry-run
+```
+
+`remove` deletes an explicit service entry from the selected Compose file. The base path provides context when the selected file is an override. A service defined in the base can still be present after removing its override entry. With a single file, the reported model covers that file. With a base and an override, it covers those two inputs.
+
+The preview redacts existing text and reports services whose direct `depends_on` declarations still reference the selected service. Apply changes only the selected Compose file. Dependency declarations, generated files, environment files, named volume declarations, containers and data stay in place. The command rejects layouts it cannot safely edit, including top-level Compose includes and service anchors that other entries use.
+
+## File writes and recovery
+
+RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.

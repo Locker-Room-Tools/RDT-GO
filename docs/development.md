@@ -1,0 +1,61 @@
+# Development and releases
+
+Build with the Go toolchain declared in [go.mod](../go.mod).
+Run `make build` for the CLI and `make build-mcp build-grpc` for the optional integration binaries. The binaries are written to `bin/`.
+
+## Documentation
+
+Edit the [documentation home](index.md) and its guides in `docs/guide/`. GitHub Pages builds them from `main` when documentation changes are merged.
+Record architectural decisions in [`docs/adrs/`](adrs/), keep QA reports in [`docs/qa/`](qa/), and write versioned release notes in [`docs/releases/`](releases/).
+
+## Publish a release
+
+Add release notes at `docs/releases/vMAJOR.MINOR.PATCH.md` and merge them into `main`. Tag the release commit and push the tag to GitHub. The following commands publish `v0.1.0` from its release commit.
+
+```sh
+git tag -a v0.1.0 -m "RDT v0.1.0"
+git push origin v0.1.0
+```
+
+GitHub Actions runs `make check`, builds the archives, verifies their checksums, and publishes them with the version's release notes in [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases).
+
+To package the same version locally, choose a new output directory.
+
+```sh
+sh scripts/package-release.sh v0.1.0 dist/v0.1.0
+```
+
+The script creates archives for Linux, macOS and Windows on amd64 and arm64. Each contains `rdt`, `rdt-mcp`, `rdt-grpc`, the gRPC contract, the license, release notes and third-party notices. Use `SHA256SUMS` to verify the archives. The binaries report the archive version with `--version`.
+
+## Verify locally
+
+```sh
+make check
+npx --yes --package=@fission-ai/openspec@2.3.0 openspec validate bootstrap-go-preset-engine --strict
+```
+
+The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% statement coverage excluding generated Protobuf bindings, and reachable Go vulnerabilities via govulncheck. The smoke test runs the compiled CLI with an empty environment and validates generated files when Docker Compose is installed. Developer checks can download tools and vulnerability data. The executable does not download tools at runtime.
+
+`make smoke` uses the compiled CLI with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files. `make mcp-smoke` exercises the compiled MCP adapter over stdio with a temporary local catalog and project. `make grpc-smoke` exercises the compiled gRPC server using a generated Go client over loopback. `make check` runs all three smoke tests.
+
+Pull requests, pushes to `dev` and `main`, and release tags run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in the [CI workflow](../.github/workflows/ci.yml). Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
+
+`make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite exercises Postgres, Redis, Prometheus, RabbitMQ, the Caddy and WireMock pair, MySQL and Core NATS with JetStream. It also checks the Nginx and Apache sites, SPA routing through Traefik, a MariaDB application query, and persistence across Kafka and Valkey restarts. Docker may pull the images. Use `RDT_TEST_<SERVICE>_IMAGE` to select an image or mirror. For example, set `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`.
+
+Run the additional catalog smoke tests sequentially with `./scripts/runtime-remaining.sh`. Pass preset IDs to rerun selected cases. Each test starts its required dependency in an isolated Compose project, binds HTTP probes to a temporary loopback port, and removes its containers and volumes before continuing. The script prints the location of its TSV summary and per-preset logs. It accepts the same `RDT_TEST_<SERVICE>_IMAGE` overrides as the runtime suite. Set `MSSQL_ACCEPT_EULA=Y` and `SEQ_ACCEPT_EULA=Y` only after accepting the respective licenses. The SQL Server and Oracle XE cases request Linux amd64, which may require emulation on an ARM64 Docker host.
+
+To run the Linux executable in a scratch container with networking disabled, use the commands below on an arm64 Docker host. Set `GOARCH=amd64` for an x86-64 Docker host.
+
+```sh
+scratch=$(mktemp -d)
+mkdir "$scratch/image" "$scratch/project"
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o "$scratch/image/rdt" ./cmd/rdt
+printf 'FROM scratch\nCOPY rdt /rdt\nENTRYPOINT ["/rdt"]\n' > "$scratch/image/Dockerfile"
+image=$(docker build --network=none --quiet "$scratch/image")
+docker run --rm --network=none --read-only \
+  --mount "type=bind,src=$PWD/examples/presets,dst=/presets,readonly" \
+  --mount "type=bind,src=$scratch/project,dst=/project" \
+  "$image" add example-web --preset-dir /presets -f /project/compose.yaml --set config_dir=./custom
+test -s "$scratch/project/custom/default.conf"
+docker compose -f "$scratch/project/compose.yaml" config --quiet
+```
