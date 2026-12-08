@@ -86,6 +86,8 @@ func TestServiceTUIComposeTargets(t *testing.T) {
 				ui.waitFor("redis · Preview")
 			}
 			ui.press(tcell.KeyTab, tcell.KeyEnter)
+			ui.waitFor("Applied redis.")
+			ui.press(tcell.KeyEscape)
 			ui.waitForExit()
 			if got := output.String(); got != "Applied changes to "+path+"\n" {
 				t.Fatalf("unexpected result %q", got)
@@ -154,6 +156,8 @@ func TestServiceTUIInspectLongComposeTarget(t *testing.T) {
 		t.Fatalf("expected target to be absent before apply, stat returned %v", err)
 	}
 	ui.press(tcell.KeyEnter)
+	ui.waitFor("Applied redis.")
+	ui.press(tcell.KeyEscape)
 	ui.waitForExit()
 	if got := output.String(); got != "Applied changes to "+target+"\n" {
 		t.Fatalf("unexpected result %q", got)
