@@ -44,6 +44,8 @@ The wizard prints the destination. Add it to your PATH if needed and see [Integr
 
 Follow the [manual installation guide](guide/install.md) for release archive downloads and commands for your system. You can also [build from source](https://github.com/Locker-Room-Tools/RDT-GO#build-from-source).
 
+See [Uninstall](guide/install.md#uninstall) to remove a single portable component or the full installation.
+
 Run these commands in a directory where you want to generate or update `compose.yaml`.
 
 ```sh

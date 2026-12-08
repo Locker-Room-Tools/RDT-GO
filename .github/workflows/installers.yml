@@ -3,14 +3,24 @@ name: Installers
 on:
   pull_request:
     paths:
+      - api/rdt/v1/rdt.proto
+      - cmd/rdt/**
+      - go.mod
+      - go.sum
       - scripts/install.sh
       - scripts/install.ps1
+      - scripts/installers.go
       - .github/workflows/installers.yml
   push:
     branches: [main]
     paths:
+      - api/rdt/v1/rdt.proto
+      - cmd/rdt/**
+      - go.mod
+      - go.sum
       - scripts/install.sh
       - scripts/install.ps1
+      - scripts/installers.go
       - .github/workflows/installers.yml
 
 permissions:
@@ -25,6 +35,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - name: Install RDT and optional components
         shell: bash
         run: |
@@ -40,6 +53,66 @@ jobs:
           test "$("$bin_dir/rdt-grpc" --version)" = "rdt-grpc v0.1.0"
           test -s "$bin_dir/rdt.proto"
           test ! -e "$bin_dir/.rdt-install"
+      - name: Uninstall components and the full installation
+        shell: bash
+        run: |
+          bin_dir="$RUNNER_TEMP/rdt installer/bin"
+          cli="$RUNNER_TEMP/rdt-cli"
+          go build -o "$cli" ./cmd/rdt
+          printf 'services: {}\n' > "$bin_dir/compose.yaml"
+          printf 'custom config\n' > "$bin_dir/rdt.yaml"
+          printf 'unrelated\n' > "$bin_dir/keep.txt"
+
+          "$cli" uninstall rdt-mcp --bin-dir "$bin_dir"
+          test ! -e "$bin_dir/rdt-mcp"
+          test "$("$bin_dir/rdt" --version)" = "rdt v0.1.0"
+          test "$("$bin_dir/rdt-grpc" --version)" = "rdt-grpc v0.1.0"
+          test -s "$bin_dir/rdt-LICENSE.txt"
+          test -s "$bin_dir/rdt-THIRD-PARTY-NOTICES.txt"
+
+          export HOME="$RUNNER_TEMP/rdt uninstall home"
+          default_bin="$HOME/.local/bin"
+          mkdir -p "$default_bin"
+          cp "$cli" "$default_bin/rdt"
+          cp "$bin_dir"/rdt-grpc "$bin_dir"/rdt-*.txt "$default_bin/"
+          cp api/rdt/v1/rdt.proto "$default_bin/rdt.proto"
+          "$default_bin/rdt" uninstall all
+          test -d "$default_bin"
+          test -z "$(ls -A "$default_bin")"
+
+          sh scripts/install.sh --uninstall rdt-grpc --bin-dir "$bin_dir"
+          test ! -e "$bin_dir/rdt-grpc"
+          test ! -e "$bin_dir/rdt.proto"
+          test -s "$bin_dir/rdt-LICENSE.txt"
+          "$cli" uninstall all --bin-dir "$bin_dir"
+          sh scripts/install.sh --uninstall rdt --bin-dir "$bin_dir"
+          test ! -e "$bin_dir/rdt"
+          test ! -e "$bin_dir/rdt-LICENSE.txt"
+          test ! -e "$bin_dir/rdt-THIRD-PARTY-NOTICES.txt"
+          test ! -e "$bin_dir/.rdt-install"
+          test "$(cat "$bin_dir/compose.yaml")" = 'services: {}'
+          test "$(cat "$bin_dir/rdt.yaml")" = 'custom config'
+          test "$(cat "$bin_dir/keep.txt")" = unrelated
+
+          cp api/rdt/v1/rdt.proto "$bin_dir/rdt.proto"
+          cp LICENSE "$bin_dir/rdt-LICENSE.txt"
+          touch "$bin_dir/rdt-grpc.exe"
+          "$cli" uninstall all --bin-dir "$bin_dir"
+          cmp api/rdt/v1/rdt.proto "$bin_dir/rdt.proto"
+          cmp LICENSE "$bin_dir/rdt-LICENSE.txt"
+          rm "$bin_dir/rdt-grpc.exe"
+
+          ln -s "$bin_dir/keep.txt" "$bin_dir/rdt-mcp"
+          printf '\n// Local additions.\n' >> "$bin_dir/rdt.proto"
+          cp "$bin_dir/rdt.proto" "$RUNNER_TEMP/rdt-modified.proto"
+          if "$cli" uninstall all --bin-dir "$bin_dir"; then
+            echo 'Expected conflicts with the link and custom proto file.'
+            exit 1
+          fi
+          test -L "$bin_dir/rdt-mcp"
+          test "$(cat "$bin_dir/keep.txt")" = unrelated
+          cmp "$RUNNER_TEMP/rdt-modified.proto" "$bin_dir/rdt.proto"
+          test ! -e "$bin_dir/.rdt-install"
 
   powershell:
     name: Windows PowerShell installer
@@ -49,6 +122,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - name: Install RDT and optional components
         shell: powershell
         run: |
@@ -64,3 +140,100 @@ jobs:
           if ((& (Join-Path $binDir 'rdt-grpc.exe') --version) -ne 'rdt-grpc v0.1.0' -or
               !(Test-Path (Join-Path $binDir 'rdt.proto')) -or
               (Test-Path (Join-Path $binDir '.rdt-install'))) { throw 'Expected a complete gRPC install.' }
+      - name: Uninstall components and retry locked executables
+        shell: powershell
+        run: |
+          $binDir = Join-Path $env:RUNNER_TEMP 'rdt installer\bin'
+          $cli = Join-Path $env:RUNNER_TEMP 'rdt-cli.exe'
+          go build -o $cli ./cmd/rdt
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to build the CLI.' }
+          Set-Content -LiteralPath (Join-Path $binDir 'compose.yaml') -Value 'services: {}'
+          Set-Content -LiteralPath (Join-Path $binDir 'rdt.yaml') -Value 'custom config'
+          Set-Content -LiteralPath (Join-Path $binDir 'keep.txt') -Value 'unrelated'
+
+          & $cli uninstall rdt-mcp --bin-dir $binDir
+          if ($LASTEXITCODE -ne 0 -or
+              (Test-Path -LiteralPath (Join-Path $binDir 'rdt-mcp.exe')) -or
+              (& (Join-Path $binDir 'rdt.exe') --version) -ne 'rdt v0.1.0' -or
+              (& (Join-Path $binDir 'rdt-grpc.exe') --version) -ne 'rdt-grpc v0.1.0' -or
+              !(Test-Path -LiteralPath (Join-Path $binDir 'rdt-LICENSE.txt')) -or
+              !(Test-Path -LiteralPath (Join-Path $binDir 'rdt-THIRD-PARTY-NOTICES.txt'))) {
+              throw 'Expected only the MCP adapter to be removed.'
+          }
+
+          $grpc = Join-Path $binDir 'rdt-grpc.exe'
+          $proto = Join-Path $binDir 'rdt.proto'
+          $contract = [System.IO.File]::ReadAllBytes($proto)
+          $handle = [System.IO.File]::Open($grpc, 'Open', 'Read', 'None')
+          try {
+              $failure = $null
+              try {
+                  & ./scripts/install.ps1 -Uninstall rdt-grpc -BinDir $binDir
+              } catch {
+                  $failure = $_.Exception.Message
+              }
+              if (!$failure -or !$failure.Contains($grpc) -or !(Test-Path -LiteralPath $proto)) {
+                  throw 'Expected the locked executable to be reported and its companion preserved.'
+              }
+          } finally {
+              $handle.Dispose()
+          }
+
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'rdt uninstall home'
+          $defaultBin = Join-Path $env:LOCALAPPDATA 'RDT\bin'
+          New-Item -ItemType Directory -Path $defaultBin | Out-Null
+          $defaultCli = Join-Path $defaultBin 'rdt.exe'
+          Copy-Item -LiteralPath $cli -Destination $defaultCli
+          foreach ($name in 'rdt-grpc.exe', 'rdt.proto', 'rdt-LICENSE.txt', 'rdt-THIRD-PARTY-NOTICES.txt') {
+              Copy-Item -LiteralPath (Join-Path $binDir $name) -Destination $defaultBin
+          }
+          $errors = Join-Path $env:RUNNER_TEMP 'rdt-uninstall-errors.txt'
+          $process = Start-Process -FilePath $defaultCli -ArgumentList 'uninstall', 'all' -NoNewWindow -Wait -PassThru -RedirectStandardError $errors
+          if ($process.ExitCode -eq 0 -or !(Get-Content -LiteralPath $errors -Raw).Contains($defaultCli) -or
+              !(Test-Path -LiteralPath (Join-Path $defaultBin 'rdt-LICENSE.txt')) -or
+              (Test-Path -LiteralPath (Join-Path $defaultBin 'rdt-grpc.exe'))) {
+              throw 'Expected the running CLI to be reported and the unlocked server to be removed.'
+          }
+          & ./scripts/install.ps1 -Uninstall all
+          if (!(Test-Path -LiteralPath $defaultBin -PathType Container) -or @(Get-ChildItem -LiteralPath $defaultBin -Force).Count) {
+              throw 'Expected the default installation to be empty after retry.'
+          }
+
+          & ./scripts/install.ps1 -Uninstall rdt -BinDir $binDir
+          if ((Test-Path -LiteralPath (Join-Path $binDir 'rdt.exe')) -or
+              !(Test-Path -LiteralPath $grpc) -or !(Test-Path -LiteralPath $proto) -or
+              !(Test-Path -LiteralPath (Join-Path $binDir 'rdt-LICENSE.txt'))) {
+              throw 'Expected the CLI to be removed and gRPC and notices retained.'
+          }
+          & ./scripts/install.ps1 -Uninstall all -BinDir $binDir
+          & ./scripts/install.ps1 -Uninstall rdt-grpc -BinDir $binDir
+          $remaining = @(Get-ChildItem -LiteralPath $binDir -Force | Sort-Object Name | ForEach-Object Name)
+          if (($remaining -join ',') -ne 'compose.yaml,keep.txt,rdt.yaml' -or
+              (Get-Content -LiteralPath (Join-Path $binDir 'compose.yaml')) -ne 'services: {}' -or
+              (Get-Content -LiteralPath (Join-Path $binDir 'rdt.yaml')) -ne 'custom config' -or
+              (Get-Content -LiteralPath (Join-Path $binDir 'keep.txt')) -ne 'unrelated') {
+              throw 'Expected only the user files to remain.'
+          }
+
+          $unixGrpc = Join-Path $binDir 'rdt-grpc'
+          $license = Join-Path $binDir 'rdt-LICENSE.txt'
+          [System.IO.File]::WriteAllBytes($proto, $contract)
+          Set-Content -LiteralPath $unixGrpc -Value 'Unix fixture'
+          Set-Content -LiteralPath $license -Value 'license fixture'
+          & ./scripts/install.ps1 -Uninstall all -BinDir $binDir
+          if (!(Test-Path -LiteralPath $proto) -or !(Test-Path -LiteralPath $license)) {
+              throw 'Expected gRPC for the other platform to retain the contract and notices.'
+          }
+          Remove-Item -LiteralPath $unixGrpc
+
+          Add-Content -LiteralPath $proto -Value '// Local additions.'
+          $modifiedHash = (Get-FileHash -LiteralPath $proto).Hash
+          $failure = $null
+          try {
+              & ./scripts/install.ps1 -Uninstall rdt-grpc -BinDir $binDir
+          } catch {
+              $failure = $_.Exception.Message
+          }
+          if (!$failure -or !$failure.Contains($proto) -or (Get-FileHash -LiteralPath $proto).Hash -ne $modifiedHash) {
+              throw 'Expected the modified RDT contract to be reported and preserved.'
+          }
