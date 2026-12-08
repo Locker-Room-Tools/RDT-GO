@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 
 	"rdt/internal/add"
 )
@@ -103,11 +105,19 @@ type networkListResult struct {
 
 func (r networkListResult) writeText(out io.Writer) error {
 	for _, name := range r.Networks {
-		if _, err := fmt.Fprintln(out, name); err != nil {
+		if _, err := fmt.Fprintln(out, networkLabel(name)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func networkLabel(name string) string {
+	quoted := strconv.Quote(name)
+	if strings.TrimSpace(name) == name && quoted[1:len(quoted)-1] == name {
+		return name
+	}
+	return quoted
 }
 
 func mutationResult(result add.ChangeResult, err error) (commandResult, error) {

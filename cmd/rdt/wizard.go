@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"golang.org/x/term"
@@ -157,7 +158,7 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		if _, err := fmt.Fprintf(out, "Declared Compose networks %q\n", networks); err != nil {
 			return err
 		}
-		answer, err := read("Network (blank for preset default) ", false)
+		answer, err := read("Network (name or quoted entry, blank for preset default) ", false)
 		if errors.Is(err, io.EOF) {
 			return wizardCanceled(out)
 		}
@@ -165,6 +166,12 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 			return errors.New("cannot read the Compose network")
 		}
 		network = answer
+		for _, name := range networks {
+			if strconv.Quote(name) == answer {
+				network = name
+				break
+			}
+		}
 	}
 
 	result, err := add.RunConfirmed(paths, loaded, overrides, network, func(plan add.ChangeResult) (bool, error) {

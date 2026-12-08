@@ -319,9 +319,14 @@ func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, back fu
 		return
 	}
 	list := tview.NewList().ShowSecondaryText(false)
-	list.AddItem("Preset default", "", 0, nil)
+	const defaultLabel = "Preset default"
+	list.AddItem(defaultLabel, "", 0, nil)
 	for _, name := range networks {
-		list.AddItem(tview.Escape(fmt.Sprintf("%q", name)), "", 0, nil)
+		label := networkLabel(name)
+		if label == defaultLabel {
+			label = fmt.Sprintf("%q", name)
+		}
+		list.AddItem(tview.Escape(label), "", 0, nil)
 	}
 	list.SetSelectedFunc(func(index int, _, _ string, _ rune) {
 		var network string
