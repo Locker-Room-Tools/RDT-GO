@@ -162,8 +162,8 @@ func startTUITest(t *testing.T) *tuiTestDriver {
 		width, height := screen.Size()
 		for y := range height {
 			for x := range width {
-				r, _, _, _ := screen.GetContent(x, y)
-				frame.WriteRune(r)
+				cell, _, _ := screen.Get(x, y)
+				frame.WriteString(cell)
 			}
 			frame.WriteByte('\n')
 		}
