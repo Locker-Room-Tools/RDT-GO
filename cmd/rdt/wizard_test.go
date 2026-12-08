@@ -87,7 +87,7 @@ parameters:
 
 		var out bytes.Buffer
 		answers := strings.NewReader("\r\r\r" + secret + "\x03")
-		if err := configureTerminalPreset(add.ComposeFiles{Output: target}, loaded, answers, &out); err != nil {
+		if err := configureTerminalPreset(add.ComposeFiles{Output: target}, loaded, answers, &out, false); err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(out.String(), secret) || !strings.Contains(out.String(), "Canceled.") {
