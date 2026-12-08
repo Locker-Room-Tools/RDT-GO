@@ -10,7 +10,7 @@ RDT Go needs a documentation site with installation, Compose workflows, and inte
 
 Keep the guides with the implementation in RDT Go. Publish `docs/` from `main` using GitHub Pages and its built-in Jekyll build. Keep architecture decisions, contributor instructions, QA reports, and release notes in the repository. The Pages configuration excludes them from the site.
 
-The version-tag workflow publishes binary archives, checksums, and versioned release notes. The packaging script selects the files for each binary archive explicitly. Git export attributes also omit the site sources from generated source archives.
+The manually triggered release workflow publishes binary archives, checksums, and versioned release notes. The packaging script selects the files for each binary archive explicitly. Git export attributes also omit the site sources from generated source archives.
 
 ## Consequences
 

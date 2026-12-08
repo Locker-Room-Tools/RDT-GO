@@ -10,14 +10,13 @@ Record architectural decisions in [`docs/adrs/`](adrs/), keep QA reports in [`do
 
 ## Publish a release
 
-Add release notes at `docs/releases/vMAJOR.MINOR.PATCH.md` and merge them into `main`. Tag the release commit and push the tag to GitHub. The following commands publish `v0.1.0` from its release commit.
+Add release notes at `docs/releases/vMAJOR.MINOR.PATCH.md` and merge them into `main`. Open the [Release workflow](https://github.com/Locker-Room-Tools/RDT-GO/actions/workflows/release.yml), select **Run workflow**, choose `main`, and enter the version. The GitHub CLI can start the same workflow.
 
 ```sh
-git tag -a v0.1.0 -m "RDT v0.1.0"
-git push origin v0.1.0
+gh workflow run release.yml --ref main -f version=v0.1.0
 ```
 
-GitHub Actions runs `make check`, builds the archives, verifies their checksums, and publishes them with the version's release notes in [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases).
+GitHub Actions runs `make check` on the selected commit, builds the archives, and verifies their checksums. It then tags that commit and publishes the archives with the version's release notes in [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases).
 
 To package the same version locally, choose a new output directory.
 
@@ -38,7 +37,7 @@ The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% sta
 
 `make smoke` uses the compiled CLI with an empty `PATH` to generate the full catalog. When the Docker Compose CLI is available, the test also validates the generated files. `make mcp-smoke` exercises the compiled MCP adapter over stdio with a temporary local catalog and project. `make grpc-smoke` exercises the compiled gRPC server using a generated Go client over loopback. `make check` runs all three smoke tests.
 
-Pull requests, pushes to `dev` and `main`, and release tags run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in the [CI workflow](../.github/workflows/ci.yml). Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
+Pull requests, pushes to `dev` and `main`, and manual releases from `main` run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in the [CI workflow](../.github/workflows/ci.yml). Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
 
 `make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite exercises Postgres, Redis, Prometheus, RabbitMQ, the Caddy and WireMock pair, MySQL and Core NATS with JetStream. It also checks the Nginx and Apache sites, SPA routing through Traefik, a MariaDB application query, and persistence across Kafka and Valkey restarts. Docker may pull the images. Use `RDT_TEST_<SERVICE>_IMAGE` to select an image or mirror. For example, set `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`.
 
