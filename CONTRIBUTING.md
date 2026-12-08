@@ -1,0 +1,21 @@
+# Contributing to RDT Go
+
+For bug reports, include the RDT version, operating system, command, and steps to reproduce the problem. Remove credentials and other sensitive values from logs and Compose files before sharing them.
+
+Report vulnerabilities privately using the [security policy](SECURITY.md).
+
+## Develop and test
+
+Use the Go toolchain declared in [go.mod](go.mod). Run the project's checks before opening a pull request.
+
+```sh
+make check
+```
+
+With Docker Compose installed, run `RDT_REQUIRE_COMPOSE=1 make check` to require the Compose validation steps used in CI. See the [development guide](docs/development.md) for additional commands and release instructions.
+
+## Open a pull request
+
+Create a branch from `main` in the repository or your fork, then open a pull request targeting `main`.
+
+Describe what changed, why it was needed, and how you verified it. Update the [user guides](docs/guide/) when a change affects how people use RDT.
