@@ -45,6 +45,7 @@ type ChangeResult struct {
 	Files      []FileChange `json:"files"`
 	Diff       string       `json:"diff,omitempty"`
 	Network    string       `json:"network,omitempty"`
+	DataMount  *DataMount   `json:"data_mount,omitempty"`
 }
 
 // FileChange identifies an affected file relative to the project directory.
@@ -53,7 +54,7 @@ type FileChange struct {
 	Action string `json:"action"`
 }
 
-func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, network string, dryRun, secret bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, options Options, dryRun, secret bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	var diff bytes.Buffer
 	if dryRun || confirm != nil {
 		target := project.target
@@ -62,10 +63,10 @@ func finishChange(project composeProject, outputPath string, merged []byte, edit
 			writeDiff(&diff, file.Path, nil, []composeEdit{{data: file.Data}}, false, secret)
 		}
 	}
-	return finishProjectChange(project, outputPath, merged, files, network, dryRun, secret, diff.String(), confirm)
+	return finishProjectChange(project, outputPath, merged, files, options, dryRun, secret, diff.String(), confirm)
 }
 
-func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, network string, dryRun, secret bool, diff string, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, options Options, dryRun, secret bool, diff string, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	target := project.target
 	action := "create"
 	if target.info != nil {
@@ -74,7 +75,10 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 	result := ChangeResult{
 		ProjectDir: filepath.ToSlash(filepath.Dir(filepath.Clean(outputPath))),
 		Files:      make([]FileChange, 0, len(files)+1),
-		Network:    network,
+		Network:    options.Network,
+	}
+	if options.Mount.Kind != "" {
+		result.DataMount = &options.Mount
 	}
 	result.Files = append(result.Files, FileChange{Path: target.name, Action: action})
 	for _, file := range files {

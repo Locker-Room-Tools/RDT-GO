@@ -95,8 +95,17 @@ func (r changeResult) writeText(out io.Writer) error {
 			return err
 		}
 	}
+	if r.DataMount != nil {
+		if _, err := fmt.Fprintln(out, dataMountLabel(*r.DataMount)); err != nil {
+			return err
+		}
+	}
 	_, err := io.WriteString(out, r.Diff)
 	return err
+}
+
+func dataMountLabel(mount add.DataMount) string {
+	return fmt.Sprintf("Data mount (%s) %q", mount.Kind, mount.Source)
 }
 
 type networkListResult struct {

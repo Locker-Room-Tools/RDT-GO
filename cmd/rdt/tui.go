@@ -216,6 +216,7 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 	ui.loaded = loaded
 
 	form := tview.NewForm().SetItemPadding(0)
+	var mount add.DataMount
 	var prometheusField *tview.InputField
 	var prometheusIndex int
 	var prometheusDefault string
@@ -317,11 +318,26 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 			overrides[p.Name] = answer
 		}
 		if loaded.IsBuiltin() {
-			ui.chooseNetwork(id, overrides, showForm, back)
+			ui.chooseNetwork(id, overrides, add.Options{Mount: mount}, showForm, back)
 			return
 		}
-		ui.preview(id, overrides, "", showForm, back)
+		ui.preview(id, overrides, add.Options{}, showForm, back)
 	})
+	if add.SupportsDataMount(loaded) {
+		form.AddButton("Data mount", nil)
+		button := form.GetButton(form.GetButtonCount() - 1)
+		button.SetSelectedFunc(func() {
+			ui.chooseDataMount(id, mount, func(selection add.DataMount) {
+				mount = selection
+				label := "Data mount"
+				if selection.Kind != "" {
+					label += " (" + string(selection.Kind) + ")"
+				}
+				button.SetLabel(label)
+				showForm()
+			}, showForm)
+		})
+	}
 	form.AddButton("Compose files", func() { ui.chooseComposeFiles(showForm) })
 	showForm()
 }
@@ -369,14 +385,40 @@ func (ui *serviceTUI) chooseComposeFiles(back func()) {
 	ui.show("Compose files", "Tab/Shift+Tab Move   Enter Select   Esc Cancel", form, form, back)
 }
 
-func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, showForm, showCatalog func()) {
+func (ui *serviceTUI) chooseDataMount(id string, current add.DataMount, choose func(add.DataMount), back func()) {
+	list := tview.NewList().ShowSecondaryText(false)
+	showList := func() {
+		ui.showWithTarget(id+" · Data mount", "↑/↓ Select   Enter Confirm   Esc Edit parameters", list, list, back)
+	}
+	editSource := func(kind add.MountKind, label string) {
+		field := tview.NewInputField().SetLabel(label)
+		if current.Kind == kind {
+			field.SetText(current.Source)
+		}
+		form := tview.NewForm().SetItemPadding(0).AddFormItem(field)
+		form.AddButton("Save", func() { choose(add.DataMount{Kind: kind, Source: field.GetText()}) })
+		ui.showWithTarget(id+" · Data mount", "Tab Move   Enter Select   Esc Back", form, form, showList)
+	}
+	list.AddItem("Preset default", "", 0, func() { choose(add.DataMount{}) })
+	list.AddItem("Named volume", "", 0, func() { editSource(add.VolumeMount, "Compose volume key (existing or new)") })
+	list.AddItem("Bind mount", "", 0, func() { editSource(add.BindMount, "Host path") })
+	switch current.Kind {
+	case add.VolumeMount:
+		list.SetCurrentItem(1)
+	case add.BindMount:
+		list.SetCurrentItem(2)
+	}
+	showList()
+}
+
+func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, options add.Options, showForm, showCatalog func()) {
 	networks, err := add.DeclaredNetworks(ui.paths)
 	if err != nil {
 		ui.status.SetText(err.Error())
 		return
 	}
 	if len(networks) == 0 {
-		ui.preview(id, overrides, "", showForm, showCatalog)
+		ui.preview(id, overrides, options, showForm, showCatalog)
 		return
 	}
 	list := tview.NewList().ShowSecondaryText(false)
@@ -390,22 +432,22 @@ func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, showFor
 		list.AddItem(tview.Escape(label), "", 0, nil)
 	}
 	list.SetSelectedFunc(func(index int, _, _ string, _ rune) {
-		var network string
+		options.Network = ""
 		if index > 0 {
-			network = networks[index-1]
+			options.Network = networks[index-1]
 		}
-		ui.preview(id, overrides, network, showForm, showCatalog)
+		ui.preview(id, overrides, options, showForm, showCatalog)
 	})
 	ui.showWithTarget(id+" · Network", "↑/↓ Select   Enter Preview   Esc Edit parameters", list, list, showForm)
 }
 
-func (ui *serviceTUI) preview(id string, overrides map[string]any, network string, showForm, showCatalog func()) {
+func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.Options, showForm, showCatalog func()) {
 	// Keep the confirmed transaction's original snapshot until the user decides.
 	plans := make(chan add.ChangeResult)
 	decisions := make(chan bool)
 	done := make(chan tuiResult)
 	go func() {
-		change, err := add.RunConfirmed(ui.paths, ui.loaded, overrides, network, func(plan add.ChangeResult) (bool, error) {
+		change, err := add.RunConfirmed(ui.paths, ui.loaded, overrides, options, func(plan add.ChangeResult) (bool, error) {
 			plans <- plan
 			return <-decisions, nil
 		})
@@ -424,7 +466,11 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, network strin
 		}
 	}
 
-	diff := newDiffView(plan.Diff)
+	preview := plan.Diff
+	if plan.DataMount != nil {
+		preview = dataMountLabel(*plan.DataMount) + "\n" + preview
+	}
+	diff := newDiffView(preview)
 	apply := tview.NewButton("Apply").SetSelectedFunc(func() {
 		result := ui.finishPreview(true)
 		if result.err != nil && result.change.Status != add.Applied {

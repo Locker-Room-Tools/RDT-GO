@@ -85,7 +85,7 @@ func newServer(config settings) *mcp.Server {
 				return add.ChangeResult{}, err
 			}
 
-			return add.Run(paths, input.Preset, config.presetDir, values, "", true)
+			return add.Run(paths, input.Preset, config.presetDir, values, add.Options{}, true)
 		})
 
 	registerTool(server, "remove_preview", "Preview removing an explicit Compose service entry and report its dependents and whether it remains in the supplied model.",

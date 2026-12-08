@@ -80,7 +80,7 @@ func TestWizardNetworkSelection(t *testing.T) {
 			const compose = "services: {}\nnetworks: {outside: {external: true}}\n"
 			writeTUIFile(t, base, compose)
 			var out bytes.Buffer
-			input := strings.NewReader("\n\n\n" + selection + "\nyes\n")
+			input := strings.NewReader("\n\n\n" + selection + "\n\nyes\n")
 			err := run([]string{"wizard", "redis", "-f", target, "--base", base}, input, &out)
 			if !strings.Contains(out.String(), `Declared Compose networks ["outside"]`) {
 				t.Fatalf("wizard did not offer the network: %s", &out)
@@ -121,7 +121,7 @@ func TestWizardUnusualNetworkSelection(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "compose.yaml")
 			writeTUIFile(t, path, unusualNetworkCompose)
 			var out bytes.Buffer
-			input := strings.NewReader("\n\n\n" + selection.input + "\nyes\n")
+			input := strings.NewReader("\n\n\n" + selection.input + "\n\nyes\n")
 			if err := run([]string{"wizard", "redis", "-f", path}, input, &out); err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +163,7 @@ func TestServiceTUINetworkSelectionUsesSelectedComposeFiles(t *testing.T) {
 	ui.typeText("base.yaml")
 	ui.press(tcell.KeyTab, tcell.KeyEnter)
 	ui.waitFor("redis · Parameters")
-	ui.press(tcell.KeyBacktab, tcell.KeyEnter)
+	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 	frame := ui.waitFor("redis · Network")
 	for _, expected := range []string{"Preset default", `"Preset default"`, "backend", "outside", unusualNetworkLabel} {
 		if !strings.Contains(frame, expected) {
