@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="dark" viewBox="0 0 32 32">
+  <title>RDT Go</title>
+  <style>
+    :root:target .project { fill: #E5ECE8; }
+    :root:target .preset { fill: #7AC3B1; }
+    @media (prefers-color-scheme: dark) {
+      #light:not(:target) .project { fill: #E5ECE8; }
+      #light:not(:target) .preset { fill: #7AC3B1; }
+    }
+  </style>
+  <g id="light">
+    <path class="project" fill="#202522" d="M8 4H12V12L20 20H28V24L24 28H4V8Z"/>
+    <path class="preset" fill="#2F6F64" fill-rule="evenodd" d="M16 4H28V16H22L16 10Z M18 6V8L24 14H26V6Z"/>
+  </g>
+</svg>
