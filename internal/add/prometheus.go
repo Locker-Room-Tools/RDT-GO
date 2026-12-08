@@ -147,15 +147,19 @@ func prometheusPort(command *yaml.Node) string {
 		args = strings.Fields(line)
 	}
 	var listenPort string
-	for i, arg := range args {
-		flag, address, assigned := strings.Cut(strings.Trim(arg, `"'`), "=")
+	for i := 0; i < len(args); i++ {
+		flag, value, assigned := strings.Cut(strings.Trim(args[i], `"'`), "=")
+		if strings.Contains(flag, "$") {
+			return ""
+		}
+		if !assigned && i+1 < len(args) && (flag == "--config.file" || flag == "--web.listen-address") {
+			i++
+			value = args[i]
+		}
 		if flag != "--web.listen-address" {
 			continue
 		}
-		if !assigned && i+1 < len(args) {
-			address = args[i+1]
-		}
-		_, port, err := net.SplitHostPort(strings.Trim(address, `"'`))
+		_, port, err := net.SplitHostPort(strings.Trim(value, `"'`))
 		number, numberErr := strconv.ParseUint(port, 10, 16)
 		if err != nil || numberErr != nil || number == 0 {
 			return ""

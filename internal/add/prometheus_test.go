@@ -25,6 +25,16 @@ services:
 	}{
 		{name: "inherited fields", want: []string{"http://another:9090", "http://metrics:9191"}},
 		{
+			name:     "interpolated config path",
+			override: "services:\n  metrics: {command: ['--config.file=${CONFIG_PATH:-/etc/prometheus/prometheus.yml}']}\n",
+			want:     []string{"http://another:9090", "http://metrics:9090"},
+		},
+		{
+			name:     "separate interpolated config path and literal listen flag",
+			override: "services:\n  metrics: {command: [--config.file, '${CONFIG_PATH}', '--web.listen-address=:9292']}\n",
+			want:     []string{"http://another:9090", "http://metrics:9292"},
+		},
+		{
 			name:     "reset fields",
 			override: "services:\n  metrics: {command: !reset null}\n  another: {image: !reset null}\n",
 			want:     []string{"http://metrics:9090"},
@@ -78,6 +88,9 @@ func TestPrometheusURLsIncomplete(t *testing.T) {
 		name, compose string
 	}{
 		{"include", "include: [extra.yaml]\n" + metrics},
+		{"interpolated listen argument", metrics + "  other: {image: prom/prometheus:v3, command: ['${LISTEN_FLAG:---web.listen-address=:9191}']}\n"},
+		{"interpolated flag name", metrics + "  other: {image: prom/prometheus:v3, command: ['--web.${LISTEN_FLAG:-listen-address}=:9191']}\n"},
+		{"interpolated command", metrics + "  other: {image: prom/prometheus:v3, command: '$PROMETHEUS_COMMAND'}\n"},
 		{"interpolated listen port", metrics + "  other: {image: prom/prometheus:v3, command: ['--web.listen-address=:${PORT:-9191}']}\n"},
 		{"malformed listen port", metrics + "  other: {image: prom/prometheus:v3, command: [--web.listen-address, ':invalid']}\n"},
 		{"missing listen address", metrics + "  other: {image: prom/prometheus:v3, command: --web.listen-address}\n"},
