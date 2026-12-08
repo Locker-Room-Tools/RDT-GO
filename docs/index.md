@@ -8,7 +8,29 @@ RDT is a Go CLI for generating, previewing, and validating Docker Compose projec
 
 ## Get started
 
-Download the archive for your operating system and CPU architecture from [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases). Verify it against the release's `SHA256SUMS`, extract it, and put `rdt` (or `rdt.exe` on Windows) on your PATH. You can also [build from source](https://github.com/Locker-Room-Tools/RDT-GO#build-from-source).
+The installation wizard installs `rdt` and asks whether to add the MCP adapter or the local gRPC server. It downloads the latest stable archive for your system from GitHub Releases and verifies it against the release's `SHA256SUMS`.
+
+### Linux and macOS
+
+```sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.sh && sh install.sh
+```
+
+The default destination is `~/.local/bin`. For unattended installation, use `sh install.sh --non-interactive` and add `--mcp` or `--grpc` for the components you want.
+
+### Windows PowerShell
+
+```powershell
+& ([scriptblock]::Create((irm -UseBasicParsing 'https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.ps1')))
+```
+
+The default destination is `%LOCALAPPDATA%\RDT\bin`. For unattended installation, pass `-NonInteractive` and add `-Mcp` or `-Grpc` for the components you want.
+
+### After installation
+
+The wizard prints the destination. Add it to your PATH if needed and see [Integrations](guide/integrations.md) for how to configure the MCP client or start gRPC. To install into a different directory or pin a release, pass `--bin-dir` and `--version` in the shell or `-BinDir` and `-Version` in PowerShell.
+
+For manual installation, download the archive for your OS and CPU from [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases). You can also [build from source](https://github.com/Locker-Room-Tools/RDT-GO#build-from-source).
 
 Run these commands in a directory where you want to generate or update `compose.yaml`.
 
