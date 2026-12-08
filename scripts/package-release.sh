@@ -19,7 +19,11 @@ cd "$repo"
 for platform in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
     os=${platform%/*}
     arch=${platform#*/}
-    name="rdt-$version-$os-$arch"
+    archive_platform="$os-$arch"
+    if [ "$platform" = windows/amd64 ]; then
+        archive_platform=windows-x64
+    fi
+    name="rdt-$version-$archive_platform"
     mkdir "$scratch/$name"
     CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" "${GO:-go}" build -trimpath \
         -ldflags "-s -w -X rdt/internal/version.Value=$version" \
