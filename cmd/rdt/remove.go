@@ -24,7 +24,7 @@ func runRemove(args []string) (commandResult, error) {
 
 	flags := flag.NewFlagSet("remove", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	paths := add.ComposeFiles{Output: "compose.yaml"}
+	paths := add.ComposeFiles{Output: defaultComposePath}
 	flags.StringVar(&paths.Output, "f", paths.Output, "path to the selected Compose file")
 	flags.StringVar(&paths.Base, "base", "", "base Compose file when editing an override")
 	dryRun := flags.Bool("dry-run", false, "show the proposed diff")
@@ -37,7 +37,7 @@ func runRemove(args []string) (commandResult, error) {
 	if flags.NArg() != 0 {
 		return nil, invalidArguments("unexpected positional arguments. " + usage)
 	}
-	if err := validateComposePaths(flags, paths); err != nil {
+	if err := validateComposeFlags(flags, paths); err != nil {
 		return nil, err
 	}
 

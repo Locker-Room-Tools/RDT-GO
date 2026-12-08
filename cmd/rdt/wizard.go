@@ -30,7 +30,7 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 	flags := flag.NewFlagSet("wizard", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	dir := flags.String("preset-dir", "", "local preset catalog")
-	paths := add.ComposeFiles{Output: "compose.yaml"}
+	paths := add.ComposeFiles{Output: defaultComposePath}
 	flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
 	flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -42,7 +42,7 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 	if flags.NArg() != 0 {
 		return invalidArguments("unexpected positional arguments. " + usage)
 	}
-	if err := validateComposePaths(flags, paths); err != nil {
+	if err := validateComposeFlags(flags, paths); err != nil {
 		return err
 	}
 
