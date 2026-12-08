@@ -51,15 +51,13 @@ func (ui *serviceTUI) run(out io.Writer) error {
 	}
 	defer ui.closePreset()
 	defer ui.finishPreview(false)
-	if err := ui.app.Run(); err != nil {
-		return err
-	}
+	runErr := ui.app.Run()
 	for _, path := range ui.appliedPaths {
 		if _, err := fmt.Fprintln(out, "Applied changes to", path); err != nil {
-			return errors.Join(ui.partialErr, err)
+			return errors.Join(ui.partialErr, runErr, err)
 		}
 	}
-	return ui.partialErr
+	return errors.Join(ui.partialErr, runErr)
 }
 
 func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back func()) *tview.Flex {
@@ -340,18 +338,19 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, showForm, sho
 	apply := tview.NewButton("Apply").SetSelectedFunc(func() {
 		result := ui.finishPreview(true)
 		if result.err != nil && result.change.Status != add.Applied {
-			showForm()
-			ui.status.SetText(fmt.Sprintf("%v\nBuild a new preview to retry.", result.err))
+			details := tview.NewTextView().SetText(fmt.Sprintf("%v\nBuild a new preview to retry.", result.err))
+			ui.showWithTarget(id+" · Apply failed", "↑/↓ Scroll   Esc Parameters", details, details, showForm)
 			return
 		}
 		ui.appliedPaths = append(ui.appliedPaths, ui.paths.Output)
 		ui.closePreset()
-		showCatalog()
 		if result.err != nil {
 			ui.partialErr = errors.Join(ui.partialErr, result.err)
-			ui.status.SetText(fmt.Sprintf("Changes applied with an error. Review the project before applying again.\n%v", result.err))
+			details := tview.NewTextView().SetText(fmt.Sprintf("Changes applied with an error. Review the project before applying again.\n%v", result.err))
+			ui.showWithTarget(id+" · Partial apply", "↑/↓ Scroll   Esc Catalog", details, details, showCatalog)
 			return
 		}
+		showCatalog()
 		ui.status.SetText("Applied " + id + ".")
 	})
 	diff.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {

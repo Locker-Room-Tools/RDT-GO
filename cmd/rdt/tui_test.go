@@ -47,6 +47,8 @@ func TestServiceTUIRedis(t *testing.T) {
 	}
 	checkTUIFile(t, "compose.yaml", external)
 
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("redis · Parameters")
 	ui.press(tcell.KeyEnter)
 	ui.waitFor("6381:6379")
 	ui.press(tcell.KeyTab, tcell.KeyEnter)

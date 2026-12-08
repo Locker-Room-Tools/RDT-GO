@@ -82,6 +82,8 @@ func TestServiceTUIComposeTargets(t *testing.T) {
 				if _, err := os.Stat(path); !os.IsNotExist(err) {
 					t.Fatalf("expected rejected apply to leave target absent, stat returned %v", err)
 				}
+				ui.press(tcell.KeyEscape)
+				ui.waitFor("redis · Parameters")
 				ui.press(tcell.KeyEnter)
 				ui.waitFor("redis · Preview")
 			}
