@@ -88,18 +88,66 @@ func (ui *serviceTUI) openCatalog(dir string) error {
 	if dir != "" {
 		title = "Presets · " + dir
 	}
-	show := func() {
-		ui.show(title, "↑/↓ Select   Enter Open   Ctrl+O Catalog directory   Esc Exit", list, list, ui.app.Stop)
-		if len(ids) == 0 {
-			ui.status.SetText("No presets found.")
+	search := tview.NewInputField().SetLabel("Search ID: ")
+	body := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(search, 1, 0, true).
+		AddItem(list, 0, 1, false)
+	filter := func(query string) {
+		query = strings.ToLower(query)
+		list.Clear()
+		for _, id := range ids {
+			if strings.Contains(strings.ToLower(id), query) {
+				list.AddItem(id, "", 0, nil)
+			}
 		}
 	}
-	for _, id := range ids {
-		list.AddItem(id, "", 0, func() { ui.openPreset(id, dir, show) })
+	filter("")
+	updateStatus := func() {
+		switch {
+		case len(ids) == 0:
+			ui.status.SetText("No presets found.")
+		case list.GetItemCount() == 0:
+			ui.status.SetText("No matching presets.")
+		default:
+			ui.status.SetText("")
+		}
 	}
+	const navigation = "↑/↓ Select   Enter Open   Ctrl+O Catalog directory"
+	searching := false
+	var show func()
+	show = func() {
+		if searching {
+			ui.show(title, navigation+"   Esc Close search", body, search, func() {
+				searching = false
+				search.SetText("")
+				show()
+			})
+		} else {
+			ui.show(title, navigation+"   / Search   Esc Exit", list, list, ui.app.Stop)
+		}
+		updateStatus()
+	}
+	list.SetSelectedFunc(func(_ int, id, _ string, _ rune) { ui.openPreset(id, dir, show) })
 	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyCtrlO {
 			ui.chooseCatalog(dir, show)
+			return nil
+		}
+		if !searching && event.Key() == tcell.KeyRune && event.Rune() == '/' {
+			searching = true
+			show()
+			return nil
+		}
+		return event
+	})
+	search.SetChangedFunc(func(query string) {
+		filter(query)
+		updateStatus()
+	})
+	search.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		switch event.Key() {
+		case tcell.KeyUp, tcell.KeyDown, tcell.KeyEnter, tcell.KeyCtrlO:
+			list.InputHandler()(event, nil)
 			return nil
 		}
 		return event
