@@ -23,6 +23,7 @@ const usage = `Usage:
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
+  rdt update [--check | --yes]
   rdt --version
   rdt --json <command> ...`
 
@@ -50,7 +51,7 @@ func run(args []string, input io.Reader, out io.Writer) error {
 		return runWizard(args[1:], input, out)
 	}
 
-	result, err := execute(args, input)
+	result, err := execute(args, input, out, jsonMode)
 	if jsonMode {
 		return writeJSONResponse(out, result, err)
 	}
@@ -60,7 +61,7 @@ func run(args []string, input io.Reader, out io.Writer) error {
 	return result.writeText(out)
 }
 
-func execute(args []string, input io.Reader) (commandResult, error) {
+func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (commandResult, error) {
 	if len(args) == 1 && args[0] == "--version" {
 		return versionResult{Version: version.Value}, nil
 	}
@@ -75,6 +76,10 @@ func execute(args []string, input io.Reader) (commandResult, error) {
 
 	if len(args) > 0 && args[0] == "uninstall" {
 		return runUninstall(args[1:])
+	}
+
+	if len(args) > 0 && args[0] == "update" {
+		return runUpdate(args[1:], input, out, jsonMode)
 	}
 
 	if len(args) > 1 && args[0] == "preset" {

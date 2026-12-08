@@ -5,6 +5,7 @@ on:
     paths:
       - api/rdt/v1/rdt.proto
       - cmd/rdt/**
+      - internal/update/**
       - go.mod
       - go.sum
       - scripts/install.sh
@@ -16,6 +17,7 @@ on:
     paths:
       - api/rdt/v1/rdt.proto
       - cmd/rdt/**
+      - internal/update/**
       - go.mod
       - go.sum
       - scripts/install.sh
@@ -27,6 +29,25 @@ permissions:
   contents: read
 
 jobs:
+  portable-update:
+    name: Portable update (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Test the portable updater
+        run: go test ./internal/update
+      - name: Test the update command
+        run: go test ./cmd/rdt -run '^TestUpdate'
+
   shell:
     name: Shell installer
     runs-on: ubuntu-24.04
