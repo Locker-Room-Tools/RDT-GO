@@ -275,7 +275,7 @@ func requireMissing(t *testing.T, path string) {
 }
 
 func runWithDiff(paths ComposeFiles, id, presetDir string, overrides map[string]any, dryRun bool, diff *bytes.Buffer) error {
-	result, err := Run(paths, id, presetDir, overrides, dryRun)
+	result, err := Run(paths, id, presetDir, overrides, "", dryRun)
 	diff.WriteString(result.Diff)
 	return err
 }
@@ -293,7 +293,7 @@ func TestConfirmedAddRejectsChangesAfterPreview(t *testing.T) {
 	defer loaded.Close()
 
 	edited := original + "# edited after preview\n"
-	_, err = RunConfirmed(ComposeFiles{Output: path}, loaded, map[string]any{"config_dir": "./custom"}, func(plan ChangeResult) (bool, error) {
+	_, err = RunConfirmed(ComposeFiles{Output: path}, loaded, map[string]any{"config_dir": "./custom"}, "", func(plan ChangeResult) (bool, error) {
 		if plan.Status != Planned || !strings.Contains(plan.Diff, "+++ b/custom/nginx.conf") {
 			t.Fatalf("expected a plan for Compose and its artifact, got %+v", plan)
 		}

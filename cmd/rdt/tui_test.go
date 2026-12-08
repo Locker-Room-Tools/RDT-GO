@@ -83,6 +83,7 @@ files:
       - "{{ .Params.port }}:80"
 `)
 	writeTUIFile(t, "presets/secret-web/token.tmpl", "{{ .Params.token }}")
+	writeTUIFile(t, "base.yaml", "services: {}\nnetworks: {backend: {}}\n")
 
 	const token = "secret-hjkl"
 	openPreview := func(ui *tuiTestDriver) {
@@ -94,7 +95,14 @@ files:
 		ui.waitFor("Presets · presets")
 		ui.press(tcell.KeyEnter)
 		ui.waitFor("secret-web · Parameters")
+		ui.press(tcell.KeyBacktab, tcell.KeyEnter)
+		ui.waitFor("Base (optional)")
+		ui.typeText("compose.yaml")
 		ui.press(tcell.KeyTab)
+		ui.typeText("base.yaml")
+		ui.press(tcell.KeyTab, tcell.KeyEnter)
+		ui.waitFor("secret-web · Parameters")
+		ui.press(tcell.KeyTab, tcell.KeyTab)
 		ui.typeText(token)
 		frame := ui.waitFor(strings.Repeat("*", len(token)))
 		if strings.Contains(frame, token) {
@@ -102,6 +110,9 @@ files:
 		}
 		ui.press(tcell.KeyTab, tcell.KeyEnter)
 		frame = ui.waitFor("token.txt")
+		if !strings.Contains(frame, "secret-web · Preview") {
+			t.Fatalf("expected to go straight to the preview: %s", frame)
+		}
 		if strings.Contains(frame, token) || !strings.Contains(frame, "+[redacted]") {
 			t.Fatal("the preview did not redact generated contents")
 		}

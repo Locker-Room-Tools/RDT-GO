@@ -44,7 +44,9 @@ parameters:
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			target := filepath.Join(t.TempDir(), "compose.yaml")
-			args := []string{"wizard", "private", "--preset-dir", catalog, "-f", target}
+			base := filepath.Join(filepath.Dir(target), "base.yaml")
+			writeJSONFixture(t, base, "services: {}\nnetworks: {backend: {}}\n")
+			args := []string{"wizard", "private", "--preset-dir", catalog, "--base", base, "-f", target}
 			answers := "\n\"\"\n70000\n8181\n" + secret + "\n" + test.confirmation
 			var out bytes.Buffer
 			if err := run(args, strings.NewReader(answers), &out); err != nil {
@@ -57,6 +59,9 @@ parameters:
 			}
 			if strings.Contains(out.String(), secret) {
 				t.Fatal("wizard output exposes the secret")
+			}
+			if strings.Contains(out.String(), "Network (name or quoted entry") {
+				t.Fatal("wizard prompted for a network for a local preset")
 			}
 
 			data, err := os.ReadFile(target)

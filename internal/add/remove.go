@@ -45,7 +45,7 @@ func Remove(paths ComposeFiles, name string, dryRun bool) (RemoveResult, error) 
 	if dryRun {
 		writeRemovalDiff(&diff, project.target.name, project.target.data, edit)
 	}
-	result.ChangeResult, err = finishProjectChange(project, paths.Output, merged, nil, dryRun, false, diff.String(), nil)
+	result.ChangeResult, err = finishProjectChange(project, paths.Output, merged, nil, "", dryRun, false, diff.String(), nil)
 	return result, err
 }
 

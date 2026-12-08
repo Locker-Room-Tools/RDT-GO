@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
+	"strings"
 
 	"rdt/internal/add"
 )
@@ -88,8 +90,34 @@ func (r changeResult) writeText(out io.Writer) error {
 	if r.Status != add.Planned {
 		return nil
 	}
+	if r.Network != "" {
+		if _, err := fmt.Fprintf(out, "Network %q\n", r.Network); err != nil {
+			return err
+		}
+	}
 	_, err := io.WriteString(out, r.Diff)
 	return err
+}
+
+type networkListResult struct {
+	Networks []string `json:"networks"`
+}
+
+func (r networkListResult) writeText(out io.Writer) error {
+	for _, name := range r.Networks {
+		if _, err := fmt.Fprintln(out, networkLabel(name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func networkLabel(name string) string {
+	quoted := strconv.Quote(name)
+	if strings.TrimSpace(name) == name && quoted[1:len(quoted)-1] == name {
+		return name
+	}
+	return quoted
 }
 
 func mutationResult(result add.ChangeResult, err error) (commandResult, error) {
