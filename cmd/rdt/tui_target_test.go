@@ -92,7 +92,8 @@ func TestServiceTUIComposeTargets(t *testing.T) {
 			}
 			checkTUIFile(t, "compose.yaml", wantBase)
 			got, err := os.ReadFile(path)
-			if err != nil || !strings.Contains(string(got), "  redis:\n") || strings.Contains(string(got), "  web:\n") {
+			compose := strings.ReplaceAll(string(got), "\r\n", "\n")
+			if err != nil || !strings.Contains(compose, "  redis:\n") || strings.Contains(compose, "  web:\n") {
 				t.Fatalf("expected only the added service in %s, got %q (%v)", path, got, err)
 			}
 		})
