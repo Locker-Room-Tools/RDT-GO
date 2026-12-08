@@ -216,13 +216,40 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 	ui.loaded = loaded
 
 	form := tview.NewForm().SetItemPadding(0)
+	var prometheusField *tview.InputField
+	var prometheusIndex int
+	var prometheusDefault string
+	var prometheusURLs []string
+	var requireURL bool
+	var mappedPaths add.ComposeFiles
+	var explicitURL bool
 	showForm := func() {
+		if prometheusField != nil && mappedPaths != ui.paths {
+			mappedPaths = ui.paths
+			urls, err := add.PrometheusURLs(ui.paths)
+			prometheusURLs = urls
+			requireURL = errors.Is(err, add.ErrIncompletePrometheusDiscovery)
+			suggestion, placeholder := prometheusDefault, ""
+			switch {
+			case requireURL:
+				suggestion, placeholder = "", "Discovery incomplete. Enter a URL"
+			case len(urls) == 1:
+				suggestion = urls[0]
+			case len(urls) > 1:
+				suggestion, placeholder = "", "Enter a URL or choose a service in Preview"
+			}
+			prometheusField.SetPlaceholder(placeholder)
+			if !explicitURL {
+				prometheusField.SetText(suggestion)
+				explicitURL = false
+			}
+		}
 		ui.showWithTarget(id+" · Parameters", "Tab/Shift+Tab Move   Space Toggle   Enter Select   Esc Catalog", form, form, func() {
 			ui.closePreset()
 			back()
 		})
 	}
-	for _, p := range parameters {
+	for i, p := range parameters {
 		label := p.Name
 		if p.Required {
 			label += " *"
@@ -242,9 +269,29 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 		case p.HasDefault:
 			field.SetText(fmt.Sprint(p.Default))
 		}
+		if id == "grafana" && dir == "" && p.Name == "prometheus_url" {
+			prometheusField, prometheusIndex, prometheusDefault = field, i, field.GetText()
+			field.SetChangedFunc(func(string) { explicitURL = true })
+		}
 		form.AddFormItem(field)
 	}
 	form.AddButton("Preview", func() {
+		if requireURL && strings.TrimSpace(prometheusField.GetText()) == "" {
+			ui.status.SetText(prometheusURLRequired)
+			ui.app.SetFocus(form.SetFocus(prometheusIndex))
+			return
+		}
+		if len(prometheusURLs) > 1 && prometheusField.GetText() == "" {
+			ui.choosePrometheusURL(prometheusURLs, func(url string) {
+				if url != "" {
+					prometheusField.SetText(url)
+					explicitURL = false
+				}
+				showForm()
+				ui.app.SetFocus(form.SetFocus(prometheusIndex))
+			}, showForm)
+			return
+		}
 		overrides := make(map[string]any, len(parameters))
 		for i, p := range parameters {
 			var answer preset.TextValue
@@ -273,6 +320,15 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 	})
 	form.AddButton("Compose files", func() { ui.chooseComposeFiles(showForm) })
 	showForm()
+}
+
+func (ui *serviceTUI) choosePrometheusURL(urls []string, choose func(string), back func()) {
+	list := tview.NewList().ShowSecondaryText(false)
+	list.AddItem("Enter a custom URL", "", 0, func() { choose("") })
+	for _, url := range urls {
+		list.AddItem(url, "", 0, func() { choose(url) })
+	}
+	ui.show("Choose a Prometheus service", "↑/↓ Select   Enter Confirm   Esc Back", list, list, back)
 }
 
 func (ui *serviceTUI) chooseComposeFiles(back func()) {
