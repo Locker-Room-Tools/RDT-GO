@@ -178,6 +178,9 @@ func (r updateResult) writeText(out io.Writer) error {
 	case "updated":
 		message = fmt.Sprintf("Updated RDT from %s to %s. Previous executables are in %s.", r.InstalledVersion, r.LatestVersion, r.Backup)
 	}
+	if r.BackupCleanupWarning != "" {
+		message += "\nWarning: " + r.BackupCleanupWarning
+	}
 	_, err := fmt.Fprintf(out, "%s\nRelease archive: %s\n", message, r.Asset)
 	return err
 }

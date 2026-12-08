@@ -39,9 +39,13 @@ func TestPortableUpdate(t *testing.T) {
 		label, failure string
 		rawArchive     bool
 		companions     []string
+		successive     bool
+		foreignBackup  bool
 	}{
 		{label: "update installed companions in a custom bin directory", companions: names[:2]},
 		{label: "update original extracted archive without adding optional programs", rawArchive: true},
+		{label: "retain the immediately previous version across successive updates", successive: true},
+		{label: "warn about an old backup with unexpected contents", foreignBackup: true},
 		{label: "leave verified original files on mismatch", failure: "archive digest"},
 		{label: "require the release checksum even when GitHub digest matches", failure: "manifest checksum"},
 		{label: "leave original files on download interruption", failure: "interrupted"},
@@ -78,10 +82,51 @@ func TestPortableUpdate(t *testing.T) {
 			for name, content := range userFiles {
 				writeTestFile(t, filepath.Join(dir, name), []byte(content))
 			}
+			oldBackup := filepath.Join(dir, backupPrefix+"200")
+			if err := os.Mkdir(oldBackup, 0700); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, filepath.Join(oldBackup, cli), []byte("old backup"))
+			foreign := filepath.Join(dir, backupPrefix+"100")
+			if tt.foreignBackup {
+				if err := os.Mkdir(foreign, 0700); err != nil {
+					t.Fatal(err)
+				}
+				writeTestFile(t, filepath.Join(foreign, cli), []byte("old backup with user files"))
+				writeTestFile(t, filepath.Join(foreign, "user-data"), []byte("keep me"))
+			}
 			f := fakeRelease(newTag, newName, payload)
 			client := f.client(t)
 			stage := filepath.Join(dir, ".rdt-install")
 			version := oldTag
+			previousExecutable := filepath.Join(sources, cli)
+			if tt.successive {
+				const middleTag = "v1.0.1"
+				middleExecutable := filepath.Join(t.TempDir(), cli)
+				build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-ldflags", "-X rdt/internal/version.Value="+middleTag,
+					"-o", middleExecutable, "./cmd/rdt")
+				build.Dir = "../.."
+				if output, err := build.CombinedOutput(); err != nil {
+					t.Fatalf("build intermediate version: %v\n%s", err, output)
+				}
+				binary, err := os.ReadFile(middleExecutable)
+				if err != nil {
+					t.Fatal(err)
+				}
+				middleName := "rdt-" + middleTag + "-" + platforms[0] + ext
+				middleArchive := releaseArchive(t, middleName, []archiveEntry{{name: cli, content: string(binary)}})
+				middle := fakeRelease(middleTag, middleName, middleArchive)
+				result, err := run(t.Context(), middle.client(t), executable, runtime.GOOS, runtime.GOARCH, version,
+					func(Result) (Decision, error) { return Install, nil })
+				if err != nil || result.Status != "updated" || result.BackupCleanupWarning != "" {
+					t.Fatalf("intermediate update = %+v, %v", result, err)
+				}
+				checkSameFileContents(t, filepath.Join(result.Backup, cli), previousExecutable)
+				checkMissing(t, oldBackup)
+				oldBackup = result.Backup
+				version = middleTag
+				previousExecutable = middleExecutable
+			}
 			decision := Install
 			var message string
 			switch tt.failure {
@@ -116,6 +161,7 @@ func TestPortableUpdate(t *testing.T) {
 				if err := os.Mkdir(stage, 0700); err != nil {
 					t.Fatal(err)
 				}
+				writeTestFile(t, filepath.Join(stage, "backup.txt"), []byte(filepath.Base(oldBackup)+"\n"))
 				message = "acquire installation lock"
 			case "deferred", "skipped":
 				decision = Decision(tt.failure)
@@ -135,7 +181,7 @@ func TestPortableUpdate(t *testing.T) {
 				message = "install a stable RDT release first"
 			}
 			result, err := run(t.Context(), client, executable, runtime.GOOS, runtime.GOARCH, version, func(result Result) (Decision, error) {
-				if result.InstalledVersion != oldTag || result.LatestVersion != newTag || result.Asset != newName {
+				if result.InstalledVersion != version || result.LatestVersion != newTag || result.Asset != newName {
 					t.Errorf("update offered for approval = %+v", result)
 				}
 				if tt.failure == "changed during approval" {
@@ -155,14 +201,17 @@ func TestPortableUpdate(t *testing.T) {
 			}
 			if tt.failure != "locked" {
 				checkMissing(t, stage)
+			} else {
+				checkFile(t, filepath.Join(stage, "backup.txt"), filepath.Base(oldBackup)+"\n")
 			}
 			for name, want := range userFiles {
 				checkFile(t, filepath.Join(dir, name), want)
 			}
 			if tt.failure != "" {
 				checkSameFileContents(t, executable, filepath.Join(sources, cli))
+				checkFile(t, filepath.Join(oldBackup, cli), "old backup")
 				backups, err := filepath.Glob(filepath.Join(dir, ".rdt-backup-*"))
-				if err != nil || len(backups) != 0 {
+				if err != nil || len(backups) != 1 || backups[0] != oldBackup {
 					t.Fatalf("unexpected backups: %v, %v", backups, err)
 				}
 				if tt.failure == "newer" && result.Status != "installed_version_is_newer" {
@@ -176,8 +225,18 @@ func TestPortableUpdate(t *testing.T) {
 			if result.Status != "updated" || filepath.Dir(result.Backup) != dir {
 				t.Fatalf("update result = %+v", result)
 			}
+			checkMissing(t, oldBackup)
+			if tt.foreignBackup {
+				if !strings.Contains(result.BackupCleanupWarning, filepath.Base(foreign)) || !strings.Contains(result.BackupCleanupWarning, "unexpected entry") {
+					t.Fatalf("cleanup warning = %q", result.BackupCleanupWarning)
+				}
+				checkFile(t, filepath.Join(foreign, cli), "old backup with user files")
+				checkFile(t, filepath.Join(foreign, "user-data"), "keep me")
+			} else if result.BackupCleanupWarning != "" {
+				t.Fatalf("unexpected cleanup warning: %q", result.BackupCleanupWarning)
+			}
 			checkFile(t, executable, "updated "+cli)
-			checkSameFileContents(t, filepath.Join(result.Backup, cli), filepath.Join(sources, cli))
+			checkSameFileContents(t, filepath.Join(result.Backup, cli), previousExecutable)
 			for _, name := range names[:len(names)-1] {
 				if len(tt.companions) == 0 {
 					checkMissing(t, filepath.Join(dir, name))
@@ -189,6 +248,32 @@ func TestPortableUpdate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPruneBackupsKeepsSymlinks(t *testing.T) {
+	dir, target := t.TempDir(), t.TempDir()
+	name := executableNames(runtime.GOOS)[2]
+	executable := filepath.Join(target, name)
+	writeTestFile(t, executable, []byte("keep me"))
+	link := filepath.Join(dir, backupPrefix+"100")
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("cannot create a symlink: %v", err)
+		}
+		t.Fatal(err)
+	}
+	backup := filepath.Join(dir, backupPrefix+"200")
+	if err := os.Mkdir(backup, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(executable, filepath.Join(backup, name)); err != nil {
+		t.Fatal(err)
+	}
+	if err := pruneBackups(dir, "", runtime.GOOS); err == nil || !strings.Contains(err.Error(), filepath.Base(backup)) {
+		t.Fatalf("cleanup error = %v", err)
+	}
+	checkFile(t, filepath.Join(link, name), "keep me")
+	checkFile(t, filepath.Join(backup, name), "keep me")
 }
 
 func TestPortableDirectory(t *testing.T) {
@@ -263,6 +348,12 @@ func TestReplaceRollback(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir, stage := t.TempDir(), t.TempDir()
 			names := executableNames(runtime.GOOS)
+			oldBackup := filepath.Join(dir, backupPrefix+"200")
+			if err := os.Mkdir(oldBackup, 0700); err != nil {
+				t.Fatal(err)
+			}
+			oldExecutable := filepath.Join(oldBackup, names[len(names)-1])
+			writeTestFile(t, oldExecutable, []byte("older executable"))
 			var programs []program
 			for _, name := range names {
 				path := filepath.Join(dir, name)
@@ -291,6 +382,7 @@ func TestReplaceRollback(t *testing.T) {
 				}
 				return os.Rename(src, dst)
 			})
+			checkFile(t, oldExecutable, "older executable")
 			if tt.identity {
 				if err == nil || !strings.Contains(err.Error(), "changed during") || backup != "" {
 					t.Fatalf("replace with changed identity = %q, %v", backup, err)

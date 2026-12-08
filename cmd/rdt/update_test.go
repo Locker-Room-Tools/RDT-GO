@@ -152,6 +152,34 @@ func TestUpdateResultText(t *testing.T) {
 	}
 }
 
+func TestUpdateBackupCleanupWarning(t *testing.T) {
+	const warning = "remove older update backup: access denied"
+	r := updateResult{update.Result{
+		InstalledVersion: "v1.0.0", LatestVersion: "v1.1.0", Status: "updated", Asset: "test-archive",
+		Backup: ".rdt-backup-200", BackupCleanupWarning: warning,
+	}}
+	var out bytes.Buffer
+	if err := r.writeText(&out); err != nil || !strings.Contains(out.String(), "Warning: "+warning) || !strings.Contains(out.String(), r.Backup) {
+		t.Fatalf("update text = %q, %v", out.String(), err)
+	}
+	out.Reset()
+	if err := writeJSONResponse(&out, r, nil); err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		OK     bool
+		Result struct {
+			Status  string
+			Backup  string `json:"backup_directory"`
+			Warning string `json:"backup_cleanup_warning"`
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &response); err != nil || !response.OK || response.Result.Status != "updated" ||
+		response.Result.Backup != r.Backup || response.Result.Warning != warning {
+		t.Fatalf("update JSON = %q, %v", out.String(), err)
+	}
+}
+
 type updateRoundTripper func(*http.Request) (*http.Response, error)
 
 func (f updateRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
