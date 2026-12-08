@@ -100,3 +100,21 @@ The preview redacts existing text and reports services whose direct `depends_on`
 ## File writes and recovery
 
 RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.
+
+## Use an existing Python-era project
+
+Keep the `docker-compose.yml` created by Python RDT. From the project directory, select it explicitly and preview the changes.
+
+```sh
+rdt add redis -f docker-compose.yml --dry-run
+```
+
+Review the diff, then run the same command without `--dry-run` when you are ready to write.
+
+```sh
+rdt add redis -f docker-compose.yml
+```
+
+In the terminal UI, open a preset and select **Compose files**. Enter `docker-compose.yml` in **Write to**, leave **Base (optional)** blank, and select **Save**. Select **Preview**, verify the write path and review the diff, then select **Apply** to write the changes.
+
+If both `docker-compose.yml` and `compose.yaml` exist, explicitly select the file you use with Docker Compose. Omitting `-f` or leaving **Write to** blank selects `compose.yaml`. RDT keeps the filename and confines Compose edits to the selected file. Applying can also create new preset artifacts.
