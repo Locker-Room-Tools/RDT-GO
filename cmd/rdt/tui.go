@@ -22,12 +22,13 @@ func isTerminal(stream any) bool {
 }
 
 type serviceTUI struct {
-	app     *tview.Application
-	paths   add.ComposeFiles
-	status  *tview.TextView
-	loaded  *preset.Loaded
-	confirm func(bool) tuiResult
-	result  tuiResult
+	app          *tview.Application
+	paths        add.ComposeFiles
+	status       *tview.TextView
+	loaded       *preset.Loaded
+	confirm      func(bool) tuiResult
+	appliedPaths []string
+	partialErr   error
 }
 
 type tuiResult struct {
@@ -50,13 +51,13 @@ func (ui *serviceTUI) run(out io.Writer) error {
 	}
 	defer ui.closePreset()
 	defer ui.finishPreview(false)
-	if err := ui.app.Run(); err != nil {
-		return err
+	runErr := ui.app.Run()
+	for _, path := range ui.appliedPaths {
+		if _, err := fmt.Fprintln(out, "Applied changes to", path); err != nil {
+			return errors.Join(ui.partialErr, runErr, err)
+		}
 	}
-	if ui.result.change.Status == add.Applied {
-		_, err = fmt.Fprintln(out, "Applied changes to", ui.paths.Output)
-	}
-	return errors.Join(ui.result.err, err)
+	return errors.Join(ui.partialErr, runErr)
 }
 
 func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back func()) *tview.Flex {
@@ -215,13 +216,40 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 	ui.loaded = loaded
 
 	form := tview.NewForm().SetItemPadding(0)
+	var prometheusField *tview.InputField
+	var prometheusIndex int
+	var prometheusDefault string
+	var prometheusURLs []string
+	var requireURL bool
+	var mappedPaths add.ComposeFiles
+	var explicitURL bool
 	showForm := func() {
+		if prometheusField != nil && mappedPaths != ui.paths {
+			mappedPaths = ui.paths
+			urls, err := add.PrometheusURLs(ui.paths)
+			prometheusURLs = urls
+			requireURL = errors.Is(err, add.ErrIncompletePrometheusDiscovery)
+			suggestion, placeholder := prometheusDefault, ""
+			switch {
+			case requireURL:
+				suggestion, placeholder = "", "Discovery incomplete. Enter a URL"
+			case len(urls) == 1:
+				suggestion = urls[0]
+			case len(urls) > 1:
+				suggestion, placeholder = "", "Enter a URL or choose a service in Preview"
+			}
+			prometheusField.SetPlaceholder(placeholder)
+			if !explicitURL {
+				prometheusField.SetText(suggestion)
+				explicitURL = false
+			}
+		}
 		ui.showWithTarget(id+" · Parameters", "Tab/Shift+Tab Move   Space Toggle   Enter Select   Esc Catalog", form, form, func() {
 			ui.closePreset()
 			back()
 		})
 	}
-	for _, p := range parameters {
+	for i, p := range parameters {
 		label := p.Name
 		if p.Required {
 			label += " *"
@@ -241,9 +269,29 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 		case p.HasDefault:
 			field.SetText(fmt.Sprint(p.Default))
 		}
+		if id == "grafana" && dir == "" && p.Name == "prometheus_url" {
+			prometheusField, prometheusIndex, prometheusDefault = field, i, field.GetText()
+			field.SetChangedFunc(func(string) { explicitURL = true })
+		}
 		form.AddFormItem(field)
 	}
 	form.AddButton("Preview", func() {
+		if requireURL && strings.TrimSpace(prometheusField.GetText()) == "" {
+			ui.status.SetText(prometheusURLRequired)
+			ui.app.SetFocus(form.SetFocus(prometheusIndex))
+			return
+		}
+		if len(prometheusURLs) > 1 && prometheusField.GetText() == "" {
+			ui.choosePrometheusURL(prometheusURLs, func(url string) {
+				if url != "" {
+					prometheusField.SetText(url)
+					explicitURL = false
+				}
+				showForm()
+				ui.app.SetFocus(form.SetFocus(prometheusIndex))
+			}, showForm)
+			return
+		}
 		overrides := make(map[string]any, len(parameters))
 		for i, p := range parameters {
 			var answer preset.TextValue
@@ -269,13 +317,22 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 			overrides[p.Name] = answer
 		}
 		if loaded.IsBuiltin() {
-			ui.chooseNetwork(id, overrides, showForm)
+			ui.chooseNetwork(id, overrides, showForm, back)
 			return
 		}
-		ui.preview(id, overrides, "", showForm)
+		ui.preview(id, overrides, "", showForm, back)
 	})
 	form.AddButton("Compose files", func() { ui.chooseComposeFiles(showForm) })
 	showForm()
+}
+
+func (ui *serviceTUI) choosePrometheusURL(urls []string, choose func(string), back func()) {
+	list := tview.NewList().ShowSecondaryText(false)
+	list.AddItem("Enter a custom URL", "", 0, func() { choose("") })
+	for _, url := range urls {
+		list.AddItem(url, "", 0, func() { choose(url) })
+	}
+	ui.show("Choose a Prometheus service", "↑/↓ Select   Enter Confirm   Esc Back", list, list, back)
 }
 
 func (ui *serviceTUI) chooseComposeFiles(back func()) {
@@ -312,14 +369,14 @@ func (ui *serviceTUI) chooseComposeFiles(back func()) {
 	ui.show("Compose files", "Tab/Shift+Tab Move   Enter Select   Esc Cancel", form, form, back)
 }
 
-func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, back func()) {
+func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, showForm, showCatalog func()) {
 	networks, err := add.DeclaredNetworks(ui.paths)
 	if err != nil {
 		ui.status.SetText(err.Error())
 		return
 	}
 	if len(networks) == 0 {
-		ui.preview(id, overrides, "", back)
+		ui.preview(id, overrides, "", showForm, showCatalog)
 		return
 	}
 	list := tview.NewList().ShowSecondaryText(false)
@@ -337,12 +394,12 @@ func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, back fu
 		if index > 0 {
 			network = networks[index-1]
 		}
-		ui.preview(id, overrides, network, back)
+		ui.preview(id, overrides, network, showForm, showCatalog)
 	})
-	ui.showWithTarget(id+" · Network", "↑/↓ Select   Enter Preview   Esc Edit parameters", list, list, back)
+	ui.showWithTarget(id+" · Network", "↑/↓ Select   Enter Preview   Esc Edit parameters", list, list, showForm)
 }
 
-func (ui *serviceTUI) preview(id string, overrides map[string]any, network string, back func()) {
+func (ui *serviceTUI) preview(id string, overrides map[string]any, network string, showForm, showCatalog func()) {
 	// Keep the confirmed transaction's original snapshot until the user decides.
 	plans := make(chan add.ChangeResult)
 	decisions := make(chan bool)
@@ -371,12 +428,20 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, network strin
 	apply := tview.NewButton("Apply").SetSelectedFunc(func() {
 		result := ui.finishPreview(true)
 		if result.err != nil && result.change.Status != add.Applied {
-			back()
-			ui.status.SetText(fmt.Sprintf("%v\nBuild a new preview to retry.", result.err))
+			details := tview.NewTextView().SetText(fmt.Sprintf("%v\nBuild a new preview to retry.", result.err))
+			ui.showWithTarget(id+" · Apply failed", "↑/↓ Scroll   Esc Parameters", details, details, showForm)
 			return
 		}
-		ui.result = result
-		ui.app.Stop()
+		ui.appliedPaths = append(ui.appliedPaths, ui.paths.Output)
+		ui.closePreset()
+		if result.err != nil {
+			ui.partialErr = errors.Join(ui.partialErr, result.err)
+			details := tview.NewTextView().SetText(fmt.Sprintf("Changes applied with an error. Review the project before applying again.\n%v", result.err))
+			ui.showWithTarget(id+" · Partial apply", "↑/↓ Scroll   Esc Catalog", details, details, showCatalog)
+			return
+		}
+		showCatalog()
+		ui.status.SetText("Applied " + id + ".")
 	})
 	diff.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyRune {
@@ -399,7 +464,7 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, network strin
 	}
 	ui.showWithTarget(title, "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc Edit parameters", body, diff, func() {
 		ui.finishPreview(false)
-		back()
+		showForm()
 	})
 }
 

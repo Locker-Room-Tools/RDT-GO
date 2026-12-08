@@ -56,7 +56,7 @@ Run `rdt` from your project directory in a terminal to open the preset catalog a
 
 Use Tab and Shift+Tab to move between form controls and Space to toggle a checkbox. Open **Compose files** to choose a write target. Leave **Write to** blank to use `compose.yaml`. For a base and override, enter an existing **Base** and an explicit override in **Write to**. Both files must be in the same directory. RDT uses the base to check for conflicts and writes Compose changes to the override.
 
-Select **Preview** to review the changes. The form and preview show the absolute path of the Compose write target. Esc returns to the filled form for edits. Focus **Apply** with Tab and press Enter to write the files. If Compose changes after the preview, return to **Preview** to review a fresh plan before applying.
+Select **Preview** to review the changes. The form and preview show the absolute path of the Compose write target. Esc returns to the filled form for edits. Focus **Apply** with Tab and press Enter to write the files. After a successful apply, the catalog shows the result and keeps the selected Compose files for the next preset. If the apply fails before committing Compose, the form keeps your input so you can build a fresh preview. If Compose was written and a cleanup error occurred, review the project before building another preview.
 
 Press F2 on **Parameters** or **Preview** to inspect the full Compose write path in double quotes, with backslashes and control characters escaped. Use the up and down arrow keys to scroll and press Esc to return to the same screen and control.
 
@@ -100,3 +100,21 @@ The preview redacts existing text and reports services whose direct `depends_on`
 ## File writes and recovery
 
 RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.
+
+## Use an existing Python-era project
+
+Keep the `docker-compose.yml` created by Python RDT. From the project directory, select it explicitly and preview the changes.
+
+```sh
+rdt add redis -f docker-compose.yml --dry-run
+```
+
+Review the diff, then run the same command without `--dry-run` when you are ready to write.
+
+```sh
+rdt add redis -f docker-compose.yml
+```
+
+In the terminal UI, open a preset and select **Compose files**. Enter `docker-compose.yml` in **Write to**, leave **Base (optional)** blank, and select **Save**. Select **Preview**, verify the write path and review the diff, then select **Apply** to write the changes.
+
+If both `docker-compose.yml` and `compose.yaml` exist, explicitly select the file you use with Docker Compose. Omitting `-f` or leaving **Write to** blank selects `compose.yaml`. RDT keeps the filename and confines Compose edits to the selected file. Applying can also create new preset artifacts.

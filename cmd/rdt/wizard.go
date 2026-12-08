@@ -52,6 +52,7 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 		return err
 	}
 	defer loaded.Close()
+	mapPrometheus := args[0] == "grafana" && *dir == ""
 
 	if file, ok := input.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
 		fd := int(file.Fd())
@@ -63,11 +64,11 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 			err = errors.Join(err, term.Restore(fd, state))
 		}()
 
-		return configureTerminalPreset(paths, loaded, input, out)
+		return configureTerminalPreset(paths, loaded, input, out, mapPrometheus)
 	}
 
 	scanner := bufio.NewScanner(input)
-	return configurePreset(paths, loaded, out, func(prompt string, _ bool) (string, error) {
+	return configurePreset(paths, loaded, out, mapPrometheus, func(prompt string, _ bool) (string, error) {
 		if _, err := io.WriteString(out, prompt); err != nil {
 			return "", err
 		}
@@ -81,13 +82,13 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 	})
 }
 
-func configureTerminalPreset(paths add.ComposeFiles, loaded *preset.Loaded, input io.Reader, out io.Writer) error {
+func configureTerminalPreset(paths add.ComposeFiles, loaded *preset.Loaded, input io.Reader, out io.Writer, mapPrometheus bool) error {
 	terminal := term.NewTerminal(struct {
 		io.Reader
 		io.Writer
 	}{input, out}, "")
 	// Terminal.Write can redraw a partial password after an interrupted read.
-	return configurePreset(paths, loaded, rawTerminalOutput{out}, func(prompt string, secret bool) (string, error) {
+	return configurePreset(paths, loaded, rawTerminalOutput{out}, mapPrometheus, func(prompt string, secret bool) (string, error) {
 		var line string
 		var err error
 		if secret {
@@ -114,7 +115,9 @@ func (w rawTerminalOutput) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Writer, read func(string, bool) (string, error)) error {
+const prometheusURLRequired = "Prometheus discovery is incomplete. Enter an explicit URL."
+
+func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Writer, mapPrometheus bool, read func(string, bool) (string, error)) error {
 	parameters, err := loaded.Describe()
 	if err != nil {
 		return err
@@ -122,8 +125,30 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 
 	overrides := make(map[string]any, len(parameters))
 	for _, p := range parameters {
+		var urls []string
+		var requireURL bool
+		prompt := parameterPrompt(p)
+		if mapPrometheus && p.Name == "prometheus_url" {
+			var discoveryErr error
+			urls, discoveryErr = add.PrometheusURLs(paths)
+			requireURL = errors.Is(discoveryErr, add.ErrIncompletePrometheusDiscovery)
+			switch {
+			case requireURL:
+				prompt = "prometheus_url (" + prometheusURLRequired + ") "
+			case len(urls) == 1:
+				p.Default = urls[0]
+				prompt = parameterPrompt(p)
+			case len(urls) > 1:
+				for i, url := range urls {
+					if _, err := fmt.Fprintf(out, "  %d. %s\n", i+1, url); err != nil {
+						return err
+					}
+				}
+				prompt = "prometheus_url (choose a service number or enter a custom URL) "
+			}
+		}
 		for {
-			line, err := read(parameterPrompt(p), p.Secret)
+			line, err := read(prompt, p.Secret)
 			if errors.Is(err, io.EOF) {
 				return wizardCanceled(out)
 			}
@@ -132,6 +157,24 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 			}
 			if p.Type != "string" {
 				line = strings.TrimSpace(line)
+			}
+			if requireURL && strings.TrimSpace(line) == "" {
+				continue
+			}
+			if len(urls) == 1 && line == "" {
+				line = urls[0]
+			}
+			if len(urls) > 1 {
+				choice, err := strconv.Atoi(strings.TrimSpace(line))
+				switch {
+				case err == nil && choice >= 1 && choice <= len(urls):
+					line = urls[choice-1]
+				case strings.TrimSpace(line) == "" || err == nil:
+					if _, err := fmt.Fprintln(out, "Choose a listed service number or enter a custom URL."); err != nil {
+						return err
+					}
+					continue
+				}
 			}
 			if line == "" && !p.Required {
 				break
