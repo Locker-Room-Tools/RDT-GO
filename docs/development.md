@@ -24,7 +24,7 @@ To package the same version locally, choose a new output directory.
 sh scripts/package-release.sh v0.1.0 dist/v0.1.0
 ```
 
-The script creates archives for Linux, macOS and Windows on amd64 and arm64. Archive names use `x64` for Windows on amd64 and Go's architecture names for the other builds. Each contains `rdt`, `rdt-mcp`, `rdt-grpc`, the gRPC contract, the license, release notes and third-party notices. Use `SHA256SUMS` to verify the archives. The binaries report the archive version with `--version`.
+The script creates archives for Linux, macOS and Windows on amd64 and arm64. Archive names use `x86_64` for Windows on amd64 and Go's architecture names for the other builds. Each contains `rdt`, `rdt-mcp`, `rdt-grpc`, the gRPC contract, the license, release notes and third-party notices. Use `SHA256SUMS` to verify the archives. The binaries report the archive version with `--version`.
 
 ## Verify locally
 

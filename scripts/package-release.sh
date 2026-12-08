@@ -21,7 +21,7 @@ for platform in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 
     arch=${platform#*/}
     archive_platform="$os-$arch"
     if [ "$platform" = windows/amd64 ]; then
-        archive_platform=windows-x64
+        archive_platform=windows-x86_64
     fi
     name="rdt-$version-$archive_platform"
     mkdir "$scratch/$name"
