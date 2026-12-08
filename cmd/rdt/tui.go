@@ -22,12 +22,13 @@ func isTerminal(stream any) bool {
 }
 
 type serviceTUI struct {
-	app     *tview.Application
-	paths   add.ComposeFiles
-	status  *tview.TextView
-	loaded  *preset.Loaded
-	confirm func(bool) tuiResult
-	result  tuiResult
+	app          *tview.Application
+	paths        add.ComposeFiles
+	status       *tview.TextView
+	loaded       *preset.Loaded
+	confirm      func(bool) tuiResult
+	appliedPaths []string
+	partialErr   error
 }
 
 type tuiResult struct {
@@ -50,13 +51,13 @@ func (ui *serviceTUI) run(out io.Writer) error {
 	}
 	defer ui.closePreset()
 	defer ui.finishPreview(false)
-	if err := ui.app.Run(); err != nil {
-		return err
+	runErr := ui.app.Run()
+	for _, path := range ui.appliedPaths {
+		if _, err := fmt.Fprintln(out, "Applied changes to", path); err != nil {
+			return errors.Join(ui.partialErr, runErr, err)
+		}
 	}
-	if ui.result.change.Status == add.Applied {
-		_, err = fmt.Fprintln(out, "Applied changes to", ui.paths.Output)
-	}
-	return errors.Join(ui.result.err, err)
+	return errors.Join(ui.partialErr, runErr)
 }
 
 func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back func()) *tview.Flex {
@@ -268,7 +269,7 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 			}
 			overrides[p.Name] = answer
 		}
-		ui.preview(id, overrides, showForm)
+		ui.preview(id, overrides, showForm, back)
 	})
 	form.AddButton("Compose files", func() { ui.chooseComposeFiles(showForm) })
 	showForm()
@@ -308,7 +309,7 @@ func (ui *serviceTUI) chooseComposeFiles(back func()) {
 	ui.show("Compose files", "Tab/Shift+Tab Move   Enter Select   Esc Cancel", form, form, back)
 }
 
-func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) {
+func (ui *serviceTUI) preview(id string, overrides map[string]any, showForm, showCatalog func()) {
 	// Keep the confirmed transaction's original snapshot until the user decides.
 	plans := make(chan add.ChangeResult)
 	decisions := make(chan bool)
@@ -337,12 +338,20 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) 
 	apply := tview.NewButton("Apply").SetSelectedFunc(func() {
 		result := ui.finishPreview(true)
 		if result.err != nil && result.change.Status != add.Applied {
-			back()
-			ui.status.SetText(fmt.Sprintf("%v\nBuild a new preview to retry.", result.err))
+			details := tview.NewTextView().SetText(fmt.Sprintf("%v\nBuild a new preview to retry.", result.err))
+			ui.showWithTarget(id+" · Apply failed", "↑/↓ Scroll   Esc Parameters", details, details, showForm)
 			return
 		}
-		ui.result = result
-		ui.app.Stop()
+		ui.appliedPaths = append(ui.appliedPaths, ui.paths.Output)
+		ui.closePreset()
+		if result.err != nil {
+			ui.partialErr = errors.Join(ui.partialErr, result.err)
+			details := tview.NewTextView().SetText(fmt.Sprintf("Changes applied with an error. Review the project before applying again.\n%v", result.err))
+			ui.showWithTarget(id+" · Partial apply", "↑/↓ Scroll   Esc Catalog", details, details, showCatalog)
+			return
+		}
+		showCatalog()
+		ui.status.SetText("Applied " + id + ".")
 	})
 	diff.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyRune {
@@ -361,7 +370,7 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) 
 		AddItem(diff, 0, 1, true).AddItem(button, 1, 0, false)
 	ui.showWithTarget(id+" · Preview", "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc Edit parameters", body, diff, func() {
 		ui.finishPreview(false)
-		back()
+		showForm()
 	})
 }
 

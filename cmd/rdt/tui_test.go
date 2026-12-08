@@ -47,9 +47,13 @@ func TestServiceTUIRedis(t *testing.T) {
 	}
 	checkTUIFile(t, "compose.yaml", external)
 
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("redis · Parameters")
 	ui.press(tcell.KeyEnter)
 	ui.waitFor("6381:6379")
 	ui.press(tcell.KeyTab, tcell.KeyEnter)
+	ui.waitFor("Applied redis.")
+	ui.press(tcell.KeyEscape)
 	ui.waitForExit()
 	got, err := os.ReadFile("compose.yaml")
 	if err != nil || !strings.Contains(string(got), "# another editor\n") || !strings.Contains(string(got), "6381:6379") {
@@ -127,6 +131,8 @@ files:
 	ui.waitFor("secret-web · Preview")
 	checkNoTUIFiles(t)
 	ui.press(tcell.KeyTab, tcell.KeyEnter)
+	ui.waitFor("Applied secret-web.")
+	ui.press(tcell.KeyEscape)
 	ui.waitForExit()
 	checkTUIFile(t, "token.txt", token)
 	got, err := os.ReadFile("compose.yaml")
@@ -195,11 +201,12 @@ func TestServiceTUICatalogSearch(t *testing.T) {
 }
 
 type tuiTestDriver struct {
-	t      *testing.T
-	app    *tview.Application
-	screen tcell.SimulationScreen
-	frames <-chan string
-	done   <-chan error
+	t       *testing.T
+	app     *tview.Application
+	service *serviceTUI
+	screen  tcell.SimulationScreen
+	frames  <-chan string
+	done    <-chan error
 }
 
 func startTUITest(t *testing.T) *tuiTestDriver {
@@ -230,9 +237,10 @@ func startTUITestWithOutput(t *testing.T, output io.Writer, width, height int) *
 		frames <- frame.String()
 	})
 	done := make(chan error, 1)
-	go func() { done <- (&serviceTUI{app: app}).run(output) }()
+	ui := &serviceTUI{app: app}
+	go func() { done <- ui.run(output) }()
 	t.Cleanup(app.Stop)
-	return &tuiTestDriver{t: t, app: app, screen: screen, frames: frames, done: done}
+	return &tuiTestDriver{t: t, app: app, service: ui, screen: screen, frames: frames, done: done}
 }
 
 func (d *tuiTestDriver) press(keys ...tcell.Key) {
