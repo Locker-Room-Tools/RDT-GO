@@ -33,10 +33,10 @@ jobs:
           test "$("$bin_dir/rdt" --version)" = "rdt v0.1.0"
           test ! -e "$bin_dir/rdt-mcp"
           test ! -e "$bin_dir/rdt-grpc"
-          RDT_INSTALL_MCP=0 sh scripts/install.sh --version v0.1.0 --mcp --bin-dir "$bin_dir"
+          sh scripts/install.sh --version v0.1.0 --mcp --bin-dir "$bin_dir"
           test "$("$bin_dir/rdt-mcp" --version)" = "rdt-mcp v0.1.0"
           test ! -e "$bin_dir/rdt-grpc"
-          RDT_INSTALL_GRPC=true sh scripts/install.sh --version v0.1.0 --non-interactive --bin-dir "$bin_dir"
+          sh scripts/install.sh --version v0.1.0 --grpc --bin-dir "$bin_dir"
           test "$("$bin_dir/rdt-grpc" --version)" = "rdt-grpc v0.1.0"
           test -s "$bin_dir/rdt.proto"
           test ! -e "$bin_dir/.rdt-install"
@@ -57,9 +57,7 @@ jobs:
           if ((& (Join-Path $binDir 'rdt.exe') --version) -ne 'rdt v0.1.0' -or
               (Test-Path (Join-Path $binDir 'rdt-mcp.exe')) -or
               (Test-Path (Join-Path $binDir 'rdt-grpc.exe'))) { throw 'Expected a CLI-only install.' }
-          $env:RDT_INSTALL_MCP = '1'
-          $env:RDT_INSTALL_GRPC = 'false'
-          & ./scripts/install.ps1 -Version v0.1.0 -NonInteractive -BinDir $binDir
+          & ./scripts/install.ps1 -Version v0.1.0 -Mcp -BinDir $binDir
           if ((& (Join-Path $binDir 'rdt-mcp.exe') --version) -ne 'rdt-mcp v0.1.0' -or
               (Test-Path (Join-Path $binDir 'rdt-grpc.exe'))) { throw 'Expected the MCP adapter.' }
           & ./scripts/install.ps1 -Version v0.1.0 -Grpc -BinDir $binDir
