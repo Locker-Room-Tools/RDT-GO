@@ -1,6 +1,7 @@
 package add
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,7 +10,7 @@ import (
 
 func TestPrometheusURLs(t *testing.T) {
 	const base = `x-monitoring: &monitoring
-  image: prom/prometheus:v3
+  image: 'prom/prometheus:${TAG:-v3}'
   command: --web.listen-address ":9191"
 services:
   metrics:
@@ -20,6 +21,7 @@ services:
 	for _, tc := range []struct {
 		name, override string
 		want           []string
+		wantErr        string
 	}{
 		{name: "inherited fields", want: []string{"http://another:9090", "http://metrics:9191"}},
 		{
@@ -33,7 +35,7 @@ services:
 			want:     []string{"http://monitoring:9090"},
 		},
 		{name: "reset services", override: "services: !reset {}\n"},
-		{name: "include cannot be inspected", override: "include: [external.yaml]\n"},
+		{name: "include rejected with base", override: "include: [external.yaml]\n", wantErr: "--base cannot check Compose files with a top-level include"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -42,7 +44,15 @@ services:
 			if tc.override != "" {
 				writeFixture(t, paths.Output, tc.override)
 			}
-			if got := PrometheusURLs(paths); !slices.Equal(got, tc.want) {
+			got, err := PrometheusURLs(paths)
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(got, tc.want) {
 				t.Fatalf("URLs = %v, want %v", got, tc.want)
 			}
 		})
@@ -56,8 +66,31 @@ services:
 		if err := os.Symlink(original, link); err != nil {
 			t.Skipf("symlink unavailable: %v", err)
 		}
-		if got := PrometheusURLs(ComposeFiles{Output: link}); len(got) != 0 {
-			t.Fatalf("discovered candidates through a symlink: %v", got)
+		if got, err := PrometheusURLs(ComposeFiles{Output: link}); len(got) != 0 || err == nil || errors.Is(err, ErrIncompletePrometheusDiscovery) {
+			t.Fatalf("expected a project error for a symlink, got %v, %v", got, err)
 		}
 	})
+}
+
+func TestPrometheusURLsIncomplete(t *testing.T) {
+	const metrics = "services:\n  metrics: {image: prom/prometheus:v3}\n"
+	for _, tc := range []struct {
+		name, compose string
+	}{
+		{"include", "include: [extra.yaml]\n" + metrics},
+		{"interpolated listen port", metrics + "  other: {image: prom/prometheus:v3, command: ['--web.listen-address=:${PORT:-9191}']}\n"},
+		{"malformed listen port", metrics + "  other: {image: prom/prometheus:v3, command: [--web.listen-address, ':invalid']}\n"},
+		{"missing listen address", metrics + "  other: {image: prom/prometheus:v3, command: --web.listen-address}\n"},
+		{"interpolated image repository", metrics + "  other: {image: '${IMAGE:-prom/prometheus:v3}'}\n"},
+		{"service inheritance", metrics + "  other: {extends: {service: metrics}}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "compose.yaml")
+			writeFixture(t, path, tc.compose)
+			got, err := PrometheusURLs(ComposeFiles{Output: path})
+			if len(got) != 0 || !errors.Is(err, ErrIncompletePrometheusDiscovery) {
+				t.Fatalf("expected incomplete discovery with no candidates, got %v, %v", got, err)
+			}
+		})
+	}
 }

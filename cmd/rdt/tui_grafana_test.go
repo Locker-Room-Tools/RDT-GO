@@ -28,6 +28,15 @@ func TestServiceTUIGrafanaMapping(t *testing.T) {
 				}
 			}
 			switch {
+			case fixture.incomplete:
+				if !strings.Contains(form, "Discovery incomplete. Enter a URL") || strings.Contains(form, "http://metrics:9090") {
+					t.Fatalf("form did not require an explicit URL:\n%s", form)
+				}
+				ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
+				ui.waitFor("Prometheus discovery is incomplete")
+				fixture.checkFiles(t)
+				ui.typeText(fixture.answer)
+				ui.press(tcell.KeyTab, tcell.KeyTab)
 			case fixture.choices:
 				if !strings.Contains(form, "Enter a URL or choose a service in Preview") {
 					t.Fatalf("form is missing the choice prompt:\n%s", form)
@@ -55,9 +64,13 @@ func TestServiceTUIGrafanaMapping(t *testing.T) {
 			}
 			ui.press(tcell.KeyEnter)
 			fixture.checkPreview(t, ui.grafanaPreviewURL(fixture.url))
-			ui.press(tcell.KeyTab, tcell.KeyEnter)
+			ui.press(tcell.KeyEscape)
+			ui.waitFor("grafana · Parameters")
+			ui.press(tcell.KeyEscape)
+			ui.waitFor("Presets · Built-in")
+			ui.press(tcell.KeyEscape, tcell.KeyEscape)
 			ui.waitForExit()
-			fixture.checkApply(t)
+			fixture.checkFiles(t)
 		})
 	}
 }
@@ -65,11 +78,14 @@ func TestServiceTUIGrafanaMapping(t *testing.T) {
 func TestServiceTUIGrafanaTargetChange(t *testing.T) {
 	for _, tc := range []struct {
 		name, target, typed, url string
+		status                   string
 	}{
 		{name: "replace suggestion", target: strings.ReplaceAll(metricsCompose, "metrics", "alternate"), url: "http://alternate:9090"},
 		{name: "clear stale suggestion", url: "http://prometheus:9090"},
 		{name: "require a new choice", target: twoPrometheusServices},
 		{name: "preserve typed URL", target: twoPrometheusServices, typed: "https://metrics.example.test", url: "https://metrics.example.test"},
+		{name: "require URL for incomplete target", target: includePrometheus, status: "Prometheus discovery is incomplete"},
+		{name: "preserve typed URL for incomplete target", target: includePrometheus, typed: "https://metrics.example.test", url: "https://metrics.example.test"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -89,9 +105,12 @@ func TestServiceTUIGrafanaTargetChange(t *testing.T) {
 			}
 			form := ui.setGrafanaTarget("next.yaml", "")
 			ui.press(tcell.KeyBacktab, tcell.KeyEnter)
-			if tc.url == "" {
+			switch {
+			case tc.status != "":
+				ui.waitFor(tc.status)
+			case tc.url == "":
 				ui.waitFor("Choose a Prometheus service")
-			} else {
+			default:
 				if !strings.Contains(form, tc.url) {
 					t.Fatalf("changed target form is missing %q:\n%s", tc.url, form)
 				}
@@ -105,10 +124,27 @@ func TestServiceTUIGrafanaTargetChange(t *testing.T) {
 			}
 			checkGrafanaFileAbsent(t, "grafana")
 			checkGrafanaFileAbsent(t, ".rdt-add.lock")
-			ui.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)
+			if tc.status == "" {
+				ui.press(tcell.KeyEscape)
+			}
+			ui.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)
 			ui.waitForExit()
 		})
 	}
+}
+
+func TestServiceTUIGrafanaRefusedTarget(t *testing.T) {
+	fixture := grafanaMappingFixture{compose: includePrometheus, base: metricsCompose}
+	fixture.setup(t)
+	ui := startTUITest(t)
+	ui.openGrafana()
+	ui.press(tcell.KeyBacktab)
+	ui.setGrafanaTarget("compose.yaml", "base.yaml")
+	ui.press(tcell.KeyBacktab, tcell.KeyEnter)
+	ui.waitFor("--base cannot check Compose files with a top-level include")
+	fixture.checkFiles(t)
+	ui.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)
+	ui.waitForExit()
 }
 
 func (d *tuiTestDriver) openGrafana() string {

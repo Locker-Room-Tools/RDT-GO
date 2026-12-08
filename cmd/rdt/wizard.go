@@ -115,6 +115,8 @@ func (w rawTerminalOutput) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
+const prometheusURLRequired = "Prometheus discovery is incomplete. Enter an explicit URL."
+
 func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Writer, mapPrometheus bool, read func(string, bool) (string, error)) error {
 	parameters, err := loaded.Describe()
 	if err != nil {
@@ -124,15 +126,19 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 	overrides := make(map[string]any, len(parameters))
 	for _, p := range parameters {
 		var urls []string
+		var requireURL bool
 		prompt := parameterPrompt(p)
 		if mapPrometheus && p.Name == "prometheus_url" {
-			urls = add.PrometheusURLs(paths)
-			switch len(urls) {
-			case 0:
-			case 1:
+			var discoveryErr error
+			urls, discoveryErr = add.PrometheusURLs(paths)
+			requireURL = errors.Is(discoveryErr, add.ErrIncompletePrometheusDiscovery)
+			switch {
+			case requireURL:
+				prompt = "prometheus_url (" + prometheusURLRequired + ") "
+			case len(urls) == 1:
 				p.Default = urls[0]
 				prompt = parameterPrompt(p)
-			default:
+			case len(urls) > 1:
 				for i, url := range urls {
 					if _, err := fmt.Fprintf(out, "  %d. %s\n", i+1, url); err != nil {
 						return err
@@ -151,6 +157,9 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 			}
 			if p.Type != "string" {
 				line = strings.TrimSpace(line)
+			}
+			if requireURL && strings.TrimSpace(line) == "" {
+				continue
 			}
 			if len(urls) == 1 && line == "" {
 				line = urls[0]

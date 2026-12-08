@@ -1,6 +1,7 @@
 package add
 
 import (
+	"errors"
 	"net"
 	"regexp"
 	"slices"
@@ -12,24 +13,36 @@ import (
 
 var composeServiceName = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 
-// PrometheusURLs offers datasource URLs from the local Compose files. The
-// normal preview still validates the project and reports any Compose errors.
-func PrometheusURLs(paths ComposeFiles) []string {
+// ErrIncompletePrometheusDiscovery means an explicit datasource URL is needed.
+var ErrIncompletePrometheusDiscovery = errors.New("incomplete Prometheus discovery")
+
+// PrometheusURLs offers datasource URLs from the selected Compose files.
+// Preview reports project errors other than incomplete discovery.
+// shortcut: inspect selected YAML only, use a Compose model if full resolution is needed.
+func PrometheusURLs(paths ComposeFiles) ([]string, error) {
 	project, err := paths.open()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer project.root.Close()
 
 	override, err := parseMapping(project.target.data)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var base *yaml.Node
 	if project.base != nil {
 		base, err = parseOverrideBase(*project.base, override)
 		if err != nil {
-			return nil
+			return nil, err
+		}
+	} else if override != nil {
+		include, err := lookup(override, "include")
+		if err != nil {
+			return nil, err
+		}
+		if include != nil {
+			return nil, ErrIncompletePrometheusDiscovery
 		}
 	}
 
@@ -57,23 +70,35 @@ func PrometheusURLs(paths ComposeFiles) []string {
 			if command, _ := lookup(&service, "command"); command != nil {
 				previous.command = command
 			}
+			if extends, _ := lookup(&service, "extends"); extends != nil {
+				previous.extends = extends.Tag != "!reset" && extends.Tag != "!!null"
+			}
 			services[name] = previous
 		}
 	}
 
 	var urls []string
 	for name, service := range services {
-		if !composeServiceName.MatchString(name) || !isPrometheusImage(service.image) {
+		match, known := prometheusImage(service.image)
+		if service.extends || !known {
+			return nil, ErrIncompletePrometheusDiscovery
+		}
+		if !match || !composeServiceName.MatchString(name) {
 			continue
 		}
-		urls = append(urls, "http://"+net.JoinHostPort(name, prometheusPort(service.command)))
+		port := prometheusPort(service.command)
+		if port == "" {
+			return nil, ErrIncompletePrometheusDiscovery
+		}
+		urls = append(urls, "http://"+net.JoinHostPort(name, port))
 	}
 	slices.Sort(urls)
-	return urls
+	return urls, nil
 }
 
 type prometheusService struct {
 	image, command *yaml.Node
+	extends        bool
 }
 
 func composeServices(root *yaml.Node) (map[string]yaml.Node, bool) {
@@ -94,14 +119,18 @@ func composeServices(root *yaml.Node) (map[string]yaml.Node, bool) {
 	return entries, services.Tag == "!override"
 }
 
-func isPrometheusImage(node *yaml.Node) bool {
+func prometheusImage(node *yaml.Node) (match, known bool) {
+	if node == nil || node.Tag == "!reset" {
+		return false, true
+	}
 	var image string
-	if node == nil || node.Tag == "!reset" || node.Decode(&image) != nil {
-		return false
+	if node.Decode(&image) != nil {
+		return false, false
 	}
 	image, _, _ = strings.Cut(image, "@")
-	name, _, _ := strings.Cut(image[strings.LastIndexByte(image, '/')+1:], ":")
-	return name == "prometheus"
+	nameStart := strings.LastIndexByte(image, '/') + 1
+	name, _, _ := strings.Cut(image[nameStart:], ":")
+	return name == "prometheus", !strings.Contains(image[:nameStart+len(name)], "$")
 }
 
 func prometheusPort(command *yaml.Node) string {
@@ -113,12 +142,13 @@ func prometheusPort(command *yaml.Node) string {
 	if command.Decode(&args) != nil {
 		var line string
 		if command.Decode(&line) != nil {
-			return defaultPort
+			return ""
 		}
 		args = strings.Fields(line)
 	}
+	var listenPort string
 	for i, arg := range args {
-		flag, address, assigned := strings.Cut(arg, "=")
+		flag, address, assigned := strings.Cut(strings.Trim(arg, `"'`), "=")
 		if flag != "--web.listen-address" {
 			continue
 		}
@@ -127,9 +157,15 @@ func prometheusPort(command *yaml.Node) string {
 		}
 		_, port, err := net.SplitHostPort(strings.Trim(address, `"'`))
 		number, numberErr := strconv.ParseUint(port, 10, 16)
-		if err == nil && numberErr == nil && number != 0 {
-			return strconv.FormatUint(number, 10)
+		if err != nil || numberErr != nil || number == 0 {
+			return ""
+		}
+		if listenPort == "" {
+			listenPort = strconv.FormatUint(number, 10)
 		}
 	}
-	return defaultPort
+	if listenPort == "" {
+		return defaultPort
+	}
+	return listenPort
 }

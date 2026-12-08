@@ -219,22 +219,27 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 	var prometheusIndex int
 	var prometheusDefault string
 	var prometheusURLs []string
+	var requireURL bool
 	var mappedPaths add.ComposeFiles
 	var explicitURL bool
 	showForm := func() {
 		if prometheusField != nil && mappedPaths != ui.paths {
 			mappedPaths = ui.paths
-			prometheusURLs = add.PrometheusURLs(ui.paths)
+			urls, err := add.PrometheusURLs(ui.paths)
+			prometheusURLs = urls
+			requireURL = errors.Is(err, add.ErrIncompletePrometheusDiscovery)
+			suggestion, placeholder := prometheusDefault, ""
+			switch {
+			case requireURL:
+				suggestion, placeholder = "", "Discovery incomplete. Enter a URL"
+			case len(urls) == 1:
+				suggestion = urls[0]
+			case len(urls) > 1:
+				suggestion, placeholder = "", "Enter a URL or choose a service in Preview"
+			}
+			prometheusField.SetPlaceholder(placeholder)
 			if !explicitURL {
-				prometheusField.SetPlaceholder("")
-				switch len(prometheusURLs) {
-				case 0:
-					prometheusField.SetText(prometheusDefault)
-				case 1:
-					prometheusField.SetText(prometheusURLs[0])
-				default:
-					prometheusField.SetText("").SetPlaceholder("Enter a URL or choose a service in Preview")
-				}
+				prometheusField.SetText(suggestion)
 				explicitURL = false
 			}
 		}
@@ -270,6 +275,22 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 		form.AddFormItem(field)
 	}
 	form.AddButton("Preview", func() {
+		if requireURL && strings.TrimSpace(prometheusField.GetText()) == "" {
+			ui.status.SetText(prometheusURLRequired)
+			ui.app.SetFocus(form.SetFocus(prometheusIndex))
+			return
+		}
+		if len(prometheusURLs) > 1 && prometheusField.GetText() == "" {
+			ui.choosePrometheusURL(prometheusURLs, func(url string) {
+				if url != "" {
+					prometheusField.SetText(url)
+					explicitURL = false
+				}
+				showForm()
+				ui.app.SetFocus(form.SetFocus(prometheusIndex))
+			}, showForm)
+			return
+		}
 		overrides := make(map[string]any, len(parameters))
 		for i, p := range parameters {
 			var answer preset.TextValue
@@ -293,17 +314,6 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 				return
 			}
 			overrides[p.Name] = answer
-		}
-		if len(prometheusURLs) > 1 && prometheusField.GetText() == "" {
-			ui.choosePrometheusURL(prometheusURLs, func(url string) {
-				if url != "" {
-					prometheusField.SetText(url)
-					explicitURL = false
-				}
-				showForm()
-				ui.app.SetFocus(form.SetFocus(prometheusIndex))
-			}, showForm)
-			return
 		}
 		ui.preview(id, overrides, showForm)
 	})
