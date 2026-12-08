@@ -16,7 +16,7 @@ The installation wizard installs `rdt` and asks whether to add the MCP adapter o
 curl -fsSLo install.sh https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.sh && sh install.sh
 ```
 
-The default destination is `~/.local/bin`. For unattended installation, use `sh install.sh --non-interactive` and add `--mcp` or `--grpc` for the components you want.
+The default destination is `~/.local/bin`.
 
 ### Windows PowerShell
 
@@ -24,7 +24,23 @@ The default destination is `~/.local/bin`. For unattended installation, use `sh 
 & ([scriptblock]::Create((irm -UseBasicParsing 'https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.ps1')))
 ```
 
-The default destination is `%LOCALAPPDATA%\RDT\bin`. For unattended installation, pass `-NonInteractive` and add `-Mcp` or `-Grpc` for the components you want.
+The default destination is `%LOCALAPPDATA%\RDT\bin`.
+
+### Unattended installation
+
+Skip the wizard with `--non-interactive` or `-NonInteractive`. Set `RDT_INSTALL_MCP` and `RDT_INSTALL_GRPC` to `1` or `true` for the components to install. Use `0` or `false` to skip a component. Unset variables also skip the corresponding component.
+
+```sh
+RDT_INSTALL_MCP=1 RDT_INSTALL_GRPC=0 sh install.sh --non-interactive
+```
+
+```powershell
+$env:RDT_INSTALL_MCP = '1'
+$env:RDT_INSTALL_GRPC = '0'
+& ([scriptblock]::Create((irm -UseBasicParsing 'https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.ps1'))) -NonInteractive
+```
+
+The explicit component flags (`--mcp` and `--grpc` in the shell, `-Mcp` and `-Grpc` in PowerShell) also skip the wizard and take precedence over their respective environment variables.
 
 ### After installation
 
