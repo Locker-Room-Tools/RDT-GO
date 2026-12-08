@@ -1,0 +1,66 @@
+name: Release
+run-name: Release ${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Pre-release checks
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Publish GitHub release
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency: release-${{ inputs.version }}
+    permissions:
+      contents: write
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check out the validated source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build and verify release archives
+        run: |
+          sh scripts/package-release.sh "$RELEASE_VERSION" dist/release
+          cd dist/release
+          sha256sum --check SHA256SUMS
+
+      - name: Publish archives and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag_ref="refs/tags/$RELEASE_VERSION"
+          tag_refs=$(git ls-remote origin "$tag_ref" "$tag_ref^{}")
+          if [ -z "$tag_refs" ]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" \
+              -f ref="$tag_ref" -f sha="$GITHUB_SHA" >/dev/null
+          elif ! grep -q "^${GITHUB_SHA}[[:space:]]" <<< "$tag_refs"; then
+            printf 'Tag %s already points to a different commit.\n' "$RELEASE_VERSION" >&2
+            exit 1
+          fi
+
+          gh release create "$RELEASE_VERSION" --verify-tag \
+            --title "RDT $RELEASE_VERSION" \
+            --notes-file "docs/releases/$RELEASE_VERSION.md" \
+            dist/release/*.tar.gz dist/release/*.zip dist/release/SHA256SUMS
