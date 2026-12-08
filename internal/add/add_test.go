@@ -105,7 +105,7 @@ func TestInvalidComposeFragment(t *testing.T) {
 		{"services: {app: image}\n", "needs a name and a mapping"},
 		{"services: {first: {}, second: {}}\n", "exactly one Compose service"},
 	} {
-		if _, _, err := mergeCompose(nil, []byte(tc.fragment), nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, _, err := mergeCompose(nil, []byte(tc.fragment), nil, ""); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: expected error containing %q, got %v", tc.fragment, tc.want, err)
 		}
 	}

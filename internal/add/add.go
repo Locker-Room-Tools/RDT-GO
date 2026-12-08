@@ -81,6 +81,7 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
 		}
 	}
+	var newDataVolume string
 	if mount := options.Mount; mount.Kind != "" {
 		var reuse bool
 		if mount.Kind == VolumeMount {
@@ -89,6 +90,9 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 				return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 			}
 			reuse = slices.Contains(volumes, mount.Source)
+			if !reuse {
+				newDataVolume = mount.Source
+			}
 		}
 		result.Compose, err = selectDataMount(result.Compose, mount, reuse)
 		if err != nil {
@@ -97,7 +101,7 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	}
 
 	target := project.target
-	merged, edits, err := mergeCompose(target.data, result.Compose, project.base)
+	merged, edits, err := mergeCompose(target.data, result.Compose, project.base, newDataVolume)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, result.HasSecrets)}
 	}

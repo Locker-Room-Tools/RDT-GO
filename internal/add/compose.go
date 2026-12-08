@@ -66,9 +66,9 @@ func validateFragment(fragment []byte) (*yaml.Node, error) {
 
 var bom = []byte{0xef, 0xbb, 0xbf}
 
-func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []composeEdit, error) {
+func mergeCompose(original, fragment []byte, base *composeSnapshot, newDataVolume string) ([]byte, []composeEdit, error) {
 	if bytes.HasPrefix(original, bom) {
-		merged, edits, err := mergeCompose(original[len(bom):], fragment, base)
+		merged, edits, err := mergeCompose(original[len(bom):], fragment, base, newDataVolume)
 		for i := range edits {
 			edits[i].offset += len(bom)
 		}
@@ -85,13 +85,31 @@ func mergeCompose(original, fragment []byte, base *composeSnapshot) ([]byte, []c
 		return nil, nil, fmt.Errorf("existing Compose: %w", err)
 	}
 
+	var edits []composeEdit
 	if base != nil {
+		if hasMergeDirective(incoming) {
+			return nil, nil, errors.New("override additions cannot use !reset or !override in preset templates")
+		}
+		if newDataVolume != "" && current != nil {
+			for i := 0; i < len(incoming.Content); i += 2 {
+				section := incoming.Content[i+1]
+				if incoming.Content[i].Value == "volumes" && len(section.Content) == 2 && section.Content[0].Value == newDataVolume {
+					edits, err = maskedDataVolumeEdits(original, current, section)
+					if err != nil {
+						return nil, nil, err
+					}
+					if len(edits) > 0 {
+						incoming.Content = slices.Delete(incoming.Content, i, i+2)
+					}
+					break
+				}
+			}
+		}
 		if err := checkOverride(*base, current, incoming); err != nil {
 			return nil, nil, err
 		}
 	}
 
-	var edits []composeEdit
 	if current == nil {
 		if len(original) > 0 && original[len(original)-1] != '\n' {
 			fragment = append([]byte{'\n'}, fragment...)
@@ -169,10 +187,6 @@ func renderComposeEdits(original []byte, edits []composeEdit) ([]byte, []compose
 }
 
 func checkOverride(base composeSnapshot, override, incoming *yaml.Node) error {
-	if hasMergeDirective(incoming) {
-		return errors.New("override additions cannot use !reset or !override in preset templates")
-	}
-
 	baseRoot, err := parseOverrideBase(base, override)
 	if err != nil {
 		return err

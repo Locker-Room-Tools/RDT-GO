@@ -108,7 +108,7 @@ func planServiceOverride(original []byte, base composeSnapshot, name string, fie
 		if err != nil {
 			return nil, nil, err
 		}
-		return mergeCompose(original, fragment, nil)
+		return mergeCompose(original, fragment, nil, "")
 	}
 
 	if replace {

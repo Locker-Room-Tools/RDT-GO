@@ -100,3 +100,39 @@ func selectDataMount(fragment []byte, mount DataMount, reuse bool) ([]byte, erro
 	}
 	return yaml.Marshal(root)
 }
+
+func maskedDataVolumeEdits(original []byte, root, addition *yaml.Node) ([]composeEdit, error) {
+	volumes, err := lookup(root, "volumes")
+	if err != nil || volumes == nil {
+		return nil, err
+	}
+	if volumes.Kind != yaml.MappingNode || volumes.Tag == "!reset" || !slices.Contains(root.Content, volumes) {
+		return nil, nil
+	}
+
+	key := addition.Content[0]
+	old, err := lookup(volumes, key.Value)
+	if err != nil {
+		return nil, err
+	}
+	if old == nil && volumes.Tag != "!override" || old != nil && dereference(old).Tag != "!reset" {
+		return nil, nil
+	}
+	if volumes.Anchor != "" && referencesAnchor(root, volumes) {
+		return nil, errors.New("cannot safely edit a shared volumes override")
+	}
+	if old == nil {
+		edit, err := insertEntries(original, volumes, addition)
+		if err != nil {
+			return nil, err
+		}
+		return []composeEdit{edit}, nil
+	}
+	index := slices.Index(volumes.Content, old)
+	if index < 0 || (old.Anchor != "" && referencesAnchor(root, old)) {
+		return nil, errors.New("cannot safely replace an inherited or shared volume reset")
+	}
+	// A plain mapping would merge the base volume's fields back in.
+	fresh := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Tag: "!override"}
+	return overrideValueEdits(original, index, key, fresh, volumes, root)
+}

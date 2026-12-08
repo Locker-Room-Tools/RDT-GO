@@ -31,8 +31,13 @@ func TestRunDataMountComposeModel(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "tcp://127.0.0.1:1")
 
 	const bind = "./data space-${RDT_MOUNT_TEST}"
+	const maskedBase = "services: {}\nvolumes:\n" +
+		"  shared: {name: inherited-data, driver: local, driver_opts: {type: tmpfs}, labels: {origin: base}}\n" +
+		"  hidden: {name: hidden-data}\n"
+	const keptVolume = "kept: {external: true, name: kept-data}"
 	for _, tc := range []struct {
 		name, preset, target, flag, source, base, override, existingName string
+		masked                                                           bool
 	}{
 		{name: "redis default", preset: "redis", target: "/data", source: "redis-data"},
 		{name: "postgres default", preset: "postgres", target: "/var/lib/postgresql/data", source: "postgres-data"},
@@ -50,12 +55,19 @@ func TestRunDataMountComposeModel(t *testing.T) {
 		{name: "postgres merged and network", preset: "postgres", target: "/var/lib/postgresql/data", flag: "--data-volume", source: "shared",
 			base:     "services: {}\nvolumes: {shared: {name: original}}\nnetworks: {backend: {}}\n",
 			override: "volumes: {shared: {external: true, name: merged-data}} # keep\n", existingName: "merged-data"},
+		{name: "redis volume masked by section override", preset: "redis", target: "/data", flag: "--data-volume", source: "shared",
+			base: maskedBase, override: "volumes: !override {" + keptVolume + "} # keep\n", masked: true},
+		{name: "postgres volume masked by entry reset", preset: "postgres", target: "/var/lib/postgresql/data", flag: "--data-volume", source: "shared",
+			base: maskedBase, override: "volumes:\n  shared: !reset null # keep\n  hidden: !reset null\n  " + keptVolume + "\n", masked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			output := filepath.Join(dir, "compose.yaml")
 			args := []string{"add", tc.preset, "-f", output}
-			composeArgs := []string{"compose", "--ansi", "never"}
+			composeArgs := []string{"compose", "--ansi", "never", "--project-name", "rdt-mount-test"}
+			if tc.masked {
+				composeArgs = append(composeArgs, "--all-resources")
+			}
 			base := filepath.Join(dir, "base.yaml")
 			if tc.base != "" {
 				writeTUIFile(t, base, tc.base)
@@ -96,7 +108,11 @@ func TestRunDataMountComposeModel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Contains(written, []byte(tc.override)) ||
+			if tc.masked {
+				if !bytes.Contains(written, []byte(keptVolume)) || !bytes.Contains(written, []byte("# keep")) {
+					t.Fatalf("unrelated overlay content changed: %s", written)
+				}
+			} else if !bytes.Contains(written, []byte(tc.override)) ||
 				(tc.existingName != "" && bytes.Contains(bytes.Replace(written, []byte(tc.override), nil, 1), []byte("\nvolumes:"))) {
 				t.Fatalf("existing volume definition changed: %s", written)
 			}
@@ -112,8 +128,11 @@ func TestRunDataMountComposeModel(t *testing.T) {
 					Networks map[string]json.RawMessage
 				}
 				Volumes map[string]struct {
-					Name     string
-					External bool
+					Name       string
+					External   bool
+					Driver     string
+					DriverOpts map[string]string `json:"driver_opts"`
+					Labels     map[string]string
 				}
 			}
 			if err := json.Unmarshal(data, &model); err != nil {
@@ -121,6 +140,16 @@ func TestRunDataMountComposeModel(t *testing.T) {
 			}
 			service := model.Services[tc.preset]
 			wantKind, wantSource, wantDefinitions := "volume", tc.source, 1
+			if tc.masked {
+				wantDefinitions = 2
+				if volume := model.Volumes[tc.source]; volume.Name != "rdt-mount-test_shared" || volume.External ||
+					volume.Driver != "" || len(volume.DriverOpts) != 0 || len(volume.Labels) != 0 {
+					t.Fatalf("expected a fresh default volume, got %+v", volume)
+				}
+				if kept := model.Volumes["kept"]; !kept.External || kept.Name != "kept-data" {
+					t.Fatalf("unrelated volume changed: %+v", kept)
+				}
+			}
 			if tc.flag == "--data-bind" {
 				wantKind, wantDefinitions = "bind", 0
 				if tc.source == bind {
