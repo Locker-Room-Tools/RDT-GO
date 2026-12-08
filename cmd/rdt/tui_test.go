@@ -144,6 +144,65 @@ files:
 	}
 }
 
+func TestServiceTUICatalogSearch(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeTUIFile(t, "compose.yaml", "services: {}\n")
+	for _, id := range []string{"cache-primary", "cache-secondary", "other-local"} {
+		dir := filepath.Join("presets", id)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeTUIFile(t, filepath.Join(dir, "preset.yaml"), "format_version: 1\nid: "+id+"\ncompose: compose.tmpl\n")
+		writeTUIFile(t, filepath.Join(dir, "compose.tmpl"), "services: {}\n")
+	}
+
+	ui := startTUITest(t)
+	ui.waitFor("/ Search")
+	ui.typeText("/AFKA")
+	frame := ui.waitFor("Search ID: AFKA")
+	if !strings.Contains(frame, "kafka-ui") || strings.Contains(frame, "caddy") {
+		t.Fatalf("expected only matching built-in presets, got:\n%s", frame)
+	}
+	ui.press(tcell.KeyDown, tcell.KeyEnter)
+	ui.waitFor("kafka-ui · Parameters")
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("Search ID: AFKA")
+	ui.press(tcell.KeyEscape)
+	if frame := ui.waitFor("/ Search"); !strings.Contains(frame, "caddy") {
+		t.Fatalf("expected the full built-in catalog after Esc, got:\n%s", frame)
+	}
+
+	ui.press(tcell.KeyCtrlO)
+	ui.waitFor("Catalog directory (blank for built-in presets)")
+	ui.typeText("presets")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("Presets · presets")
+	ui.typeText("/ACHE")
+	frame = ui.waitFor("Search ID: ACHE")
+	if !strings.Contains(frame, "cache-primary") || !strings.Contains(frame, "cache-secondary") || strings.Contains(frame, "other-local") {
+		t.Fatalf("expected only matching local presets, got:\n%s", frame)
+	}
+	ui.press(tcell.KeyDown, tcell.KeyUp, tcell.KeyEnter)
+	ui.waitFor("cache-primary · Parameters")
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("Search ID: ACHE")
+	ui.typeText("x")
+	frame = ui.waitFor("No matching presets.")
+	if strings.Contains(frame, "cache-primary") || strings.Contains(frame, "other-local") {
+		t.Fatalf("expected an empty result list, got:\n%s", frame)
+	}
+	ui.press(tcell.KeyDown, tcell.KeyEnter, tcell.KeyBackspace2)
+	if frame := ui.waitFor("cache-secondary"); strings.Contains(frame, "No matching presets.") {
+		t.Fatalf("expected the empty state to clear when matches return, got:\n%s", frame)
+	}
+	ui.press(tcell.KeyEscape)
+	if frame := ui.waitFor("/ Search"); !strings.Contains(frame, "other-local") || strings.Contains(frame, "Search ID:") {
+		t.Fatalf("expected Esc to close search and restore the local catalog, got:\n%s", frame)
+	}
+	ui.press(tcell.KeyEscape)
+	ui.waitForExit()
+}
+
 type tuiTestDriver struct {
 	t      *testing.T
 	app    *tview.Application
