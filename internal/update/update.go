@@ -53,10 +53,10 @@ func run(ctx context.Context, client *http.Client, executable, goos, goarch, ins
 		return Result{}, fmt.Errorf("cannot update build %q; install a stable RDT release first", installed)
 	}
 
-	var executableInfo os.FileInfo
+	var runningInfo os.FileInfo
 	if approve != nil {
 		var err error
-		executableInfo, err = os.Lstat(executable)
+		runningInfo, err = executableInfo(executable)
 		if err != nil {
 			return Result{}, err
 		}
@@ -114,7 +114,7 @@ func run(ctx context.Context, client *http.Client, executable, goos, goarch, ins
 		default:
 			return Result{}, errors.New("invalid update decision")
 		}
-		backup, err := install(ctx, client, dir, goos, goarch, executableInfo, manifest, archive)
+		backup, err := install(ctx, client, dir, goos, goarch, runningInfo, manifest, archive)
 		if err != nil {
 			return Result{}, err
 		}

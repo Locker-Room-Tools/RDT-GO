@@ -151,20 +151,42 @@ type program struct {
 	info os.FileInfo
 }
 
+func executableInfo(path string) (os.FileInfo, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a regular RDT executable at %q", path)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	// Windows can defer resolving the file ID of path-based metadata until SameFile.
+	snapshot, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !snapshot.Mode().IsRegular() || !os.SameFile(info, snapshot) {
+		return nil, fmt.Errorf("RDT executable %q changed while reading its identity", path)
+	}
+	return snapshot, nil
+}
+
 func installedPrograms(dir, goos, goarch string) ([]program, error) {
 	var programs []program
 	names := executableNames(goos)
 	for _, name := range names {
 		path := filepath.Join(dir, name)
-		info, err := os.Lstat(path)
+		info, err := executableInfo(path)
 		if os.IsNotExist(err) && name != names[len(names)-1] {
 			continue
 		}
 		if err != nil {
 			return nil, err
-		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("expected a regular RDT executable at %q", path)
 		}
 		build, err := buildinfo.ReadFile(path)
 		if err != nil || build.Path != "rdt/cmd/"+strings.TrimSuffix(name, ".exe") || build.Main.Path != "rdt" {
@@ -184,7 +206,7 @@ func replace(dir, stage string, programs []program, rename func(string, string) 
 	for _, program := range programs {
 		target := filepath.Join(dir, program.name)
 		info, err := os.Lstat(target)
-		if err != nil || !os.SameFile(info, program.info) {
+		if err != nil || !info.Mode().IsRegular() || !os.SameFile(info, program.info) {
 			return "", fmt.Errorf("RDT executable %q changed during the update; retry from the current installation", target)
 		}
 	}

@@ -51,6 +51,7 @@ func TestPortableUpdate(t *testing.T) {
 		{label: "respect the shared installer lock", failure: "locked"},
 		{label: "declined update does not download assets", failure: "deferred"},
 		{label: "skipped update does not download assets", failure: "skipped"},
+		{label: "detect a different executable after approval", failure: "changed during approval"},
 		{label: "preserve a newer installation", failure: "newer"},
 		{label: "preserve a build from source", failure: "dev"},
 	} {
@@ -125,6 +126,8 @@ func TestPortableUpdate(t *testing.T) {
 					}
 					return original.RoundTrip(req)
 				})
+			case "changed during approval":
+				message = "RDT changed during the update check"
 			case "newer":
 				version = "v2.0.0"
 			case "dev":
@@ -134,6 +137,12 @@ func TestPortableUpdate(t *testing.T) {
 			result, err := run(t.Context(), client, executable, runtime.GOOS, runtime.GOARCH, version, func(result Result) (Decision, error) {
 				if result.InstalledVersion != oldTag || result.LatestVersion != newTag || result.Asset != newName {
 					t.Errorf("update offered for approval = %+v", result)
+				}
+				if tt.failure == "changed during approval" {
+					if err := os.Rename(executable, filepath.Join(dir, "previous-rdt")); err != nil {
+						t.Fatal(err)
+					}
+					copyTestFile(t, filepath.Join(sources, cli), executable)
 				}
 				return decision, nil
 			})
@@ -259,7 +268,7 @@ func TestReplaceRollback(t *testing.T) {
 				path := filepath.Join(dir, name)
 				writeTestFile(t, path, []byte("old "+name))
 				writeTestFile(t, filepath.Join(stage, name), []byte("new "+name))
-				info, err := os.Stat(path)
+				info, err := executableInfo(path)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -318,7 +327,7 @@ func TestReplaceRunningExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	if dir := os.Getenv("RDT_TEST_RUNNING_UPDATE"); dir != "" {
-		info, err := os.Stat(self)
+		info, err := executableInfo(self)
 		if err != nil {
 			t.Fatal(err)
 		}
