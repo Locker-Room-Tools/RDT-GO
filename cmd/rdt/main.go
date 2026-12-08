@@ -17,6 +17,7 @@ const usage = `Usage:
   rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [[--set key=value]... | --params-stdin] [--dry-run]
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
+  rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
   rdt preset list [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
@@ -70,6 +71,10 @@ func execute(args []string, input io.Reader) (commandResult, error) {
 
 	if len(args) > 0 && args[0] == "remove" {
 		return runRemove(args[1:])
+	}
+
+	if len(args) > 0 && args[0] == "uninstall" {
+		return runUninstall(args[1:])
 	}
 
 	if len(args) > 1 && args[0] == "preset" {

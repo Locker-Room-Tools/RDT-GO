@@ -128,6 +128,31 @@ rdt.exe preset list
 
 To keep the PATH entry in new terminals, add `%LOCALAPPDATA%\RDT\bin` to your user `Path` under **Edit environment variables for your account**, then open a new terminal.
 
+## Uninstall
+
+Use `rdt uninstall` for installations made with the RDT shell or PowerShell installer. Choose `rdt` for the CLI, `rdt-mcp` for the MCP adapter, `rdt-grpc` for the gRPC server, or `all` for the full installation. Use these names on Windows as well.
+
+```sh
+rdt uninstall rdt-grpc
+rdt uninstall all --bin-dir "$HOME/tools/rdt/bin"
+```
+
+By default, the command uses `~/.local/bin` on Linux and macOS or `%LOCALAPPDATA%\RDT\bin` on Windows. Pass `--bin-dir` to target the directory supplied at installation. After removing the last gRPC executable, the uninstaller removes `rdt.proto` if its checksum matches a shipped RDT contract. It reports and preserves modified or unrecognized copies. The license and third-party notices stay while any RDT executable remains, including executables for the other platform. Compose projects, user configuration, unrelated files, the bin directory, and your PATH are preserved.
+
+The portable installers identify binaries and notices by their installed filenames. If you have reused one of those names for a different file in the same directory, move it before running uninstall.
+
+Use the current standalone installer script if the CLI has already been removed or its version predates `rdt uninstall`. Run the following from the directory where you saved the script and omit the bin directory option to use the default. [Shell installer](https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.sh) · [PowerShell installer](https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.ps1)
+
+```sh
+sh install.sh --uninstall all --bin-dir "$HOME/tools/rdt/bin"
+```
+
+```powershell
+& .\install.ps1 -Uninstall all -BinDir "$env:USERPROFILE\tools\rdt\bin"
+```
+
+Windows can lock an executable while it is running, including the CLI during `rdt uninstall`. The uninstaller reports the path if it cannot remove a file. Stop the affected processes, then retry with `install.ps1 -Uninstall` using the same selection and bin directory. It is safe to retry after earlier files have been removed.
+
 ## Try RDT
 
 Run `rdt add redis --dry-run` from your Compose project directory to preview file changes. Follow the [Compose workflows guide](compose.md) for additional commands or the [integration guide](integrations.md) to configure MCP or gRPC.

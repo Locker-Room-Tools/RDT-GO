@@ -2,7 +2,7 @@
 set -eu
 
 fail() {
-    printf 'rdt install: %s\n' "$*" >&2
+    printf 'rdt %s: %s\n' "$operation" "$*" >&2
     exit 1
 }
 
@@ -30,10 +30,79 @@ cleanup() {
     rm -rf "$scratch"
 }
 
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$@"
+    else
+        shasum -a 256 "$@"
+    fi
+}
+
+remove_portable_file() {
+    target="$bin_dir/$1"
+    if [ -L "$target" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
+        printf 'Cannot remove %s: expected a regular file.\n' "$target" >&2
+        return 1
+    fi
+    [ -e "$target" ] || return 0
+    if [ "$1" = rdt.proto ]; then
+        # shortcut: only known release contracts are recognized, add hashes when the shipped contract changes.
+        if ! digest=$(sha256 < "$target") ||
+            [ "${digest%% *}" != 53017171a8331a9d16883b5ca3e92d4e734d5efb1a62e8c21d919178b951b06f ]; then
+            printf 'Cannot remove %s: expected an unmodified RDT release contract.\n' "$target" >&2
+            return 1
+        fi
+    fi
+    rm -f "$target"
+}
+
+uninstall() {
+    case "$1" in
+        all) set -- rdt rdt-mcp rdt-grpc ;;
+        rdt|rdt-mcp|rdt-grpc) ;;
+        *) fail 'Choose rdt, rdt-mcp, rdt-grpc, or all.' ;;
+    esac
+
+    if [ ! -e "$bin_dir" ] && [ ! -L "$bin_dir" ]; then
+        printf 'No RDT installation found in %s.\n' "$bin_dir"
+        return
+    fi
+    [ -d "$bin_dir" ] && [ -x "$bin_dir" ] || fail "Cannot access directory $bin_dir."
+    lock="$bin_dir/.rdt-install"
+    mkdir "$lock" || fail "Cannot acquire the installation directory $lock."
+    trap 'rmdir "$lock"' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    failed=false
+    for component in "$@"; do
+        if remove_portable_file "$component"; then
+            if [ "$component" = rdt-grpc ] &&
+                [ ! -e "$bin_dir/rdt-grpc.exe" ] && [ ! -L "$bin_dir/rdt-grpc.exe" ]; then
+                remove_portable_file rdt.proto || failed=true
+            fi
+        else
+            failed=true
+        fi
+    done
+    remaining=false
+    for name in rdt rdt-mcp rdt-grpc rdt.exe rdt-mcp.exe rdt-grpc.exe; do
+        if [ -e "$bin_dir/$name" ] || [ -L "$bin_dir/$name" ]; then remaining=true; fi
+    done
+    if ! "$remaining"; then
+        for name in rdt-LICENSE.txt rdt-THIRD-PARTY-NOTICES.txt; do
+            remove_portable_file "$name" || failed=true
+        done
+    fi
+    if "$failed"; then fail 'Some files remain. Resolve the errors above and retry.'; fi
+    printf 'RDT uninstall complete in %s.\n' "$bin_dir"
+}
+
 main() {
+    operation=install
     releases=https://github.com/Locker-Room-Tools/RDT-GO/releases
     version=
-    bin_dir="$HOME/.local/bin"
+    bin_dir=
+    uninstall_component=
     mcp=false
     grpc=false
     prompt=true
@@ -42,16 +111,22 @@ main() {
             --mcp) mcp=true; prompt=false ;;
             --grpc) grpc=true; prompt=false ;;
             --non-interactive) prompt=false ;;
-            --bin-dir|--version)
+            --bin-dir|--version|--uninstall)
                 [ "$#" -ge 2 ] && [ -n "$2" ] || fail "$1 requires a value."
                 case "$1" in
                     --bin-dir) bin_dir=$2 ;;
                     --version) version=$2 ;;
+                    --uninstall)
+                        [ -z "$uninstall_component" ] || fail 'Choose a single --uninstall component.'
+                        uninstall_component=$2
+                        operation=uninstall
+                        ;;
                 esac
                 shift
                 ;;
             -h|--help)
-                printf '%s\n' 'Usage: sh install.sh [--mcp] [--grpc] [--non-interactive] [--version vX.Y.Z] [--bin-dir DIR]'
+                printf '%s\n' 'Usage: sh install.sh [--mcp] [--grpc] [--non-interactive] [--version vX.Y.Z] [--bin-dir DIR]' \
+                    '       sh install.sh --uninstall {rdt|rdt-mcp|rdt-grpc|all} [--bin-dir DIR]'
                 return
                 ;;
             *) fail "Unknown option: $1" ;;
@@ -64,16 +139,28 @@ main() {
         Linux) os=linux ;;
         *) fail 'This script supports Linux and macOS. On Windows, use install.ps1.' ;;
     esac
+
+    if [ -z "$bin_dir" ]; then
+        [ -n "${HOME:-}" ] || fail 'Set HOME or specify --bin-dir.'
+        bin_dir="$HOME/.local/bin"
+    fi
+    case "$bin_dir" in
+        /*) ;;
+        *) bin_dir="$PWD/$bin_dir" ;;
+    esac
+    if [ -n "$uninstall_component" ]; then
+        if "$mcp" || "$grpc" || ! "$prompt" || [ -n "$version" ]; then
+            fail '--uninstall accepts only --bin-dir.'
+        fi
+        uninstall "$uninstall_component"
+        return
+    fi
+
     case "$(uname -m)" in
         x86_64|amd64) arch=amd64 ;;
         arm64|aarch64) arch=arm64 ;;
         *) fail 'RDT requires an amd64 or arm64 system.' ;;
     esac
-    case "$bin_dir" in
-        /*) ;;
-        *) bin_dir="$PWD/$bin_dir" ;;
-    esac
-
     if "$prompt" && ( : </dev/tty ) 2>/dev/null; then
         exec 3<>/dev/tty
         printf 'RDT CLI will be installed. Choose optional components.\n' >&3
@@ -112,11 +199,7 @@ main() {
     (
         cd "$scratch"
         printf '%s  %s\n' "$checksum" "$archive" > checksum
-        if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum -c checksum
-        else
-            shasum -a 256 -c checksum
-        fi
+        sha256 -c checksum
     ) || fail "Checksum verification failed for $archive."
 
     mkdir -p "$bin_dir"
