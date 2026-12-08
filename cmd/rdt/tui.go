@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -225,7 +226,7 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) 
 		}
 	}
 
-	diff := tview.NewTextView().SetText(plan.Diff)
+	diff := newDiffView(plan.Diff)
 	apply := tview.NewButton("Apply").SetSelectedFunc(func() {
 		result := ui.finishPreview(true)
 		if result.err != nil && result.change.Status != add.Applied {
@@ -255,6 +256,39 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) 
 		ui.finishPreview(false)
 		back()
 	})
+}
+
+func newDiffView(diff string) *tview.TextView {
+	var styled strings.Builder
+	remaining := 0
+	for line := range strings.SplitAfterSeq(diff, "\n") {
+		if line == "" {
+			break
+		}
+		tag := "[-]"
+		switch {
+		case strings.HasPrefix(line, "@@ "):
+			var start, oldCount, newCount int
+			// The preview generator always includes both counts.
+			fmt.Sscanf(line, "@@ -%d,%d +%d,%d @@", &start, &oldCount, &start, &newCount)
+			remaining = oldCount + newCount
+			tag = "[yellow]"
+		case remaining == 0 && (strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ")):
+			tag = "[aqua]"
+		case remaining > 0 && line[0] == '+':
+			remaining--
+			tag = "[lime]"
+		case remaining > 0 && line[0] == '-':
+			remaining--
+			tag = "[red]"
+		case remaining > 0 && line[0] == ' ':
+			remaining -= 2
+		}
+		styled.WriteString(tag)
+		// A no-op style tag after each literal '[' prevents even URL tags from parsing.
+		styled.WriteString(strings.ReplaceAll(line, "[", "[[:::]"))
+	}
+	return tview.NewTextView().SetDynamicColors(true).SetText(styled.String())
 }
 
 func (ui *serviceTUI) finishPreview(apply bool) tuiResult {
