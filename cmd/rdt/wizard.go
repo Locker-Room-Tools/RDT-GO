@@ -149,9 +149,12 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		}
 	}
 
-	networks, err := add.DeclaredNetworks(paths)
-	if err != nil {
-		return err
+	var networks []string
+	if loaded.IsBuiltin() {
+		networks, err = add.DeclaredNetworks(paths)
+		if err != nil {
+			return err
+		}
 	}
 	var network string
 	if len(networks) != 0 {

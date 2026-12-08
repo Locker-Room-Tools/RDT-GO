@@ -268,7 +268,11 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 			}
 			overrides[p.Name] = answer
 		}
-		ui.chooseNetwork(id, overrides, showForm)
+		if loaded.IsBuiltin() {
+			ui.chooseNetwork(id, overrides, showForm)
+			return
+		}
+		ui.preview(id, overrides, "", showForm)
 	})
 	form.AddButton("Compose files", func() { ui.chooseComposeFiles(showForm) })
 	showForm()

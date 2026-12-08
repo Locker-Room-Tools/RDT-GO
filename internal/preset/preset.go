@@ -70,9 +70,10 @@ type TextValue string
 
 // Loaded holds the manifest and rooted template source for one preset.
 type Loaded struct {
-	source fs.FS
-	config manifest
-	close  func()
+	source  fs.FS
+	config  manifest
+	close   func()
+	builtin bool
 }
 
 // Load opens one preset and reads its manifest.
@@ -87,8 +88,11 @@ func Load(id, dir string) (*Loaded, error) {
 		closePreset()
 		return nil, fmt.Errorf("preset %q: %w", id, err)
 	}
-	return &Loaded{source: source, config: config, close: closePreset}, nil
+	return &Loaded{source: source, config: config, close: closePreset, builtin: dir == ""}, nil
 }
+
+// IsBuiltin reports whether the preset came from the built-in catalog.
+func (p *Loaded) IsBuiltin() bool { return p.builtin }
 
 func (p *Loaded) Close() {
 	p.close()
