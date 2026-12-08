@@ -58,7 +58,7 @@ Use Tab and Shift+Tab to move between form controls and Space to toggle a checkb
 
 Select **Preview** to review the changes. The form and preview show the absolute path of the Compose write target. Esc returns to the filled form for edits. Focus **Apply** with Tab and press Enter to write the files. If Compose changes after the preview, return to **Preview** to review a fresh plan before applying.
 
-Press F2 on **Parameters** or **Preview** to inspect the full Compose write path. Use the up and down arrow keys to scroll and press Esc to return to the same screen and control.
+Press F2 on **Parameters** or **Preview** to inspect the full Compose write path in double quotes, with backslashes and control characters escaped. Use the up and down arrow keys to scroll and press Esc to return to the same screen and control.
 
 For line-by-line prompts, use `rdt wizard`.
 

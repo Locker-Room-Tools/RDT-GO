@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
 	"rdt/internal/preset"
 )
@@ -98,7 +100,7 @@ func TestServiceTUIComposeTargets(t *testing.T) {
 }
 
 func TestServiceTUIInspectLongComposeTarget(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 160), "[red]"+strings.Repeat("b", 160))
+	dir := filepath.Join(t.TempDir(), "[red]"+strings.Repeat("b", 80))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -107,19 +109,32 @@ func TestServiceTUIInspectLongComposeTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := strconv.Quote(target)
 	var output bytes.Buffer
-	ui := startTUITestWithOutput(t, &output, 80, 24)
+	const width, height = 80, 24
+	ui := startTUITestWithOutput(t, &output, width, height)
+	resize := func(height int) {
+		ui.app.QueueUpdate(func() { ui.screen.SetSize(width, height) })
+	}
+	pathRow := func() string {
+		return strings.SplitN(ui.waitFor("Compose target"), "\n", 3)[1]
+	}
 	inspect := func(screen string) {
 		t.Helper()
+		resize(3) // Leave one path row between the inspector title and footer.
 		ui.press(tcell.KeyF2)
-		lines := strings.Split(ui.waitFor("Compose target"), "\n")
-		var path strings.Builder
-		for _, line := range lines[1:23] {
-			path.WriteString(strings.TrimRight(line, " "))
+		path := pathRow()
+		if strings.TrimRight(path, " ") == want {
+			t.Fatalf("%s target fits without scrolling", screen)
 		}
-		if path.String() != target {
-			t.Fatalf("%s target = %q, want %q", screen, path.String(), target)
+		for len(path) < len(want) && strings.HasPrefix(want, path) {
+			ui.press(tcell.KeyDown)
+			path += pathRow()
 		}
+		if got := strings.TrimRight(path, " "); got != want {
+			t.Fatalf("%s target = %q, want %q", screen, got, want)
+		}
+		resize(height)
 		ui.press(tcell.KeyEnter, tcell.KeyTab, tcell.KeyEscape)
 		if frame := ui.waitFor(screen); !strings.Contains(frame, "F2 Target") {
 			t.Fatalf("%s did not advertise F2", screen)
@@ -141,6 +156,30 @@ func TestServiceTUIInspectLongComposeTarget(t *testing.T) {
 	ui.waitForExit()
 	if got := output.String(); got != "Applied changes to "+target+"\n" {
 		t.Fatalf("unexpected result %q", got)
+	}
+}
+
+func TestServiceTUIInspectorQuotesControlCharacters(t *testing.T) {
+	const target = "dir\\[red]\tfile\n\"\x1b.yaml"
+	const want = `"dir\\[red]\tfile\n\"\x1b.yaml"`
+	screen := tcell.NewSimulationScreen("UTF-8")
+	app := tview.NewApplication().SetScreen(screen)
+	t.Cleanup(screen.Fini)
+	ui := serviceTUI{app: app}
+	ui.paths.Output = target
+	body := tview.NewBox()
+	ui.showWithTarget("Parameters", "", body, body, func() {})
+	app.GetInputCapture()(tcell.NewEventKey(tcell.KeyF2, 0, tcell.ModNone))
+	path := app.GetFocus()
+	path.SetRect(0, 0, 80, 1)
+	path.Draw(screen)
+	var row strings.Builder
+	for x := range 80 {
+		cell, _, _ := screen.Get(x, 0)
+		row.WriteString(cell)
+	}
+	if got := strings.TrimRight(row.String(), " "); got != want {
+		t.Fatalf("rendered target = %q, want %q", got, want)
 	}
 }
 

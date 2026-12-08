@@ -138,6 +138,7 @@ files:
 type tuiTestDriver struct {
 	t      *testing.T
 	app    *tview.Application
+	screen tcell.SimulationScreen
 	frames <-chan string
 	done   <-chan error
 }
@@ -172,7 +173,7 @@ func startTUITestWithOutput(t *testing.T, output io.Writer, width, height int) *
 	done := make(chan error, 1)
 	go func() { done <- (&serviceTUI{app: app}).run(output) }()
 	t.Cleanup(app.Stop)
-	return &tuiTestDriver{t: t, app: app, frames: frames, done: done}
+	return &tuiTestDriver{t: t, app: app, screen: screen, frames: frames, done: done}
 }
 
 func (d *tuiTestDriver) press(keys ...tcell.Key) {

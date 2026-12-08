@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -86,7 +87,7 @@ func (ui *serviceTUI) showWithTarget(title, keys string, body, focus tview.Primi
 			return screenCapture(event)
 		}
 		previousFocus, previousCapture := ui.app.GetFocus(), ui.app.GetInputCapture()
-		path := tview.NewTextView().SetWordWrap(false).SetText(ui.paths.Output)
+		path := tview.NewTextView().SetWordWrap(false).SetText(strconv.Quote(ui.paths.Output))
 		path.SetDoneFunc(func(key tcell.Key) {
 			if key == tcell.KeyEscape {
 				ui.app.SetRoot(layout, true).SetFocus(previousFocus).SetInputCapture(previousCapture)
