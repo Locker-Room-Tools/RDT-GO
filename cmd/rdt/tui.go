@@ -39,7 +39,7 @@ func (ui *serviceTUI) run(out io.Writer) error {
 		ui.app = tview.NewApplication()
 	}
 	ui.app.EnablePaste(true)
-	path, err := filepath.Abs("compose.yaml")
+	path, err := filepath.Abs(defaultComposePath)
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func (ui *serviceTUI) run(out io.Writer) error {
 		return err
 	}
 	if ui.result.change.Status == add.Applied {
-		_, err = fmt.Fprintln(out, "Applied changes to", path)
+		_, err = fmt.Fprintln(out, "Applied changes to", ui.paths.Output)
 	}
 	return errors.Join(ui.result.err, err)
 }
@@ -197,7 +197,42 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 		}
 		ui.preview(id, overrides, showForm)
 	})
+	form.AddButton("Compose files", func() { ui.chooseComposeFiles(showForm) })
 	showForm()
+}
+
+func (ui *serviceTUI) chooseComposeFiles(back func()) {
+	defaultOutput, err := filepath.Abs(defaultComposePath)
+	if err != nil {
+		ui.status.SetText(err.Error())
+		return
+	}
+	output := tview.NewInputField().SetLabel("Write to").SetPlaceholder(defaultComposePath)
+	if ui.paths.Output != defaultOutput || ui.paths.Base != "" {
+		output.SetText(ui.paths.Output)
+	}
+	base := tview.NewInputField().SetLabel("Base (optional)").SetText(ui.paths.Base)
+	form := tview.NewForm().SetItemPadding(0).AddFormItem(output).AddFormItem(base)
+	form.AddButton("Save", func() {
+		paths := add.ComposeFiles{Output: output.GetText(), Base: base.GetText()}
+		outputSet := paths.Output != ""
+		if !outputSet {
+			paths.Output = defaultOutput
+		}
+		if err := validateComposePaths(paths, paths.Base != "", outputSet); err != nil {
+			ui.status.SetText(err.Error())
+			return
+		}
+		path, err := filepath.Abs(paths.Output)
+		if err != nil {
+			ui.status.SetText(err.Error())
+			return
+		}
+		paths.Output = path
+		ui.paths = paths
+		back()
+	})
+	ui.show("Compose files", "Tab/Shift+Tab Move   Enter Select   Esc Cancel", form, form, back)
 }
 
 func (ui *serviceTUI) preview(id string, overrides map[string]any, back func()) {

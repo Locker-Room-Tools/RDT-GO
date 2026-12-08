@@ -4,15 +4,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
-
-	"rdt/internal/preset"
 )
 
 func TestServiceTUIRedis(t *testing.T) {
@@ -20,23 +17,17 @@ func TestServiceTUIRedis(t *testing.T) {
 	t.Chdir(dir)
 	writeTUIFile(t, "compose.yaml", "services: {}\n")
 	ui := startTUITest(t)
-	ui.waitFor("Compose: " + filepath.Join(dir, "compose.yaml"))
-
-	ids, err := preset.List("")
-	if err != nil {
-		t.Fatal(err)
+	target := "Compose: " + filepath.Join(dir, "compose.yaml")
+	ui.waitFor(target)
+	if frame := ui.openRedis(); !strings.Contains(frame, target) {
+		t.Fatalf("form did not show %q", target)
 	}
-	redis := slices.Index(ids, "redis")
-	if redis < 0 {
-		t.Fatal("Redis is missing from the catalog")
-	}
-	ui.press(slices.Repeat([]tcell.Key{tcell.KeyDown}, redis)...)
-	ui.press(tcell.KeyEnter)
-	ui.waitFor("redis · Parameters")
 	ui.press(tcell.KeyTab, tcell.KeyTab)
 	ui.typeText(" ")
 	ui.press(tcell.KeyTab, tcell.KeyEnter)
-	ui.waitFor("6379:6379")
+	if frame := ui.waitFor("6379:6379"); !strings.Contains(frame, target) {
+		t.Fatalf("preview did not show %q", target)
+	}
 	checkTUIFile(t, "compose.yaml", "services: {}\n")
 
 	ui.press(tcell.KeyEscape)
@@ -153,9 +144,14 @@ type tuiTestDriver struct {
 
 func startTUITest(t *testing.T) *tuiTestDriver {
 	t.Helper()
+	return startTUITestWithOutput(t, io.Discard)
+}
+
+func startTUITestWithOutput(t *testing.T, output io.Writer) *tuiTestDriver {
+	t.Helper()
 	screen := tcell.NewSimulationScreen("UTF-8")
 	app := tview.NewApplication().SetScreen(screen)
-	screen.SetSize(120, 35)
+	screen.SetSize(160, 35)
 	frames := make(chan string, 1)
 	app.SetAfterDrawFunc(func(screen tcell.Screen) {
 		var frame strings.Builder
@@ -174,7 +170,7 @@ func startTUITest(t *testing.T) *tuiTestDriver {
 		frames <- frame.String()
 	})
 	done := make(chan error, 1)
-	go func() { done <- (&serviceTUI{app: app}).run(io.Discard) }()
+	go func() { done <- (&serviceTUI{app: app}).run(output) }()
 	t.Cleanup(app.Stop)
 	return &tuiTestDriver{t: t, app: app, frames: frames, done: done}
 }

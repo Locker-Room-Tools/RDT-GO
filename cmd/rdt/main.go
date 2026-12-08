@@ -117,7 +117,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	// flag diagnostics include raw arguments, which can contain secrets.
 	flags.SetOutput(io.Discard)
 	presetDir := flags.String("preset-dir", "", "local preset catalog")
-	paths := add.ComposeFiles{Output: "compose.yaml"}
+	paths := add.ComposeFiles{Output: defaultComposePath}
 	var dryRun bool
 	if command == "add" {
 		flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
@@ -155,7 +155,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return nil, invalidArguments("--params-stdin cannot be combined with --set")
 	}
 	if command == "add" {
-		if err := validateComposePaths(flags, paths); err != nil {
+		if err := validateComposeFlags(flags, paths); err != nil {
 			return nil, err
 		}
 	}
@@ -178,18 +178,31 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	return mutationResult(add.Run(paths, args[1], *presetDir, overrides, dryRun))
 }
 
-func validateComposePaths(flags *flag.FlagSet, paths add.ComposeFiles) error {
-	if paths.Output == "" {
-		return invalidArguments("empty Compose path. " + usage)
-	}
+const defaultComposePath = "compose.yaml"
 
+var errBaseNeedsOverride = errors.New("enter an existing Compose base and an explicit override path")
+
+func validateComposeFlags(flags *flag.FlagSet, paths add.ComposeFiles) error {
 	var baseSet, outputSet bool
 	flags.Visit(func(f *flag.Flag) {
 		baseSet = baseSet || f.Name == "base"
 		outputSet = outputSet || f.Name == "f"
 	})
+	if err := validateComposePaths(paths, baseSet, outputSet); err != nil {
+		if err == errBaseNeedsOverride {
+			return invalidArguments("--base requires an existing Compose path and an explicit -f override path")
+		}
+		return invalidArguments(err.Error() + ". " + usage)
+	}
+	return nil
+}
+
+func validateComposePaths(paths add.ComposeFiles, baseSet, outputSet bool) error {
+	if paths.Output == "" {
+		return errors.New("empty Compose path")
+	}
 	if baseSet && (paths.Base == "" || !outputSet) {
-		return invalidArguments("--base requires an existing Compose path and an explicit -f override path")
+		return errBaseNeedsOverride
 	}
 	return nil
 }
