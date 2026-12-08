@@ -17,14 +17,6 @@ ask() {
     done
 }
 
-component_from_env() {
-    case "$2" in
-        ''|0|false) printf '%s\n' false ;;
-        1|true) printf '%s\n' true ;;
-        *) fail "$1 must be 0, 1, false, or true." ;;
-    esac
-}
-
 cleanup() {
     status=$?
     if [ -n "$stage" ]; then
@@ -60,7 +52,6 @@ main() {
                 ;;
             -h|--help)
                 printf '%s\n' 'Usage: sh install.sh [--mcp] [--grpc] [--non-interactive] [--version vX.Y.Z] [--bin-dir DIR]'
-                printf '%s\n' 'Unattended installs read RDT_INSTALL_MCP and RDT_INSTALL_GRPC (0 or 1, false or true).'
                 return
                 ;;
             *) fail "Unknown option: $1" ;;
@@ -83,10 +74,7 @@ main() {
         *) bin_dir="$PWD/$bin_dir" ;;
     esac
 
-    if ! "$prompt"; then
-        if ! "$mcp"; then mcp=$(component_from_env RDT_INSTALL_MCP "${RDT_INSTALL_MCP:-}"); fi
-        if ! "$grpc"; then grpc=$(component_from_env RDT_INSTALL_GRPC "${RDT_INSTALL_GRPC:-}"); fi
-    elif ( : </dev/tty ) 2>/dev/null; then
+    if "$prompt" && ( : </dev/tty ) 2>/dev/null; then
         exec 3<>/dev/tty
         printf 'RDT CLI will be installed. Choose optional components.\n' >&3
         if ask 'the MCP adapter (rdt-mcp)'; then mcp=true; fi

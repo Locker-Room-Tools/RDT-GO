@@ -28,19 +28,15 @@ The default destination is `%LOCALAPPDATA%\RDT\bin`.
 
 ### Unattended installation
 
-Skip the wizard with `--non-interactive` or `-NonInteractive`. Set `RDT_INSTALL_MCP` and `RDT_INSTALL_GRPC` to `1` or `true` for the components to install. Use `0` or `false` to skip a component. Unset variables also skip the corresponding component.
+Pass `--mcp` or `--grpc` in the shell, or `-Mcp` or `-Grpc` in PowerShell, to skip the wizard and add those components. To install only the CLI without prompts, use `--non-interactive` or `-NonInteractive`.
 
 ```sh
-RDT_INSTALL_MCP=1 RDT_INSTALL_GRPC=0 sh install.sh --non-interactive
+sh install.sh --mcp --grpc
 ```
 
 ```powershell
-$env:RDT_INSTALL_MCP = '1'
-$env:RDT_INSTALL_GRPC = '0'
-& ([scriptblock]::Create((irm -UseBasicParsing 'https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.ps1'))) -NonInteractive
+& ([scriptblock]::Create((irm -UseBasicParsing 'https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.ps1'))) -Mcp -Grpc
 ```
-
-The explicit component flags (`--mcp` and `--grpc` in the shell, `-Mcp` and `-Grpc` in PowerShell) also skip the wizard and take precedence over their respective environment variables.
 
 ### After installation
 

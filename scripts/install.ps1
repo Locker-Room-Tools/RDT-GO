@@ -17,14 +17,6 @@ function Confirm-Component([string]$Component) {
     }
 }
 
-function Get-ComponentFromEnvironment([string]$Name, [string]$Value) {
-    switch -CaseSensitive ($Value) {
-        { $_ -cin '', '0', 'false' } { return $false }
-        { $_ -cin '1', 'true' } { return $true }
-        default { throw "$Name must be 0, 1, false, or true." }
-    }
-}
-
 if ($env:OS -ne 'Windows_NT') {
     throw 'This script supports Windows. On Linux and macOS, use install.sh.'
 }
@@ -38,12 +30,7 @@ if (!$BinDir) {
 }
 $BinDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BinDir)
 
-$hasMcpFlag = $PSBoundParameters.ContainsKey('Mcp')
-$hasGrpcFlag = $PSBoundParameters.ContainsKey('Grpc')
-if ($NonInteractive -or $hasMcpFlag -or $hasGrpcFlag) {
-    if (!$hasMcpFlag) { $Mcp = Get-ComponentFromEnvironment 'RDT_INSTALL_MCP' $env:RDT_INSTALL_MCP }
-    if (!$hasGrpcFlag) { $Grpc = Get-ComponentFromEnvironment 'RDT_INSTALL_GRPC' $env:RDT_INSTALL_GRPC }
-} elseif (![Console]::IsInputRedirected) {
+if (!$NonInteractive -and !$Mcp -and !$Grpc -and ![Console]::IsInputRedirected) {
     Write-Host 'RDT CLI will be installed. Choose optional components.'
     $Mcp = Confirm-Component 'the MCP adapter (rdt-mcp)'
     $Grpc = Confirm-Component 'the local gRPC server (rdt-grpc)'
