@@ -1,8 +1,10 @@
 services:
   postgres:
     image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:5432" .Params.port | quote }}
+    {{- end }}
     environment:
       POSTGRES_USER: '${POSTGRES_USER:?set POSTGRES_USER}'
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}'
