@@ -1,6 +1,7 @@
 services:
   caddy:
     image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
     ports:
       {{- if .Params.domain }}
       - "80:80"
@@ -8,6 +9,7 @@ services:
       {{- else }}
       - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
       {{- end }}
+    {{- end }}
     volumes:
       - caddy-data:/data
       - caddy-config:/config

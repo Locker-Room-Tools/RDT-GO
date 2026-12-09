@@ -42,6 +42,8 @@ Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Sup
 | `nats` | Core NATS on the project network. Enable `jetstream=true` to store streams on a named volume. |
 | `wiremock` | Mock HTTP server with a generated `GET /hello` stub. Accessible on the project network by default. |
 
+Set `--set publish=false` for `postgres`, `nginx-proxy`, or `caddy` to skip host port publication and access the service from its Compose network. Caddy requires reachable host ports when using its public automatic HTTPS setup.
+
 Compose requires `RABBITMQ_USER` and `RABBITMQ_PASSWORD` when starting RabbitMQ in single-user development mode. To provision multiple users and vhosts, use `--set definitions_file=./rpc-definitions.json` and supply the file before starting the service. See the [RPC permissions example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/rabbitmq-rpc/README.md).
 
 MySQL initializes `MYSQL_DATABASE` and the application account `MYSQL_USER` using distinct `MYSQL_PASSWORD` and `MYSQL_ROOT_PASSWORD` values provided through the Compose environment. Use the application account for requests from other containers. Set `publish=true` on MySQL, WireMock or NATS to publish its client port on loopback. WireMock and the generated NATS configuration assume a trusted project network. The NATS monitoring endpoint listens only on loopback inside its container.

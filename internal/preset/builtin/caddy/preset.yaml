@@ -5,6 +5,9 @@ parameters:
   image:
     type: string
     default: caddy:2.11.9-alpine
+  publish:
+    type: boolean
+    default: true
   port:
     type: integer
     min: 1

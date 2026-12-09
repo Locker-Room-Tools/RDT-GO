@@ -3,11 +3,66 @@ package preset
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
 )
+
+func TestOptionalHostPortPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name, id, domain string
+		ports            []string
+	}{
+		{name: "postgres", id: "postgres", ports: []string{"127.0.0.1:5432:5432"}},
+		{name: "nginx proxy", id: "nginx-proxy", ports: []string{"80:80"}},
+		{name: "caddy loopback", id: "caddy", ports: []string{"127.0.0.1:8081:80"}},
+		{name: "caddy with domain", id: "caddy", domain: "example.test", ports: []string{"80:80", "443:443"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := map[string]any{}
+			if tc.domain != "" {
+				params["domain"] = tc.domain
+			}
+			enabled, err := Render(tc.id, "", params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var published struct {
+				Services map[string]struct{ Ports []string }
+			}
+			if err := yaml.Unmarshal(enabled.Compose, &published); err != nil {
+				t.Fatal(err)
+			}
+			if got := published.Services[tc.id].Ports; !slices.Equal(got, tc.ports) {
+				t.Fatalf("default ports = %v, want %v", got, tc.ports)
+			}
+
+			params["publish"] = TextValue("false")
+			disabled, err := Render(tc.id, "", params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			type composeModel struct {
+				Services map[string]map[string]any
+				Volumes  map[string]any
+			}
+			var before, after composeModel
+			if err := yaml.Unmarshal(enabled.Compose, &before); err != nil {
+				t.Fatal(err)
+			}
+			if err := yaml.Unmarshal(disabled.Compose, &after); err != nil {
+				t.Fatal(err)
+			}
+			delete(before.Services[tc.id], "ports")
+			if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(enabled.Files, disabled.Files) {
+				t.Fatalf("disabling publication should only remove ports:\n%s", disabled.Compose)
+			}
+		})
+	}
+}
 
 func TestPostgres(t *testing.T) {
 	result, err := Render("postgres", "", map[string]any{"port": TextValue("15432")})

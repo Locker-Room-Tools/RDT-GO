@@ -1,8 +1,10 @@
 services:
   nginx-proxy:
     image: {{ .Params.image | quote }}
+    {{- if .Params.publish }}
     ports:
       - {{ printf "%d:80" .Params.port | quote }}
+    {{- end }}
     volumes:
       - type: bind
         source: {{ .Files.nginx_config | quote }}
