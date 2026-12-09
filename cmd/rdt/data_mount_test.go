@@ -281,7 +281,7 @@ func TestServiceTUIDataMount(t *testing.T) {
 	if frame := ui.waitFor("postgres · Parameters"); strings.Contains(frame, "Data mount (volume)") {
 		t.Fatalf("the next preset retained Redis's data mount choice: %s", frame)
 	}
-	ui.press(tcell.KeyTab, tcell.KeyTab, tcell.KeyEnter)
+	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 	ui.waitFor("postgres-data: {}")
 	ui.press(tcell.KeyTab, tcell.KeyEnter)
 	ui.waitFor("Applied postgres.")
