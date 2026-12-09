@@ -131,7 +131,7 @@ func TestOverrideRequiresDistinctFilesInSameDirectory(t *testing.T) {
 func TestOverrideRejectsPresetReplacingServices(t *testing.T) {
 	base := composeSnapshot{name: "compose.yaml", data: []byte("services: {keep: {image: existing}}\n")}
 	fragment := []byte("services: !override {new: {image: candidate}}\n")
-	if _, _, err := mergeCompose(nil, fragment, &base); err == nil ||
+	if _, _, err := mergeCompose(nil, fragment, &base, ""); err == nil ||
 		!strings.Contains(err.Error(), "cannot use !reset or !override") {
 		t.Fatalf("expected replacement directive error, got %v", err)
 	}

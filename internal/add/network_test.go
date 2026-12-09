@@ -67,7 +67,7 @@ func TestAddNetworkPreviewAndApply(t *testing.T) {
 				writeFixture(t, paths.Output, tc.original)
 			}
 
-			plan, err := Run(paths, "redis", "", nil, tc.network, true)
+			plan, err := Run(paths, "redis", "", nil, Options{Network: tc.network}, true)
 			if err != nil || plan.Status != Planned || plan.Network != tc.network {
 				t.Fatalf("unexpected preview: %+v, %v", plan, err)
 			}
@@ -80,7 +80,7 @@ func TestAddNetworkPreviewAndApply(t *testing.T) {
 				t.Fatal("preview edited Compose")
 			}
 
-			applied, err := Run(paths, "redis", "", nil, tc.network, false)
+			applied, err := Run(paths, "redis", "", nil, Options{Network: tc.network}, false)
 			if err != nil || applied.Status != Applied || applied.Network != plan.Network {
 				t.Fatalf("unexpected apply: %+v, %v", applied, err)
 			}
@@ -121,7 +121,7 @@ func TestUnknownNetworkCreatesNothing(t *testing.T) {
 
 	for _, name := range []string{"missing", "actual", "host", "none", "default"} {
 		for _, dryRun := range []bool{true, false} {
-			plan, err := Run(paths, "prometheus", "", nil, name, dryRun)
+			plan, err := Run(paths, "prometheus", "", nil, Options{Network: name}, dryRun)
 			var failure *Failure
 			if !errors.As(err, &failure) || failure.Kind != InputFailure || !strings.Contains(err.Error(), "unknown Compose network") || plan.Status != "" {
 				t.Fatalf("network %q produced %+v and %v", name, plan, err)
@@ -150,7 +150,7 @@ networks:
 
 	dir := t.TempDir()
 	defaultPath := filepath.Join(dir, "standalone.yaml")
-	if _, err := Run(ComposeFiles{Output: defaultPath}, "custom", catalog, nil, "", false); err != nil {
+	if _, err := Run(ComposeFiles{Output: defaultPath}, "custom", catalog, nil, Options{}, false); err != nil {
 		t.Fatal(err)
 	}
 	if data := readFixture(t, defaultPath); !strings.Contains(data, "networks: [private, shared]") || !strings.Contains(data, "  shared: {driver: bridge}") {
@@ -160,7 +160,7 @@ networks:
 	paths := ComposeFiles{Base: filepath.Join(dir, "base.yaml"), Output: filepath.Join(dir, "override.yaml")}
 	const base = "services: {}\nnetworks: {shared: {name: actual, external: true}}\n"
 	writeFixture(t, paths.Base, base)
-	if _, err := Run(paths, "custom", catalog, nil, "shared", false); err != nil {
+	if _, err := Run(paths, "custom", catalog, nil, Options{Network: "shared"}, false); err != nil {
 		t.Fatal(err)
 	}
 	if data := readFixture(t, paths.Output); !strings.Contains(data, "networks: [shared]") || strings.Contains(data, "private") || strings.Contains(data, "\nnetworks:") {
@@ -172,7 +172,7 @@ networks:
 
 	writeFixture(t, filepath.Join(presetDir, "service.tmpl"), "services: {app: {image: alpine, network_mode: host}}\n")
 	paths.Output = filepath.Join(dir, "host.yaml")
-	if _, err := Run(paths, "custom", catalog, nil, "shared", false); err == nil ||
+	if _, err := Run(paths, "custom", catalog, nil, Options{Network: "shared"}, false); err == nil ||
 		!strings.Contains(err.Error(), "preset with network_mode") {
 		t.Fatalf("network selection accepted an incompatible preset: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestConfirmedNetworkSelectionRejectsStaleDeclaration(t *testing.T) {
 	}
 	defer loaded.Close()
 
-	_, err = RunConfirmed(paths, loaded, nil, "shared", func(plan ChangeResult) (bool, error) {
+	_, err = RunConfirmed(paths, loaded, nil, Options{Network: "shared"}, func(plan ChangeResult) (bool, error) {
 		if plan.Network != "shared" || !strings.Contains(plan.Diff, "- shared") {
 			t.Fatalf("unexpected preview: %+v", plan)
 		}

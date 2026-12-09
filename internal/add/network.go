@@ -17,14 +17,14 @@ func DeclaredNetworks(paths ComposeFiles) ([]string, error) {
 	}
 	defer project.root.Close()
 
-	names, err := project.declaredNetworks()
+	names, err := project.declaredResources("networks")
 	if err != nil {
 		return nil, &Failure{Kind: ProjectFailure, Err: err}
 	}
 	return names, nil
 }
 
-func (project composeProject) declaredNetworks() ([]string, error) {
+func (project composeProject) declaredResources(sectionKey string) ([]string, error) {
 	target, err := parseMapping(project.target.data)
 	if err != nil {
 		return nil, fmt.Errorf("existing Compose: %w", err)
@@ -42,7 +42,7 @@ func (project composeProject) declaredNetworks() ([]string, error) {
 		if root == nil {
 			continue
 		}
-		section, err := lookup(root, "networks")
+		section, err := lookup(root, sectionKey)
 		if err != nil {
 			return nil, err
 		}
@@ -61,7 +61,7 @@ func (project composeProject) declaredNetworks() ([]string, error) {
 		}
 		var definitions map[string]yaml.Node
 		if err := section.Decode(&definitions); err != nil {
-			return nil, fmt.Errorf("read Compose networks: %w", err)
+			return nil, fmt.Errorf("read Compose %s: %w", sectionKey, err)
 		}
 		for name, definition := range definitions {
 			if definition.Kind == yaml.AliasNode {

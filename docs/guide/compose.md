@@ -17,6 +17,15 @@ rdt add redis -f compose.yaml
 
 The default Compose file is `compose.yaml` in the current directory. With `-f`, the file's parent directory must exist and becomes the project root. RDT adds entries to existing YAML mappings, and refuses to overwrite a service, shared Compose resource, or generated artifact. Symlinks in artifact paths and a symlink at the Compose file are refused.
 
+For the built-in Redis and PostgreSQL presets, omit the data mount flags to keep the preset's named volume. Use `--data-volume <key>` to select a Compose volume by its top-level key. RDT reuses the declaration from the selected Compose files, including external volumes and base plus override definitions. If the key is new, RDT adds an empty volume definition. Use `--data-bind <path>` to mount a host directory instead.
+
+```sh
+rdt add redis --data-volume cache-data --dry-run
+rdt add postgres --base compose.yaml -f compose.dev.yaml --data-bind './db data' --dry-run
+```
+
+Compose resolves relative bind paths from the project directory. Use an absolute path for the host platform or a relative path such as `./db data`. Quote paths with spaces or shell metacharacters. The diff shows the Compose YAML, where a literal dollar sign appears as `$$`. Redis keeps `/data` and PostgreSQL keeps `/var/lib/postgresql/data` as their container targets. RDT writes the Compose files and leaves existing data and host directories alone.
+
 ## Add to a Compose override
 
 ```sh
@@ -57,6 +66,8 @@ Run `rdt` from your project directory in a terminal to open the preset catalog a
 Use Tab and Shift+Tab to move between form controls and Space to toggle a checkbox. Open **Compose files** to choose a write target. Leave **Write to** blank to use `compose.yaml`. For a base and override, enter an existing **Base** and an explicit override in **Write to**. Both files must be in the same directory. RDT uses the base to check for conflicts and writes Compose changes to the override.
 
 Select **Preview** to review the changes. The form and preview show the absolute path of the Compose write target. Esc returns to the filled form for edits. Focus **Apply** with Tab and press Enter to write the files. After a successful apply, the catalog shows the result and keeps the selected Compose files for the next preset. If the apply fails before committing Compose, the form keeps your input so you can build a fresh preview. If Compose was written and a cleanup error occurred, review the project before building another preview.
+
+For built-in Redis or PostgreSQL, open **Data mount** to choose the preset default, a named volume or a bind mount. The wizard asks for the same choice after the parameters and any network prompt. Press Enter at the wizard's data mount prompt to keep the preset default.
 
 Press F2 on **Parameters** or **Preview** to inspect the full Compose write path in double quotes, with backslashes and control characters escaped. Use the up and down arrow keys to scroll and press Esc to return to the same screen and control.
 

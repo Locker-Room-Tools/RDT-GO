@@ -35,7 +35,7 @@ func replaceServiceFields(original []byte, root, services, service, fields *yaml
 			return nil, nil, fmt.Errorf("cannot safely replace %q with this YAML layout", key.Value)
 		}
 
-		fieldEdits, err := overrideValueEdits(source, root, services, service, index, key, value)
+		fieldEdits, err := overrideValueEdits(source, index, key, value, service, services, root)
 		if err != nil {
 			return nil, nil, fmt.Errorf("cannot safely replace %q: %w", key.Value, err)
 		}
@@ -71,9 +71,10 @@ func replaceServiceFields(original []byte, root, services, service, fields *yaml
 	return merged, edits, nil
 }
 
-func overrideValueEdits(source []byte, root, services, service *yaml.Node, index int, key, value *yaml.Node) ([]composeEdit, error) {
-	oldKey, old := service.Content[index-1], service.Content[index]
-	flow := service.Style&yaml.FlowStyle != 0
+func overrideValueEdits(source []byte, index int, key, value *yaml.Node, mappings ...*yaml.Node) ([]composeEdit, error) {
+	mapping := mappings[0]
+	oldKey, old := mapping.Content[index-1], mapping.Content[index]
+	flow := mapping.Style&yaml.FlowStyle != 0
 	fragment := yamlMapping(key.Value, value)
 	if flow {
 		fragment.Style = yaml.FlowStyle
@@ -97,21 +98,22 @@ func overrideValueEdits(source []byte, root, services, service *yaml.Node, index
 	}
 
 	limit := len(source)
-	for _, entry := range []struct {
-		mapping *yaml.Node
-		index   int
-	}{{service, index}, {services, slices.Index(services.Content, service)}, {root, slices.Index(root.Content, services)}} {
-		if entry.index+1 < len(entry.mapping.Content) {
-			next := entry.mapping.Content[entry.index+1]
+	entryIndex := index
+	for i, parent := range mappings {
+		if i > 0 {
+			entryIndex = slices.Index(parent.Content, mappings[i-1])
+		}
+		if entryIndex+1 < len(parent.Content) {
+			next := parent.Content[entryIndex+1]
 			limit = lineOffset(source, next.Line)
-			if flow && entry.mapping == service {
+			if flow && i == 0 {
 				limit = nodeOffset(source, next)
 			}
 			break
 		}
 	}
-	if flow && index+1 == len(service.Content) {
-		limit, err = flowCollectionEnd(source, service, '{', '}')
+	if flow && index+1 == len(mapping.Content) {
+		limit, err = flowCollectionEnd(source, mapping, '{', '}')
 		if err != nil {
 			return nil, err
 		}
@@ -125,6 +127,9 @@ func overrideValueEdits(source []byte, root, services, service *yaml.Node, index
 	case old.Kind == yaml.SequenceNode && old.Style&yaml.FlowStyle != 0:
 		end, err = flowCollectionEnd(source[:limit], old, '[', ']')
 		end++
+	case old.Kind == yaml.MappingNode && old.Style&yaml.FlowStyle != 0:
+		end, err = flowCollectionEnd(source[:limit], old, '{', '}')
+		end++
 	case old.Style&yaml.SingleQuotedStyle != 0:
 		end, err = quotedValueEnd(source[:limit], old, '\'')
 	case old.Style&yaml.DoubleQuotedStyle != 0:
@@ -136,7 +141,7 @@ func overrideValueEdits(source []byte, root, services, service *yaml.Node, index
 			last = last.Content[len(last.Content)-1]
 		}
 		if last.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 && end < limit {
-			end = trimBlockScalarTrivia(source, root, end, limit)
+			end = trimBlockScalarTrivia(source, mappings[len(mappings)-1], end, limit)
 		}
 	}
 	if err != nil || end <= start {

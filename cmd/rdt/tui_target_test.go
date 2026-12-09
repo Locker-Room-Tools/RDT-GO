@@ -49,7 +49,7 @@ func TestServiceTUIComposeTargets(t *testing.T) {
 				if frame := ui.waitFor("redis · Parameters"); !strings.Contains(frame, target) {
 					t.Fatalf("form did not show %q", target)
 				}
-				ui.press(tcell.KeyBacktab, tcell.KeyEnter)
+				ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 			}
 			if tc.wantError != "" {
 				if frame := ui.waitFor(tc.wantError); strings.Contains(frame, "redis · Preview") {
@@ -148,7 +148,7 @@ func TestServiceTUIInspectLongComposeTarget(t *testing.T) {
 
 	ui.waitFor("Presets · Built-in")
 	ui.openRedis()
-	ui.press(tcell.KeyBacktab, tcell.KeyBacktab)
+	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyBacktab)
 	inspect("redis · Parameters")
 	ui.press(tcell.KeyEnter)
 	ui.waitFor("redis · Preview")

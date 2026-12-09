@@ -139,7 +139,7 @@ func TestServiceTUIPartialApplyReturnsToCatalog(t *testing.T) {
 	ui.typeText(target)
 	ui.press(tcell.KeyTab, tcell.KeyTab, tcell.KeyEnter)
 	ui.waitFor("redis · Parameters")
-	ui.press(tcell.KeyBacktab, tcell.KeyEnter)
+	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 	ui.waitFor("+++ b/" + target)
 
 	cleanupErr := fmt.Errorf("changes applied, but could not remove project lock: %w", &os.PathError{
@@ -178,7 +178,7 @@ func TestServiceTUIPartialApplyReturnsToCatalog(t *testing.T) {
 	})
 	ui.press(tcell.KeyEnter)
 	ui.waitFor("redis · Parameters")
-	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
+	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 	ui.waitFor(`entry "redis" already exists`)
 	ui.press(tcell.KeyEscape)
 	ui.waitFor("Presets · Built-in")

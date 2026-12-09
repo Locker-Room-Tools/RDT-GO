@@ -94,6 +94,9 @@ func Load(id, dir string) (*Loaded, error) {
 // IsBuiltin reports whether the preset came from the built-in catalog.
 func (p *Loaded) IsBuiltin() bool { return p.builtin }
 
+// ID returns the loaded preset's catalog key.
+func (p *Loaded) ID() string { return p.config.ID }
+
 func (p *Loaded) Close() {
 	p.close()
 }

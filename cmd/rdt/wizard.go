@@ -199,7 +199,7 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 			return err
 		}
 	}
-	var network string
+	var options add.Options
 	if len(networks) != 0 {
 		if _, err := fmt.Fprintf(out, "Declared Compose networks %q\n", networks); err != nil {
 			return err
@@ -211,16 +211,27 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		if err != nil {
 			return errors.New("cannot read the Compose network")
 		}
-		network = answer
+		options.Network = answer
 		for _, name := range networks {
 			if strconv.Quote(name) == answer {
-				network = name
+				options.Network = name
 				break
 			}
 		}
 	}
 
-	result, err := add.RunConfirmed(paths, loaded, overrides, network, func(plan add.ChangeResult) (bool, error) {
+	if add.SupportsDataMount(loaded) {
+		mount, err := readWizardDataMount(read)
+		if errors.Is(err, io.EOF) {
+			return wizardCanceled(out)
+		}
+		if err != nil {
+			return err
+		}
+		options.Mount = mount
+	}
+
+	result, err := add.RunConfirmed(paths, loaded, overrides, options, func(plan add.ChangeResult) (bool, error) {
 		if err := (changeResult{plan}).writeText(out); err != nil {
 			return false, err
 		}
@@ -243,6 +254,33 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 
 	_, err = fmt.Fprintln(out, "Applied the Compose plan.")
 	return err
+}
+
+func readWizardDataMount(read func(string, bool) (string, error)) (add.DataMount, error) {
+	answer, err := read("Data mount (blank for preset default, 1 for named volume, 2 for bind mount) ", false)
+	if errors.Is(err, io.EOF) {
+		return add.DataMount{}, err
+	}
+	if err != nil {
+		return add.DataMount{}, errors.New("cannot read the data mount choice")
+	}
+	var mount add.DataMount
+	var prompt string
+	switch strings.TrimSpace(answer) {
+	case "":
+		return mount, nil
+	case "1":
+		mount.Kind, prompt = add.VolumeMount, "Compose volume key (existing or new) "
+	case "2":
+		mount.Kind, prompt = add.BindMount, "Host path "
+	default:
+		return mount, invalidArguments("choose a preset default, named volume or bind mount")
+	}
+	mount.Source, err = read(prompt, false)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = errors.New("cannot read the data mount source")
+	}
+	return mount, err
 }
 
 func wizardCanceled(out io.Writer) error {

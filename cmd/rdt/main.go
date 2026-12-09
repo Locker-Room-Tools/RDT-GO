@@ -15,7 +15,7 @@ import (
 
 const usage = `Usage:
   rdt
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [[--set key=value]... | --params-stdin] [--dry-run]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [[--set key=value]... | --params-stdin] [--dry-run]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
@@ -119,32 +119,44 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	flags.SetOutput(io.Discard)
 	presetDir := flags.String("preset-dir", "", "local preset catalog")
 	paths := add.ComposeFiles{Output: defaultComposePath}
-	var network string
+	var options add.Options
+	var argumentErr error
 	var dryRun, listNetworks bool
 	if command == "add" {
 		flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
 		flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
-		flags.StringVar(&network, "network", "", "attach to a declared Compose network by key")
+		flags.StringVar(&options.Network, "network", "", "attach to a declared Compose network by key")
+		setMount := func(kind add.MountKind) func(string) error {
+			return func(source string) error {
+				if options.Mount.Kind != "" && options.Mount.Kind != kind {
+					argumentErr = invalidArguments("--data-volume and --data-bind cannot be combined")
+					return argumentErr
+				}
+				options.Mount = add.DataMount{Kind: kind, Source: source}
+				return nil
+			}
+		}
+		flags.Func("data-volume", "use a named Compose data volume by key", setMount(add.VolumeMount))
+		flags.Func("data-bind", "bind a host path to the preset data directory", setMount(add.BindMount))
 		flags.BoolVar(&listNetworks, "list-networks", false, "list the declared Compose network keys")
 		flags.BoolVar(&dryRun, "dry-run", false, "show the proposed diff")
 	}
 
 	paramsStdin := flags.Bool("params-stdin", false, "read one JSON object from stdin")
 	overrides := make(map[string]any)
-	var overrideErr error
 	flags.Func("set", "override a parameter with key=value", func(input string) error {
 		key, value, ok := strings.Cut(input, "=")
 		if !ok || key == "" {
-			overrideErr = invalidArguments("--set expects key=value")
-			return overrideErr
+			argumentErr = invalidArguments("--set expects key=value")
+			return argumentErr
 		}
 		overrides[key] = preset.TextValue(value)
 		return nil
 	})
 
 	if err := flags.Parse(args[2:]); err != nil {
-		if overrideErr != nil {
-			return nil, overrideErr
+		if argumentErr != nil {
+			return nil, argumentErr
 		}
 		if errors.Is(err, flag.ErrHelp) {
 			return helpResult{usage}, nil
@@ -164,7 +176,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		}
 	}
 	if listNetworks {
-		if network != "" || dryRun || *paramsStdin || len(overrides) != 0 {
+		if options != (add.Options{}) || dryRun || *paramsStdin || len(overrides) != 0 {
 			return nil, invalidArguments("--list-networks only reads the selected Compose files")
 		}
 		networks, err := add.DeclaredNetworks(paths)
@@ -189,7 +201,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return validationResult{Preset: args[1], Valid: true}, nil
 	}
 
-	return mutationResult(add.Run(paths, args[1], *presetDir, overrides, network, dryRun))
+	return mutationResult(add.Run(paths, args[1], *presetDir, overrides, options, dryRun))
 }
 
 const defaultComposePath = "compose.yaml"
