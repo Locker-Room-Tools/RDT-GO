@@ -110,7 +110,11 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	return finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, confirm)
+	change, err := finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, confirm)
+	if err == nil && change.Status == Applied {
+		change.PostAdd = loaded.PostAdd()
+	}
+	return change, err
 }
 
 type composeProject struct {

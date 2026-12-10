@@ -1,5 +1,6 @@
 format_version: 1
 id: prometheus
+category: observability
 compose: compose.yaml.tmpl
 parameters:
   image:

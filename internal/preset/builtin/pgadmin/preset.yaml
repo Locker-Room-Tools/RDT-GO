@@ -1,5 +1,6 @@
 format_version: 1
 id: pgadmin
+category: database-admin
 compose: compose.yaml.tmpl
 parameters:
   image:

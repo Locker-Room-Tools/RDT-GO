@@ -87,6 +87,10 @@ type changeResult struct {
 }
 
 func (r changeResult) writeText(out io.Writer) error {
+	if r.Status == add.Applied && r.PostAdd != "" {
+		_, err := fmt.Fprintln(out, r.PostAdd)
+		return err
+	}
 	if r.Status != add.Planned {
 		return nil
 	}

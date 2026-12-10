@@ -9,12 +9,13 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	"rdt/internal/add"
 	"rdt/internal/preset"
 )
 
-func runPresetDiscovery(args []string) (commandResult, error) {
+func runPresetDiscovery(args []string, jsonMode bool) (commandResult, error) {
 	command, args := args[0], args[1:]
 
 	var id string
@@ -25,6 +26,10 @@ func runPresetDiscovery(args []string) (commandResult, error) {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	dir := flags.String("preset-dir", "", "local preset catalog")
+	var details bool
+	if command == "list" {
+		flags.BoolVar(&details, "details", false, "show preset metadata")
+	}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return helpResult{usage}, nil
@@ -36,9 +41,19 @@ func runPresetDiscovery(args []string) (commandResult, error) {
 	}
 
 	if command == "list" {
+		if details && jsonMode {
+			return nil, invalidArguments("--details uses text output")
+		}
 		ids, err := preset.List(*dir)
 		if err != nil {
 			return nil, &add.Failure{Kind: add.CatalogFailure, Err: err}
+		}
+		if details {
+			rows := make(presetDetailsResult, 0, len(ids))
+			for _, id := range ids {
+				rows = append(rows, preset.DescribeMetadata(id, *dir))
+			}
+			return rows, nil
 		}
 		return presetListResult{Presets: ids}, nil
 	}
@@ -63,6 +78,26 @@ func (r presetListResult) writeText(out io.Writer) error {
 	}
 	_, err := fmt.Fprintln(out, strings.Join(r.Presets, "\n"))
 	return err
+}
+
+type presetDetailsResult []preset.Metadata
+
+func (rows presetDetailsResult) writeText(out io.Writer) error {
+	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "PRESET\tCATEGORY\tDEFAULT IMAGE\tDEFAULT PUBLISHED PORTS\tHEALTHCHECK")
+	for _, row := range rows {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", row.ID, catalogCell(row.Category), catalogCell(row.Image), catalogCell(row.Ports), row.Healthcheck)
+	}
+	return table.Flush()
+}
+
+func catalogCell(value string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, value)
 }
 
 type presetDescriptionResult struct {

@@ -252,8 +252,10 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		return wizardCanceled(out)
 	}
 
-	_, err = fmt.Fprintln(out, "Applied the Compose plan.")
-	return err
+	if _, err := fmt.Fprintln(out, "Applied the Compose plan."); err != nil {
+		return err
+	}
+	return (changeResult{result}).writeText(out)
 }
 
 func readWizardDataMount(read func(string, bool) (string, error)) (add.DataMount, error) {

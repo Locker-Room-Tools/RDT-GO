@@ -46,6 +46,7 @@ type ChangeResult struct {
 	Diff       string       `json:"diff,omitempty"`
 	Network    string       `json:"network,omitempty"`
 	DataMount  *DataMount   `json:"data_mount,omitempty"`
+	PostAdd    string       `json:"-"`
 }
 
 // FileChange identifies an affected file relative to the project directory.

@@ -163,6 +163,22 @@ parameters:
 	}
 
 	out.Reset()
+	if err := run([]string{"--json", "preset", "list", "--preset-dir", catalog}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"schema_version":1,"ok":true,"result":{"presets":["custom"]}}` + "\n"; out.String() != want {
+		t.Fatalf("JSON list = %q, want %q", out.String(), want)
+	}
+
+	out.Reset()
+	if err := run([]string{"preset", "list", "--details", "--preset-dir", catalog}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	if want := "custom unavailable unavailable unavailable unavailable"; !strings.Contains(strings.Join(strings.Fields(out.String()), " "), want) {
+		t.Fatalf("missing unavailable metadata row: %s", &out)
+	}
+
+	out.Reset()
 	if err := run([]string{"preset", "show", "custom", "--preset-dir", catalog}, nil, &out); err != nil {
 		t.Fatal(err)
 	}
