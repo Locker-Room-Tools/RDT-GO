@@ -83,6 +83,8 @@ The wizard prompts for parameters in alphabetical order using the selected manif
 
 Review the planned file changes and enter `y` or `yes` to apply them. Any other confirmation, end of input or Ctrl+C at a terminal prompt cancels. Scripts can use `rdt --json add --params-stdin`.
 
+Some presets show configuration steps in the CLI and terminal UI after a successful add. Follow those steps before starting the generated services.
+
 ## Check a Compose project
 
 ```sh

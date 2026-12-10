@@ -486,8 +486,16 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.O
 			ui.showWithTarget(id+" · Partial apply", "↑/↓ Scroll   Esc Catalog", details, details, showCatalog)
 			return
 		}
-		showCatalog()
-		ui.status.SetText("Applied " + id + ".")
+		returnToCatalog := func() {
+			showCatalog()
+			ui.status.SetText("Applied " + id + ".")
+		}
+		if result.change.PostAdd != "" {
+			steps := tview.NewTextView().SetText(result.change.PostAdd)
+			ui.showWithTarget(id+" · Next steps", "↑/↓ Scroll   Esc Catalog", steps, steps, returnToCatalog)
+			return
+		}
+		returnToCatalog()
 	})
 	diff.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyRune {
