@@ -116,6 +116,17 @@ RDT treats unset variable warnings as failures, including warnings from older ge
 
 For a recognized `depends_on` error, RDT explains the problem using the field path `services.<service>.depends_on`. Other invalid configurations can receive a generic error.
 
+## Diagnose readiness before starting Compose
+
+```sh
+rdt compose diagnose -f compose.yaml -f compose.dev.yaml --env-file .env
+rdt --json compose diagnose -f compose.yaml -f compose.dev.yaml --env-file .env
+```
+
+Diagnostics report Docker daemon reachability, overlapping fixed published ports in the resolved project, occupied host ports, and missing or inaccessible local bind sources. Each check reports `passed`, `failed`, or `skipped`. Failed checks produce a nonzero exit status. Docker reachability is checked even when the Compose model is unavailable. Use `rdt compose check` for interpolation and validation details.
+
+Host port probes apply to fixed TCP and UDP publications with a local Docker socket. They briefly bind and release the requested ports. Published ranges from which Docker chooses a port and automatic assignments are marked as skipped. Bind sources are checked on the current machine. Findings identify service entries by position and omit resolved values, paths, and raw Docker diagnostics. [Docker Compose configuration](https://docs.docker.com/reference/cli/docker/compose/config/)
+
 ## Remove a service
 
 In the terminal UI, press Ctrl+R in the preset catalog to list service entries in the current Compose write target. Press F3 to choose a different target and an optional base. Select a service and press Enter to review the diff and any dependent services. Press Esc to cancel or use Tab to focus **Remove** and press Enter to confirm.
