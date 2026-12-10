@@ -32,6 +32,16 @@ rdt add postgres --base compose.yaml -f compose.dev.yaml --data-bind './db data'
 
 Compose resolves relative bind paths from the project directory. Use an absolute path for the host platform or a relative path such as `./db data`. Quote paths with spaces or shell metacharacters. The diff shows the Compose YAML, where a literal dollar sign appears as `$$`. Redis keeps `/data` and PostgreSQL keeps `/var/lib/postgresql/data` as their container targets. RDT writes the Compose files and leaves existing data and host directories alone.
 
+## Start the Compose project
+
+Ask for launch commands when applying an addition.
+
+```sh
+rdt add redis --show-launch-command
+```
+
+Copy either printed command into the same working directory. The first runs in the foreground and streams logs. The second uses `up -d` to leave the services running in the background. RDT prints the selected Compose files in merge order and leaves environment-file discovery to Docker Compose. The commands use POSIX shell quoting on macOS and Linux and PowerShell quoting on Windows.
+
 ## Add to a Compose override
 
 ```sh

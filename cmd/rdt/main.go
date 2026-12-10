@@ -15,7 +15,7 @@ import (
 
 const usage = `Usage:
   rdt
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--dry-run]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--dry-run] [--show-launch-command]
                    [--healthcheck-interval <duration>] [--healthcheck-timeout <duration>] [--healthcheck-start-period <duration>] [--healthcheck-start-interval <duration>] [--healthcheck-retries <count>]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
@@ -127,7 +127,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	paths := add.ComposeFiles{Output: defaultComposePath}
 	var options add.Options
 	var argumentErr error
-	var dryRun, listNetworks bool
+	var dryRun, listNetworks, showLaunchCommand bool
 	if command == "add" {
 		flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
 		flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
@@ -174,6 +174,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		flags.Func("data-bind", "bind a host path to the preset data directory", setMount(add.BindMount))
 		flags.BoolVar(&listNetworks, "list-networks", false, "list the declared Compose network keys")
 		flags.BoolVar(&dryRun, "dry-run", false, "show the proposed diff")
+		flags.BoolVar(&showLaunchCommand, "show-launch-command", false, "print Docker Compose startup commands after applying")
 	}
 
 	paramsStdin := flags.Bool("params-stdin", false, "read one JSON object from stdin")
@@ -199,6 +200,10 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	}
 	if flags.NArg() != 0 {
 		return nil, invalidArguments("unexpected positional arguments. " + usage)
+	}
+
+	if listNetworks && showLaunchCommand {
+		return nil, invalidArguments("--list-networks cannot be combined with --show-launch-command")
 	}
 
 	if *paramsStdin && len(overrides) != 0 {
@@ -235,7 +240,11 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return validationResult{Preset: args[1], Valid: true}, nil
 	}
 
-	return mutationResult(add.Run(paths, args[1], *presetDir, overrides, options, dryRun))
+	change, err := add.Run(paths, args[1], *presetDir, overrides, options, dryRun)
+	if showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {
+		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil
+	}
+	return mutationResult(change, err)
 }
 
 const defaultComposePath = "compose.yaml"

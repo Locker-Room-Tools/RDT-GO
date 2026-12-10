@@ -84,12 +84,20 @@ func (r validationResult) writeText(out io.Writer) error {
 
 type changeResult struct {
 	add.ChangeResult
+	launchCommand string
 }
 
 func (r changeResult) writeText(out io.Writer) error {
-	if r.Status == add.Applied && r.PostAdd != "" {
-		_, err := fmt.Fprintln(out, r.PostAdd)
-		return err
+	if r.Status == add.Applied {
+		if r.PostAdd != "" {
+			if _, err := fmt.Fprintln(out, r.PostAdd); err != nil {
+				return err
+			}
+		}
+		if r.launchCommand != "" {
+			_, err := fmt.Fprintf(out, "%s up\n%s up -d\n", r.launchCommand, r.launchCommand)
+			return err
+		}
 	}
 	if r.Status != add.Planned {
 		return nil
@@ -137,7 +145,7 @@ func mutationResult(result add.ChangeResult, err error) (commandResult, error) {
 	if err != nil && result.Status != add.Applied {
 		return nil, err
 	}
-	return changeResult{result}, err
+	return changeResult{ChangeResult: result}, err
 }
 
 type versionResult struct {

@@ -232,7 +232,7 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 	}
 
 	result, err := add.RunConfirmed(paths, loaded, overrides, options, func(plan add.ChangeResult) (bool, error) {
-		if err := (changeResult{plan}).writeText(out); err != nil {
+		if err := (changeResult{ChangeResult: plan}).writeText(out); err != nil {
 			return false, err
 		}
 		answer, err := read("Apply this plan? [y/N] ", false)
@@ -255,7 +255,7 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 	if _, err := fmt.Fprintln(out, "Applied the Compose plan."); err != nil {
 		return err
 	}
-	return (changeResult{result}).writeText(out)
+	return (changeResult{ChangeResult: result}).writeText(out)
 }
 
 func readWizardDataMount(read func(string, bool) (string, error)) (add.DataMount, error) {
