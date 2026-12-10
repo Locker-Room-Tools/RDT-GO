@@ -91,6 +91,18 @@ Review the planned file changes and enter `y` or `yes` to apply them. Any other 
 
 Some presets show configuration steps in the CLI and terminal UI after a successful add. Follow those steps before starting the generated services.
 
+## Prepare project environment variables
+
+```sh
+rdt compose env -f compose.yaml -f compose.dev.yaml
+rdt compose env -f compose.yaml -f compose.dev.yaml --write-example
+rdt compose env -f compose.yaml -f compose.dev.yaml --generate POSTGRES_PASSWORD
+```
+
+The first command lists variables that need a value when the environment is unset. It reads the supplied Compose files, including fallback expressions used when a variable is unset. Pass files referenced by `include` or `extends` explicitly to scan their variables. Escaped dollar signs such as `$${TOKEN}` leave the variable for the container. [Compose interpolation](https://docs.docker.com/reference/compose-file/interpolation/)
+
+`--write-example` appends missing `NAME=` placeholders to `.env.example` beside the first Compose file and keeps existing entries. Use `--generate NAME` for each required variable that should receive a random credential in `.env`. Existing file entries and values exported in the shell take precedence. RDT reports names only, and `rdt --json compose env` reports the same information as structured output.
+
 ## Check a Compose project
 
 ```sh
