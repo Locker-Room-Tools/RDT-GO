@@ -17,6 +17,8 @@ rdt add redis -f compose.yaml
 
 The default Compose file is `compose.yaml` in the current directory. With `-f`, the file's parent directory must exist and becomes the project root. RDT adds entries to existing YAML mappings, and refuses to overwrite a service, shared Compose resource, or generated artifact. Symlinks in artifact paths and a symlink at the Compose file are refused.
 
+Use `rdt add redis --container-name local-cache --dry-run` to preview an explicit container name. When the flag is omitted, the preset keeps its existing behavior. Compose limits services with an explicit name to one container. [Docker Compose container name](https://docs.docker.com/reference/compose-file/services/#container_name)
+
 For the built-in Redis and PostgreSQL presets, omit the data mount flags to keep the preset's named volume. Use `--data-volume <key>` to select a Compose volume by its top-level key. RDT reuses the declaration from the selected Compose files, including external volumes and base plus override definitions. If the key is new, RDT adds an empty volume definition. Use `--data-bind <path>` to mount a host directory instead.
 
 ```sh

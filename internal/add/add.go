@@ -30,8 +30,9 @@ type ComposeFiles struct {
 
 // Options selects project settings for a preset addition. Zero values keep the preset defaults.
 type Options struct {
-	Network string
-	Mount   DataMount
+	Network       string
+	Mount         DataMount
+	ContainerName *string
 }
 
 // Run plans or applies an addition and returns its affected files.
@@ -60,6 +61,15 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	result, err := loaded.Render(overrides)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
+	}
+	if name := options.ContainerName; name != nil {
+		if !containerNamePattern.MatchString(*name) {
+			return ChangeResult{}, &Failure{Kind: InputFailure, Err: errors.New("container name must start with an ASCII letter or digit and contain at least two characters using only ASCII letters, digits, periods, underscores, or hyphens")}
+		}
+		result.Compose, err = setContainerName(result.Compose, *name)
+		if err != nil {
+			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
+		}
 	}
 
 	project, err := paths.open()
