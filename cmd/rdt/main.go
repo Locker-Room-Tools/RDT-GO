@@ -15,7 +15,7 @@ import (
 
 const usage = `Usage:
   rdt
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [[--set key=value]... | --params-stdin] [--dry-run]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [[--set key=value]... | --params-stdin] [--dry-run]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
@@ -126,6 +126,10 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
 		flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
 		flags.StringVar(&options.Network, "network", "", "attach to a declared Compose network by key")
+		flags.Func("container-name", "set an explicit Compose container name", func(name string) error {
+			options.ContainerName = &name
+			return nil
+		})
 		setMount := func(kind add.MountKind) func(string) error {
 			return func(source string) error {
 				if options.Mount.Kind != "" && options.Mount.Kind != kind {
