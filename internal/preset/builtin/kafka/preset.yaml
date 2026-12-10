@@ -1,5 +1,6 @@
 format_version: 1
 id: kafka
+category: messaging
 compose: compose.yaml.tmpl
 parameters:
   image:

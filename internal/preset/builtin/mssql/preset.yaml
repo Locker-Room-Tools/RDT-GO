@@ -1,5 +1,6 @@
 format_version: 1
 id: mssql
+category: database
 compose: compose.yaml.tmpl
 parameters:
   image:

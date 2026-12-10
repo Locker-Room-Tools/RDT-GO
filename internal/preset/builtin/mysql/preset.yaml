@@ -1,5 +1,6 @@
 format_version: 1
 id: mysql
+category: database
 compose: compose.yaml.tmpl
 parameters:
   image:

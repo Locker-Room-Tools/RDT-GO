@@ -1,5 +1,6 @@
 format_version: 1
 id: keycloak
+category: identity
 compose: compose.yaml.tmpl
 parameters:
   image:

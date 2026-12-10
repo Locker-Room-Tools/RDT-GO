@@ -1,5 +1,6 @@
 format_version: 1
 id: nginx-proxy
+category: proxy
 compose: compose.yaml.tmpl
 parameters:
   image:

@@ -41,6 +41,7 @@ type File struct {
 type manifest struct {
 	FormatVersion yaml.Node               `yaml:"format_version"`
 	ID            string                  `yaml:"id"`
+	Category      string                  `yaml:"category"`
 	Compose       string                  `yaml:"compose"`
 	Parameters    map[string]parameter    `yaml:"parameters"`
 	Files         map[string]fileTemplate `yaml:"files"`

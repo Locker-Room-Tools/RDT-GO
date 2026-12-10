@@ -1,5 +1,6 @@
 format_version: 1
 id: wiremock
+category: testing
 compose: compose.yaml.tmpl
 parameters:
   image:

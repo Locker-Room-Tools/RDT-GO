@@ -1,5 +1,6 @@
 format_version: 1
 id: seq
+category: observability
 compose: compose.yaml.tmpl
 parameters:
   image:

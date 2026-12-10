@@ -12,7 +12,7 @@ The examples below use the [example-web preset](https://github.com/Locker-Room-T
 Run them from the RDT Go repository root with `rdt` on your PATH.
 
 ```sh
-rdt preset list --preset-dir ./examples/presets
+rdt preset list --details --preset-dir ./examples/presets
 rdt preset show example-web --preset-dir ./examples/presets
 ```
 
@@ -20,6 +20,8 @@ rdt preset show example-web --preset-dir ./examples/presets
 rdt add example-web --preset-dir ./examples/presets -f example.yaml \
   --set image=nginx:stable-alpine --set port=8181 --set config_dir=./example-config
 ```
+
+Use `rdt preset list --details` to see the category, default image, default published ports, and whether the preset configures a healthcheck. Compose metadata is unavailable when the preset cannot render safely with defaults.
 
 `--preset-dir` selects a catalog. The requested ID resolves to a subdirectory within that catalog. To add a preset, create a directory containing `preset.yaml` and the referenced templates. Use the same structure under [`internal/preset/builtin/`](https://github.com/Locker-Room-Tools/RDT-GO/tree/main/internal/preset/builtin) to embed it on the next build. The local example shows the complete layout.
 
@@ -33,7 +35,7 @@ Validation checks the manifest, parameter values, artifact paths, rendering and 
 
 ## Manifest and templates
 
-A v1 manifest declares `format_version: 1`, a matching `id`, a `compose` template, optional `parameters`, and optional `files`. Parameters declare `type: string|integer|boolean` and may have a typed YAML `default`, `required: true`, or `secret: true`. Required parameters need a value when no default is declared. Optional parameters without a default use the zero value of their type. Overrides use repeated `--set key=value` flags, with the last value winning for a key. Boolean overrides are `true` or `false`. Integers are base 10.
+A v1 manifest declares `format_version: 1`, a matching `id`, a `compose` template, an optional `category`, optional `parameters`, and optional `files`. Parameters declare `type: string|integer|boolean` and may have a typed YAML `default`, `required: true`, or `secret: true`. Required parameters need a value when no default is declared. Optional parameters without a default use the zero value of their type. Overrides use repeated `--set key=value` flags, with the last value winning for a key. Boolean overrides are `true` or `false`. Integers are base 10.
 
 Integer declarations can set inclusive `min` and `max` limits, for example `port: {type: integer, default: 8080, min: 1, max: 65535}`. Specify either limit on its own or both together. The default and the resolved value must fall within the limits.
 
