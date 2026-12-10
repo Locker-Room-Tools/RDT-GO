@@ -69,7 +69,7 @@ func validMemoryLimit(value string) bool {
 	return amount <= math.MaxInt64>>shift
 }
 
-func setPresetServiceFields(fragment []byte, fields []serviceField) ([]byte, error) {
+func setPresetServiceFields(fragment []byte, fields, healthcheckFields []serviceField) ([]byte, error) {
 	root, err := validateFragment(fragment)
 	if err != nil {
 		return nil, err
@@ -87,17 +87,22 @@ func setPresetServiceFields(fragment []byte, fields []serviceField) ([]byte, err
 		services.Content[1] = service
 	}
 	for _, field := range fields {
-		setServiceField(service, field)
+		setMappingField(service, field)
+	}
+	if len(healthcheckFields) != 0 {
+		if err := setHealthcheckFields(root, service, healthcheckFields); err != nil {
+			return nil, err
+		}
 	}
 	return yaml.Marshal(root)
 }
 
-func setServiceField(service *yaml.Node, field serviceField) {
-	for i := 0; i < len(service.Content); i += 2 {
-		if service.Content[i].Value == field.key {
-			service.Content[i+1] = field.value
+func setMappingField(mapping *yaml.Node, field serviceField) {
+	for i := 0; i < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == field.key {
+			mapping.Content[i+1] = field.value
 			return
 		}
 	}
-	service.Content = append(service.Content, yamlString(field.key), field.value)
+	mapping.Content = append(mapping.Content, yamlString(field.key), field.value)
 }

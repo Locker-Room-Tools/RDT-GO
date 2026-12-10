@@ -21,6 +21,8 @@ Use `rdt add redis --container-name local-cache --dry-run` to preview an explici
 
 Use `rdt add redis --cpus 0.5 --memory 512m --dry-run` to preview CPU and memory limits. Either flag can be used on its own. Supply a positive decimal core count for `--cpus` and a positive whole number of bytes or a Compose size such as `512m` or `1gb` for `--memory`. [Docker Compose container settings](https://docs.docker.com/reference/compose-file/container-spec/#cpus)
 
+For presets with an enabled healthcheck, use `rdt add redis --healthcheck-interval 10s --healthcheck-timeout 4s --dry-run`. You can also set `--healthcheck-start-period`, `--healthcheck-start-interval`, and `--healthcheck-retries`. Omitted flags preserve the preset values and the probe command stays in place. Durations use values such as `10s` or `1m30s`. Nonzero durations must be at least `1ms`, and retries take a nonnegative integer. The start interval requires Docker Engine 25.0 or later. [Compose healthcheck](https://docs.docker.com/reference/compose-file/workload-spec/#healthcheck), [Dockerfile HEALTHCHECK](https://docs.docker.com/reference/dockerfile/#healthcheck)
+
 For the built-in Redis and PostgreSQL presets, omit the data mount flags to keep the preset's named volume. Use `--data-volume <key>` to select a Compose volume by its top-level key. RDT reuses the declaration from the selected Compose files, including external volumes and base plus override definitions. If the key is new, RDT adds an empty volume definition. Use `--data-bind <path>` to mount a host directory instead.
 
 ```sh
