@@ -15,7 +15,7 @@ import (
 
 const usage = `Usage:
   rdt
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [[--set key=value]... | --params-stdin] [--dry-run]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--dry-run]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
@@ -128,6 +128,14 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		flags.StringVar(&options.Network, "network", "", "attach to a declared Compose network by key")
 		flags.Func("container-name", "set an explicit Compose container name", func(name string) error {
 			options.ContainerName = &name
+			return nil
+		})
+		flags.Func("cpus", "limit the number of CPU cores", func(cores string) error {
+			options.CPUs = &cores
+			return nil
+		})
+		flags.Func("memory", "limit memory using a Compose byte value", func(size string) error {
+			options.Memory = &size
 			return nil
 		})
 		setMount := func(kind add.MountKind) func(string) error {

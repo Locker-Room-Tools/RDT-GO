@@ -11,7 +11,7 @@ func TestContainerNameReplacesPresetValue(t *testing.T) {
     image: nginx
     container_name: custom-default
 `
-	result, err := setContainerName([]byte(fragment), "explicit-name")
+	result, err := setPresetServiceFields([]byte(fragment), []serviceField{{"container_name", yamlString("explicit-name")}})
 	if err != nil {
 		t.Fatal(err)
 	}
