@@ -100,6 +100,8 @@ For a recognized `depends_on` error, RDT explains the problem using the field pa
 
 ## Remove a service
 
+In the terminal UI, press Ctrl+R in the preset catalog to list service entries in the current Compose write target. Press F3 to choose a different target and an optional base. Select a service and press Enter to review the diff and any dependent services. Press Esc to cancel or use Tab to focus **Remove** and press Enter to confirm.
+
 ```sh
 rdt remove cache -f compose.yaml --dry-run
 rdt remove cache -f compose.yaml

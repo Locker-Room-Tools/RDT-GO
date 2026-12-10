@@ -20,6 +20,18 @@ type RemoveResult struct {
 
 // Remove removes one explicit service entry from the selected Compose file.
 func Remove(paths ComposeFiles, name string, dryRun bool) (RemoveResult, error) {
+	return remove(paths, name, dryRun, nil)
+}
+
+// RemoveConfirmed applies the removal preview only if the caller approves it.
+func RemoveConfirmed(paths ComposeFiles, name string, confirm func(RemoveResult) (bool, error)) (RemoveResult, error) {
+	if confirm == nil {
+		return RemoveResult{}, errors.New("approval is required for a confirmed removal")
+	}
+	return remove(paths, name, false, confirm)
+}
+
+func remove(paths ComposeFiles, name string, dryRun bool, confirm func(RemoveResult) (bool, error)) (RemoveResult, error) {
 	if name == "" || paths.Output == "" {
 		return RemoveResult{}, &Failure{Kind: InputFailure, Err: errors.New("remove requires a service name and a Compose file")}
 	}
@@ -42,11 +54,56 @@ func Remove(paths ComposeFiles, name string, dryRun bool) (RemoveResult, error) 
 	}
 
 	var diff bytes.Buffer
-	if dryRun {
+	if dryRun || confirm != nil {
 		writeRemovalDiff(&diff, project.target.name, project.target.data, edit)
 	}
-	result.ChangeResult, err = finishProjectChange(project, paths.Output, merged, nil, Options{}, dryRun, false, diff.String(), nil)
+	var approve func(ChangeResult) (bool, error)
+	if confirm != nil {
+		approve = func(change ChangeResult) (bool, error) {
+			preview := result
+			preview.ChangeResult = change
+			return confirm(preview)
+		}
+	}
+	result.ChangeResult, err = finishProjectChange(project, paths.Output, merged, nil, Options{}, dryRun, false, diff.String(), approve)
 	return result, err
+}
+
+// RemovableServices lists explicit service entries in the selected write target.
+func RemovableServices(paths ComposeFiles) ([]string, error) {
+	project, err := paths.open()
+	if err != nil {
+		return nil, err
+	}
+	defer project.root.Close()
+
+	target, err := parseMapping(bytes.TrimPrefix(project.target.data, bom))
+	if err != nil {
+		return nil, errors.New("cannot read the selected Compose mapping")
+	}
+	if target == nil {
+		return nil, nil
+	}
+	section, err := lookup(target, "services")
+	if err != nil {
+		return nil, errors.New("cannot read service definitions for removal")
+	}
+	if section == nil || section.Tag == "!reset" || !slices.Contains(target.Content, section) || section.Kind == yaml.AliasNode {
+		return nil, nil
+	}
+
+	var names []string
+	err = eachEntry(section, func(key, _ *yaml.Node) error {
+		if key.Tag == "!!str" {
+			names = append(names, key.Value)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, errors.New("cannot read service definitions for removal")
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 func planRemoval(project composeProject, name string) (RemoveResult, []byte, removalEdit, error) {
