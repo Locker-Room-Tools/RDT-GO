@@ -16,6 +16,7 @@ import (
 const usage = `Usage:
   rdt
   rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--dry-run]
+                   [--healthcheck-interval <duration>] [--healthcheck-timeout <duration>] [--healthcheck-start-period <duration>] [--healthcheck-start-interval <duration>] [--healthcheck-retries <count>]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
@@ -138,6 +139,22 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 			options.Memory = &size
 			return nil
 		})
+		for _, timing := range []struct {
+			name        string
+			description string
+			target      **string
+		}{
+			{"interval", "time between health probes", &options.Healthcheck.Interval},
+			{"timeout", "time allowed for a health probe", &options.Healthcheck.Timeout},
+			{"start-period", "initial grace period for health probes", &options.Healthcheck.StartPeriod},
+			{"start-interval", "time between health probes during the grace period", &options.Healthcheck.StartInterval},
+			{"retries", "number of failed probes before marking the container unhealthy", &options.Healthcheck.Retries},
+		} {
+			flags.Func("healthcheck-"+timing.name, timing.description, func(value string) error {
+				*timing.target = &value
+				return nil
+			})
+		}
 		setMount := func(kind add.MountKind) func(string) error {
 			return func(source string) error {
 				if options.Mount.Kind != "" && options.Mount.Kind != kind {

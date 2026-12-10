@@ -35,6 +35,7 @@ type Options struct {
 	ContainerName *string
 	CPUs          *string
 	Memory        *string
+	Healthcheck   HealthcheckTimings
 }
 
 // Run plans or applies an addition and returns its affected files.
@@ -64,12 +65,16 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: InputFailure, Err: err}
 	}
+	healthcheckFields, err := options.Healthcheck.fields()
+	if err != nil {
+		return ChangeResult{}, &Failure{Kind: InputFailure, Err: err}
+	}
 	result, err := loaded.Render(overrides)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
 	}
-	if len(fields) != 0 {
-		result.Compose, err = setPresetServiceFields(result.Compose, fields)
+	if len(fields) != 0 || len(healthcheckFields) != 0 {
+		result.Compose, err = setPresetServiceFields(result.Compose, fields, healthcheckFields)
 		if err != nil {
 			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
 		}
