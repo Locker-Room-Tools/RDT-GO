@@ -123,14 +123,7 @@ func TestPreviewContracts(t *testing.T) {
 			var grpcStderr, mcpStderr bytes.Buffer
 			t.Cleanup(func() { requireContractRedaction(t, grpcStderr.Bytes(), mcpStderr.Bytes()) })
 			grpcSession := grpcClient(t, project, catalog.dir, &grpcStderr)
-			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-			defer cancel()
-			mcpClient := contractMCPClient(t, ctx, filepath.Join(bin, "rdt-mcp"), project, catalog.dir, &mcpStderr)
-			defer func() {
-				if err := mcpClient.Close(); err != nil {
-					t.Errorf("close MCP session: %v", err)
-				}
-			}()
+			mcpClient := contractMCPClient(t, filepath.Join(bin, "rdt-mcp"), project, catalog.dir, &mcpStderr)
 			for _, fixture := range catalog.cases {
 				t.Run(fixture.name, func(t *testing.T) {
 					defer func() {
@@ -146,10 +139,10 @@ func TestPreviewContracts(t *testing.T) {
 						}
 					})
 					t.Run("mcp", func(t *testing.T) {
-						assertContractParity(t, cli, callContractMCP(t, ctx, mcpClient, project, fixture))
+						assertContractParity(t, cli, callContractMCP(t, mcpClient, project, fixture))
 					})
 					t.Run("grpc", func(t *testing.T) {
-						assertContractParity(t, cli, callContractGRPC(t, ctx, grpcSession, fixture))
+						assertContractParity(t, cli, callContractGRPC(t, grpcSession, fixture))
 					})
 				})
 			}
@@ -292,6 +285,18 @@ func TestPreviewContractGuards(t *testing.T) {
 	if err := checkContractRedaction([]byte(`{"diff":"+[redacted]"}`), []byte(`{"content":"`+inputCanary+`"}`)); err == nil {
 		t.Error("the contract accepted a canary leak in a secondary response channel")
 	}
+	text := &mcp.TextContent{Text: `{ "count": 9007199254740993 }`}
+	reply := &mcp.CallToolResult{
+		Content:           []mcp.Content{text},
+		StructuredContent: map[string]any{"count": json.Number("9007199254740993")},
+	}
+	if !contractMCPTextMatches(reply) {
+		t.Error("the contract rejected equivalent MCP content")
+	}
+	text.Text = `{"count":9007199254740992}`
+	if contractMCPTextMatches(reply) {
+		t.Error("the contract accepted a rounded integer in MCP text")
+	}
 }
 
 func callContractCLI(t *testing.T, binary, project, catalog string, fixture previewContractCase) previewContractResult {
@@ -363,19 +368,36 @@ func callContractCLI(t *testing.T, binary, project, catalog string, fixture prev
 	return decodeContractJSON(t, output.Result, project, fixture)
 }
 
-func contractMCPClient(t *testing.T, ctx context.Context, binary, project, catalog string, stderr io.Writer) *mcp.ClientSession {
+func contractMCPClient(t *testing.T, binary, project, catalog string, stderr io.Writer) *mcp.ClientSession {
 	t.Helper()
-	cmd := exec.CommandContext(ctx, binary, "--project-dir", project, "--preset-dir", catalog)
+	// Close the session before canceling its subprocess during test cleanup.
+	process, stopProcess := context.WithCancel(context.WithoutCancel(t.Context()))
+	t.Cleanup(stopProcess)
+	cmd := exec.CommandContext(process, binary, "--project-dir", project, "--preset-dir", catalog)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env, cmd.Stderr = []string{"PATH="}, stderr
 	client := mcp.NewClient(&mcp.Implementation{Name: "rdt-preview-contract-test", Version: "dev"}, nil)
-	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	startup, cancel := context.WithTimeout(t.Context(), previewStartupTimeout)
+	defer cancel()
+	stopStartup := context.AfterFunc(startup, stopProcess)
+	session, err := client.Connect(startup, &mcp.CommandTransport{Command: cmd}, nil)
+	if !stopStartup() {
+		t.Fatalf("MCP startup timed out: %v", startup.Err())
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		shutdown := time.AfterFunc(5*time.Second, stopProcess)
+		defer shutdown.Stop()
+		if err := session.Close(); err != nil {
+			t.Errorf("close MCP session: %v", err)
+		}
+	})
 	return session
 }
 
-func callContractMCP(t *testing.T, ctx context.Context, session *mcp.ClientSession, project string, fixture previewContractCase) previewContractResult {
+func callContractMCP(t *testing.T, session *mcp.ClientSession, project string, fixture previewContractCase) previewContractResult {
 	t.Helper()
 	args := make(map[string]any)
 	for key, value := range map[string]string{"preset": fixture.preset, "service": fixture.service, "compose_file": fixture.compose, "base_file": fixture.base} {
@@ -386,6 +408,8 @@ func callContractMCP(t *testing.T, ctx context.Context, session *mcp.ClientSessi
 	if fixture.params != nil {
 		args["params"] = fixture.params
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: fixture.tool, Arguments: args})
 	if err != nil {
 		requireContractRedaction(t, []byte(err.Error()))
@@ -402,7 +426,24 @@ func callContractMCP(t *testing.T, ctx context.Context, session *mcp.ClientSessi
 	if result.IsError || result.StructuredContent == nil {
 		t.Fatalf("expected MCP structured content, got %s", data)
 	}
+	if !contractMCPTextMatches(result) {
+		t.Fatalf("MCP text does not match structured content: %s", data)
+	}
 	return decodeContractJSON(t, marshalContractJSON(t, result.StructuredContent), project, fixture)
+}
+
+func contractMCPTextMatches(result *mcp.CallToolResult) bool {
+	if len(result.Content) != 1 {
+		return false
+	}
+	text, ok := result.Content[0].(*mcp.TextContent)
+	if !ok || !json.Valid([]byte(text.Text)) {
+		return false
+	}
+	decoder := json.NewDecoder(strings.NewReader(text.Text))
+	decoder.UseNumber()
+	var value any
+	return decoder.Decode(&value) == nil && reflect.DeepEqual(value, result.StructuredContent)
 }
 
 func marshalContractJSON(t *testing.T, value any) []byte {
@@ -434,7 +475,7 @@ func decodeContractJSON(t *testing.T, data []byte, project string, fixture previ
 	return output.previewContractResult
 }
 
-func callContractGRPC(t *testing.T, ctx context.Context, client rpc.RdtPreviewClient, fixture previewContractCase) previewContractResult {
+func callContractGRPC(t *testing.T, client rpc.RdtPreviewClient, fixture previewContractCase) previewContractResult {
 	t.Helper()
 	parameters := make(map[string]*rpc.ParameterValue)
 	for name, value := range fixture.params {
@@ -451,6 +492,8 @@ func callContractGRPC(t *testing.T, ctx context.Context, client rpc.RdtPreviewCl
 	}
 	var reply proto.Message
 	var err error
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 	switch fixture.tool {
 	case "preset_list":
 		reply, err = client.ListPresets(ctx, &rpc.ListPresetsRequest{})

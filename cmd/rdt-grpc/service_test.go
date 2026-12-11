@@ -147,13 +147,14 @@ func TestGRPCFlags(t *testing.T) {
 	}
 }
 
+const previewStartupTimeout = 15 * time.Second
+
 func grpcClient(t *testing.T, project, catalog string, stderr io.Writer) rpc.RdtPreviewClient {
 	t.Helper()
 	var address string
 	if binary := os.Getenv("RDT_GRPC_TEST_BIN"); binary != "" {
-		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-		t.Cleanup(cancel)
-		cmd := exec.CommandContext(ctx, binary, "--project-dir", project, "--preset-dir", catalog)
+		cmd := exec.CommandContext(t.Context(), binary, "--project-dir", project, "--preset-dir", catalog)
+		cmd.WaitDelay = 5 * time.Second
 		cmd.Env = append(os.Environ(), "PATH=")
 		cmd.Stderr = stderr
 		out, err := cmd.StdoutPipe()
@@ -167,7 +168,11 @@ func grpcClient(t *testing.T, project, catalog string, stderr io.Writer) rpc.Rdt
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
 		})
+		startup := time.AfterFunc(previewStartupTimeout, func() { _ = out.Close() })
 		endpoint, err := bufio.NewReader(out).ReadString('\n')
+		if !startup.Stop() {
+			t.Fatal("timed out waiting for the gRPC endpoint")
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
