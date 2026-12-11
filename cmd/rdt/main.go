@@ -223,7 +223,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return nil, invalidArguments("--params-stdin cannot be combined with --set")
 	}
 	if command == "add" {
-		if err := validateComposeFlags(flags, paths); err != nil {
+		if err := validateComposeFlags(flags, &paths); err != nil {
 			return nil, err
 		}
 	}
@@ -264,19 +264,45 @@ const defaultComposePath = "compose.yaml"
 
 var errBaseNeedsOverride = errors.New("enter an existing Compose base and an explicit override path")
 
-func validateComposeFlags(flags *flag.FlagSet, paths add.ComposeFiles) error {
+func validateComposeFlags(flags *flag.FlagSet, paths *add.ComposeFiles) error {
 	var baseSet, outputSet bool
 	flags.Visit(func(f *flag.Flag) {
 		baseSet = baseSet || f.Name == "base"
 		outputSet = outputSet || f.Name == "f"
 	})
-	if err := validateComposePaths(paths, baseSet, outputSet); err != nil {
+	if err := validateComposePaths(*paths, baseSet, outputSet); err != nil {
 		if err == errBaseNeedsOverride {
 			return invalidArguments("--base requires an existing Compose path and an explicit -f override path")
 		}
 		return invalidArguments(err.Error() + ". " + usage)
 	}
+	if !outputSet {
+		path, err := defaultTarget()
+		if err != nil {
+			return invalidArguments(err.Error())
+		}
+		paths.Output = path
+	}
 	return nil
+}
+
+func defaultTarget() (string, error) {
+	var found []string
+	for _, name := range []string{defaultComposePath, "compose.yml", "docker-compose.yaml", "docker-compose.yml"} {
+		if _, err := os.Lstat(name); err == nil {
+			found = append(found, name)
+		} else if !os.IsNotExist(err) {
+			return "", err
+		}
+	}
+	switch len(found) {
+	case 0:
+		return defaultComposePath, nil
+	case 1:
+		return found[0], nil
+	default:
+		return "", fmt.Errorf("multiple Compose files %q, select one explicitly with -f or Compose files", found)
+	}
 }
 
 func validateComposePaths(paths add.ComposeFiles, baseSet, outputSet bool) error {

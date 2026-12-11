@@ -14,3 +14,10 @@ parameters:
     min: 1
     max: 65535
     default: 8081
+  db_host:
+    type: string
+  db_port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 27017

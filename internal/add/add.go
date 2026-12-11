@@ -116,7 +116,7 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 				newDataVolume = mount.Source
 			}
 		}
-		result.Compose, err = selectDataMount(result.Compose, mount, reuse)
+		result.Compose, err = selectDataMount(result.Compose, dataTargets[loaded.ID()], mount, reuse)
 		if err != nil {
 			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
 		}

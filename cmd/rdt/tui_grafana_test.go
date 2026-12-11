@@ -32,7 +32,7 @@ func TestServiceTUIGrafanaMapping(t *testing.T) {
 				if !strings.Contains(form, "Discovery incomplete. Enter a URL") || strings.Contains(form, "http://metrics:9090") {
 					t.Fatalf("form did not require an explicit URL:\n%s", form)
 				}
-				ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
+				ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 				ui.waitFor("Prometheus discovery is incomplete")
 				fixture.checkFiles(t)
 				ui.typeText(fixture.answer)
@@ -41,7 +41,7 @@ func TestServiceTUIGrafanaMapping(t *testing.T) {
 				if !strings.Contains(form, "Enter a URL or choose a service in Preview") {
 					t.Fatalf("form is missing the choice prompt:\n%s", form)
 				}
-				ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
+				ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 				if frame := ui.waitFor("Choose a Prometheus service"); !strings.Contains(frame, "http://metrics:9090") || !strings.Contains(frame, fixture.url) {
 					t.Fatalf("missing Prometheus choices:\n%s", frame)
 				}
@@ -60,7 +60,7 @@ func TestServiceTUIGrafanaMapping(t *testing.T) {
 				if fixture.base == "" {
 					ui.press(tcell.KeyBacktab)
 				}
-				ui.press(tcell.KeyBacktab)
+				ui.press(tcell.KeyBacktab, tcell.KeyBacktab)
 			}
 			ui.press(tcell.KeyEnter)
 			fixture.checkPreview(t, ui.grafanaPreviewURL(fixture.url))
@@ -99,12 +99,12 @@ func TestServiceTUIGrafanaTargetChange(t *testing.T) {
 			}
 			if tc.typed != "" {
 				ui.enterGrafanaURL("http://metrics:9090", tc.typed)
-				ui.press(tcell.KeyTab, tcell.KeyTab, tcell.KeyTab)
+				ui.press(tcell.KeyTab, tcell.KeyTab, tcell.KeyTab, tcell.KeyTab)
 			} else {
 				ui.press(tcell.KeyBacktab)
 			}
 			form := ui.setGrafanaTarget("next.yaml", "")
-			ui.press(tcell.KeyBacktab, tcell.KeyEnter)
+			ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 			switch {
 			case tc.status != "":
 				ui.waitFor(tc.status)
@@ -140,7 +140,7 @@ func TestServiceTUIGrafanaRefusedTarget(t *testing.T) {
 	ui.openGrafana()
 	ui.press(tcell.KeyBacktab)
 	ui.setGrafanaTarget("compose.yaml", "base.yaml")
-	ui.press(tcell.KeyBacktab, tcell.KeyEnter)
+	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 	ui.waitFor("--base cannot check Compose files with a top-level include")
 	fixture.checkFiles(t)
 	ui.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)

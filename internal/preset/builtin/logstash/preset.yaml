@@ -19,6 +19,11 @@ parameters:
     default: "logstash"
   elasticsearch_url:
     type: string
+  opensearch_url:
+    type: string
+  opensearch_demo_tls:
+    type: boolean
+    default: false
 files:
   pipeline:
     source: logstash.conf.tmpl

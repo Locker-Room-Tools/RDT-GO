@@ -26,9 +26,30 @@ type DataMount struct {
 	Source string    `json:"source"`
 }
 
+var dataTargets = map[string]string{
+	"postgres":      "/var/lib/postgresql/data",
+	"redis":         "/data",
+	"mysql":         "/var/lib/mysql",
+	"mariadb":       "/var/lib/mysql",
+	"mongodb":       "/data/db",
+	"valkey":        "/data",
+	"mssql":         "/var/opt/mssql",
+	"oracle":        "/opt/oracle/oradata",
+	"cassandra":     "/var/lib/cassandra",
+	"elasticsearch": "/usr/share/elasticsearch/data",
+	"opensearch":    "/usr/share/opensearch/data",
+	"kafka":         "/var/lib/kafka/data",
+	"grafana":       "/var/lib/grafana",
+	"seq":           "/data",
+	"influxdb":      "/var/lib/influxdb2",
+	"zookeeper":     "/data",
+	"prometheus":    "/prometheus",
+	"rabbitmq":      "/var/lib/rabbitmq",
+}
+
 // SupportsDataMount reports whether this preset has a configurable data mount.
 func SupportsDataMount(loaded *preset.Loaded) bool {
-	return loaded.IsBuiltin() && (loaded.ID() == "postgres" || loaded.ID() == "redis")
+	return loaded.IsBuiltin() && dataTargets[loaded.ID()] != ""
 }
 
 var composeVolumeKey = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
@@ -38,7 +59,7 @@ func (mount DataMount) validate(loaded *preset.Loaded) error {
 		return nil
 	}
 	if !SupportsDataMount(loaded) {
-		return errors.New("data mounts can only be selected for the built-in postgres and redis presets")
+		return errors.New("data mounts can only be selected for the built-in presets with a configurable data target")
 	}
 	switch mount.Kind {
 	case VolumeMount:
@@ -55,7 +76,7 @@ func (mount DataMount) validate(loaded *preset.Loaded) error {
 	return nil
 }
 
-func selectDataMount(fragment []byte, mount DataMount, reuse bool) ([]byte, error) {
+func selectDataMount(fragment []byte, target string, mount DataMount, reuse bool) ([]byte, error) {
 	root, err := validateFragment(fragment)
 	if err != nil {
 		return nil, err
@@ -72,24 +93,55 @@ func selectDataMount(fragment []byte, mount DataMount, reuse bool) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	if mounts == nil || mounts.Kind != yaml.SequenceNode || len(mounts.Content) != 1 ||
-		volumes == nil || len(volumes.Content) != 2 {
-		return nil, errors.New("expected a single preset data volume")
+	invalid := errors.New("expected a unique named data volume at the preset target")
+	if mounts == nil || mounts.Kind != yaml.SequenceNode || volumes == nil || volumes.Kind != yaml.MappingNode {
+		return nil, invalid
 	}
-	name, target, ok := strings.Cut(mounts.Content[0].Value, ":")
-	if !ok || name != volumes.Content[0].Value || !strings.HasPrefix(target, "/") || strings.Contains(target, ":") {
-		return nil, errors.New("expected a preset data volume with a container path")
+	index := -1
+	var name string
+	for i, entry := range mounts.Content {
+		if entry.Kind == yaml.MappingNode {
+			path, err := lookup(entry, "target")
+			if err != nil || path == nil || path.Value == target {
+				return nil, invalid
+			}
+			continue
+		}
+		source, path, _ := strings.Cut(entry.Value, ":")
+		dest, _, opts := strings.Cut(path, ":")
+		if dest != target {
+			continue
+		}
+		if index >= 0 || opts || !composeVolumeKey.MatchString(source) {
+			return nil, invalid
+		}
+		index, name = i, source
 	}
-
+	definition, err := lookup(volumes, name)
+	if index < 0 || err != nil || definition == nil {
+		return nil, invalid
+	}
+	key := slices.Index(volumes.Content, definition) - 1
+	if key < 0 {
+		return nil, invalid
+	}
 	// Compose interpolates YAML values, including literal dollars in bind paths.
 	source := strings.ReplaceAll(mount.Source, "$", "$$")
-	mounts.Content[0] = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
+	mounts.Content[index] = &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
 		yamlString("type"), yamlString(string(mount.Kind)),
 		yamlString("source"), yamlString(source),
 		yamlString("target"), yamlString(target),
 	}}
 	if mount.Kind == VolumeMount && !reuse {
-		volumes.Content[0] = yamlString(mount.Source)
+		if mount.Source != name {
+			existing, err := lookup(volumes, mount.Source)
+			if err != nil || existing != nil {
+				return nil, errors.New("data volume conflicts with another preset mount")
+			}
+		}
+		volumes.Content[key] = yamlString(mount.Source)
+	} else if len(volumes.Content) > 2 {
+		volumes.Content = slices.Delete(volumes.Content, key, key+2)
 	} else {
 		for i := 0; i < len(root.Content); i += 2 {
 			if root.Content[i+1] == volumes {
