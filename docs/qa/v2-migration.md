@@ -38,7 +38,7 @@ For scripts, keep preset IDs together before flags. Batch IDs use defaults, and 
 
 ## Archive checks
 
-We ran `sh scripts/package-release.sh v2.0.0` with a fresh output directory and verified all six SHA-256 checksums. Each archive included the three executables for its target architecture, release notes, the v1 Protobuf file, the license and third-party notices including SQLite.
+We ran `sh scripts/package-release.sh v2.0.0 "$output"` with a fresh output path and verified all six SHA-256 checksums. Each archive included the three executables for its target architecture, release notes, the v1 Protobuf file, the license and third-party notices including SQLite.
 
 | Archive | Runtime checks |
 | --- | --- |
