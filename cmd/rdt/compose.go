@@ -27,6 +27,9 @@ func runCompose(args []string) (commandResult, error) {
 	if len(args) > 0 && args[0] == "env" {
 		return runComposeEnv(args[1:])
 	}
+	if len(args) > 0 && args[0] == "graph" {
+		return runComposeGraph(args[1:])
+	}
 	if len(args) > 0 && args[0] == "image-updates" {
 		return runComposeImageUpdates(args[1:])
 	}

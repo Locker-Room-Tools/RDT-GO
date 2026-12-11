@@ -191,6 +191,28 @@ Findings identify the file, line, and column. Port overlaps include the location
 
 When you supply multiple `-f` files, lint checks their YAML syntax and reports that Compose merging was skipped. It reports skipped checks for included projects, override tags, inherited services, reused YAML anchor names, and settings that require interpolation or YAML alias or merge resolution. It skips implicit dependencies such as links and cycle checks on dependencies involving services with profiles. It also skips port overlap checks for services with profiles or custom networking and for published ranges from which Docker chooses a port. Use `rdt compose check` for full project validation and `rdt compose diagnose` for runtime checks.
 
+## Show service dependencies
+
+```sh
+rdt compose graph -f compose.yaml
+rdt compose graph -f compose.yaml -f compose.dev.yaml --format mermaid
+rdt --json compose graph -f compose.yaml -f compose.dev.yaml
+```
+
+Arrows point from each service to the services listed in its `depends_on`.
+The graph includes services without dependencies and marks referenced services
+missing from the supplied files. It preserves cycles so you can see which
+services depend on one another.
+
+Pass one Compose file or a base and override from the same directory, in merge
+order. RDT rejects `include`, `extends`, and unsafe file references. It reads
+the selected files without resolving environment variables, invoking Docker,
+or writing project files.
+
+The default output is text. Use `--format mermaid` for Mermaid source, or
+global `--json` for sorted `nodes` and `edges` arrays. Nodes have a `name` and
+`missing` flag. Edges have `from` and `to` service names.
+
 ## Diagnose readiness before starting Compose
 
 ```sh
