@@ -66,11 +66,25 @@ func TestJSONCatalogAndValidation(t *testing.T) {
 	if !slices.Contains(list.Presets, "postgres") || !slices.IsSorted(list.Presets) {
 		t.Fatalf("unexpected catalog: %v", list.Presets)
 	}
+	response, err = callJSON(t, "preset", "list", "--details")
+	detailed := decodeResult[presetListResult](t, response, err)
+	if !slices.Equal(detailed.Presets, list.Presets) || len(detailed.Details) != len(list.Presets) {
+		t.Fatalf("unexpected embedded catalog details: %s", response.Result)
+	}
+	for i, id := range list.Presets {
+		if got := detailed.Details[i].ID; got != id {
+			t.Fatalf("embedded catalog detail %d has ID %q, want %q", i, got, id)
+		}
+	}
 
 	catalog := t.TempDir()
 	response, err = callJSON(t, "preset", "list", "--preset-dir", catalog)
 	if err != nil || string(response.Result) != `{"presets":[]}` {
 		t.Fatalf("expected an empty array, got %s (%v)", response.Result, err)
+	}
+	response, err = callJSON(t, "preset", "list", "--details", "--preset-dir", catalog)
+	if err != nil || string(response.Result) != `{"presets":[],"details":[]}` {
+		t.Fatalf("expected empty arrays, got %s (%v)", response.Result, err)
 	}
 
 	dir := filepath.Join(catalog, "private")
@@ -87,6 +101,24 @@ parameters:
     environment:
       TOKEN: {{ quote .Params.token }}
 `)
+	writeJSONFixture(t, filepath.Join(catalog, "frontend", "preset.yaml"), `format_version: 1
+id: frontend
+category: web
+compose: compose.tmpl
+`)
+	writeJSONFixture(t, filepath.Join(catalog, "frontend", "compose.tmpl"), `services:
+  frontend:
+    image: nginx:alpine
+    ports: ['127.0.0.1:8080:80']
+`)
+	response, err = callJSON(t, "preset", "list", "--details", "--preset-dir", catalog)
+	const wantDetails = `{"presets":["frontend","private"],"details":[` +
+		`{"id":"frontend","category":"web","image":"nginx:alpine","ports":"127.0.0.1:8080:80","healthcheck":"no"},` +
+		`{"id":"private","category":"unavailable","image":"unavailable","ports":"unavailable","healthcheck":"unavailable"}]}`
+	if err != nil || string(response.Result) != wantDetails {
+		t.Fatalf("unexpected catalog details: %s (%v)", response.Result, err)
+	}
+
 	response, err = callJSON(t, "preset", "show", "private", "--preset-dir", catalog)
 	info := decodeResult[presetDescriptionResult](t, response, err)
 	if info.Preset != "private" || len(info.Parameters) != 2 || info.Parameters[0].Default != false {
