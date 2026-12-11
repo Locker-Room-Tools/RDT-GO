@@ -27,9 +27,18 @@ func TestPreviewCleanupTracksCommittedProjectOutputs(t *testing.T) {
 	selected := []string{base, overlay}
 	check := func(wantFiles []string, wantVars []CleanupVariable, files ...string) {
 		t.Helper()
+		expected := CleanupPreview{Files: wantFiles, Environment: wantVars}
 		got, err := PreviewCleanup(files)
-		if err != nil || !reflect.DeepEqual(got, CleanupPreview{Files: wantFiles, Environment: wantVars}) {
+		if err != nil || !reflect.DeepEqual(got, expected) {
 			t.Fatalf("cleanup preview = %+v, %v, want %v and %v", got, err, wantFiles, wantVars)
+		}
+		scoped := ComposeFiles{Output: files[len(files)-1]}
+		if len(files) == 2 {
+			scoped.Base = files[0]
+		}
+		got, err = PreviewProjectCleanup(scoped)
+		if err != nil || !reflect.DeepEqual(got, expected) {
+			t.Fatalf("scoped cleanup preview = %+v, %v, want %v and %v", got, err, wantFiles, wantVars)
 		}
 	}
 	noFiles := []string{}
@@ -57,6 +66,16 @@ func TestPreviewCleanupTracksCommittedProjectOutputs(t *testing.T) {
 		{".env.example", "FILEBEAT_ELASTICSEARCH_PASSWORD"},
 		{".env.example", "FILEBEAT_ELASTICSEARCH_USER"},
 	}, selected...)
+
+	originalOverlay := readFixture(t, overlay)
+	writeFixture(t, overlay, `services:
+  app:
+    environment: {include: enabled, path: filebeat/filebeat.yml}
+`)
+	if got, err := PreviewProjectCleanup(paths); err != nil || len(got.Files) != 0 {
+		t.Fatalf("cleanup should preserve a file referenced as metadata: %+v, %v", got, err)
+	}
+	writeFixture(t, overlay, originalOverlay)
 
 	artifact := filepath.Join(dir, "filebeat", "filebeat.yml")
 	original := readFixture(t, artifact)

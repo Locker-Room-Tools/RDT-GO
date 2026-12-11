@@ -32,14 +32,31 @@ func PreviewCleanup(paths []string) (CleanupPreview, error) {
 	if err != nil {
 		return CleanupPreview{}, &Failure{Kind: InputFailure, Err: err}
 	}
-	preview, err := previewCleanup(filepath.Dir(paths[0]), names)
+	preview, err := previewCleanup(filepath.Dir(paths[0]), names, false)
 	if err != nil {
 		return CleanupPreview{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 	return preview, nil
 }
 
-func previewCleanup(dir string, names []string) (CleanupPreview, error) {
+// PreviewProjectCleanup limits Compose reference checks to the configured project.
+func PreviewProjectCleanup(paths ComposeFiles) (CleanupPreview, error) {
+	files := []string{paths.Output}
+	if paths.Base != "" {
+		files = []string{paths.Base, paths.Output}
+	}
+	names, err := cleanupScope(files)
+	if err != nil {
+		return CleanupPreview{}, err
+	}
+	preview, err := previewCleanup(filepath.Dir(paths.Output), names, true)
+	if err != nil && !errors.Is(err, errUnsafeComposeReference) {
+		return CleanupPreview{}, errors.New("cannot verify cleanup candidates in the configured project directory")
+	}
+	return preview, err
+}
+
+func previewCleanup(dir string, names []string, scoped bool) (CleanupPreview, error) {
 	dir, err := ResolveDirectory(dir)
 	if err != nil {
 		return CleanupPreview{}, err
@@ -57,7 +74,7 @@ func previewCleanup(dir string, names []string) (CleanupPreview, error) {
 	if err != nil {
 		return CleanupPreview{}, err
 	}
-	refs, compose, err := collectCleanupReferences(root, names)
+	refs, compose, err := collectCleanupReferences(root, names, scoped)
 	if err != nil {
 		return CleanupPreview{}, err
 	}
@@ -125,6 +142,7 @@ func checkCleanupLock(root *os.Root) error {
 
 type cleanupReferences struct {
 	dir      string
+	scope    *os.Root
 	services map[string]bool
 	paths    map[string]bool
 	words    map[string]bool
@@ -132,9 +150,12 @@ type cleanupReferences struct {
 
 var cleanupWord = regexp.MustCompile(`[a-zA-Z_][a-zA-Z0-9_]*`)
 
-func collectCleanupReferences(root *os.Root, names []string) (cleanupReferences, []composeSnapshot, error) {
+func collectCleanupReferences(root *os.Root, names []string, scoped bool) (cleanupReferences, []composeSnapshot, error) {
 	refs := cleanupReferences{
 		dir: root.Name(), services: make(map[string]bool), paths: make(map[string]bool), words: make(map[string]bool),
+	}
+	if scoped {
+		refs.scope = root
 	}
 	var snapshots []composeSnapshot
 	for _, name := range names {
@@ -156,7 +177,7 @@ func collectCleanupReferences(root *os.Root, names []string) (cleanupReferences,
 			refs.services[name] = true
 		}
 		if mapping != nil {
-			if err := refs.walk(mapping, "", make(map[cleanupVisit]bool)); err != nil {
+			if err := refs.walk(mapping); err != nil {
 				return refs, nil, err
 			}
 		}
@@ -165,14 +186,68 @@ func collectCleanupReferences(root *os.Root, names []string) (cleanupReferences,
 }
 
 type cleanupVisit struct {
-	node  *yaml.Node
-	field string
+	node    *yaml.Node
+	field   string
+	section cleanupSection
+}
+
+type cleanupSection uint8
+
+const (
+	cleanupLegacy cleanupSection = iota
+	cleanupRoot
+	cleanupServiceNames
+	cleanupService
+	cleanupResourceNames
+	cleanupOptions
+	cleanupData
+)
+
+func (section cleanupSection) child(key *yaml.Node) cleanupSection {
+	if key.Tag == "!!merge" {
+		return section
+	}
+	switch section {
+	case cleanupRoot:
+		switch key.Value {
+		case "services":
+			return cleanupServiceNames
+		case "configs", "networks", "secrets", "volumes":
+			return cleanupResourceNames
+		default:
+			return cleanupData
+		}
+	case cleanupServiceNames:
+		return cleanupService
+	case cleanupResourceNames:
+		return cleanupOptions
+	case cleanupService, cleanupOptions:
+		switch key.Value {
+		case "annotations", "args", "depends_on", "dockerfile_inline", "environment", "extra_hosts",
+			"labels", "options", "storage_opt", "sysctls", "ulimits":
+			return cleanupData
+		}
+		if strings.HasPrefix(key.Value, "x-") {
+			return cleanupData
+		}
+		return cleanupOptions
+	default:
+		return section
+	}
 }
 
 // shortcut: preserve references from every supplied layer. Resolve dynamic paths
 // and external Compose references before supporting previews for those projects.
-func (refs cleanupReferences) walk(node *yaml.Node, field string, visited map[cleanupVisit]bool) error {
-	visit := cleanupVisit{node, field}
+func (refs cleanupReferences) walk(node *yaml.Node) error {
+	section := cleanupLegacy
+	if refs.scope != nil {
+		section = cleanupRoot
+	}
+	return refs.visit(node, "", section, make(map[cleanupVisit]bool))
+}
+
+func (refs cleanupReferences) visit(node *yaml.Node, field string, section cleanupSection, visited map[cleanupVisit]bool) error {
+	visit := cleanupVisit{node, field, section}
 	if visited[visit] {
 		return nil
 	}
@@ -181,47 +256,68 @@ func (refs cleanupReferences) walk(node *yaml.Node, field string, visited map[cl
 	case yaml.MappingNode:
 		for i := 0; i < len(node.Content); i += 2 {
 			key, value := node.Content[i], node.Content[i+1]
-			if key.Value == "include" || key.Value == "extends" {
+			if refs.scope != nil && key.Kind != yaml.ScalarNode {
+				return errUnsafeComposeReference
+			}
+			if (section == cleanupRoot && key.Value == "include") || (section == cleanupService && key.Value == "extends") {
+				return errUnsafeComposeReference
+			}
+			if section == cleanupLegacy && (key.Value == "include" || key.Value == "extends") {
 				return errors.New("cleanup preview cannot verify Compose include or extends references")
 			}
-			if key.Value == "build" && dereference(value).Kind == yaml.MappingNode {
-				context, err := lookup(dereference(value), "context")
-				if err != nil {
-					return errors.New("cannot verify the Compose build context")
+			childField, childSection := field, section.child(key)
+			if field == "additional_contexts" && refs.scope != nil {
+				// Additional context names can use the same words as Compose fields.
+				childSection = section
+			} else if section == cleanupLegacy || section == cleanupService || section == cleanupOptions {
+				if key.Value == "build" && dereference(value).Kind == yaml.MappingNode {
+					context, err := lookup(dereference(value), "context")
+					if err != nil {
+						return errors.New("cannot verify the Compose build context")
+					}
+					if context == nil || dereference(context).Value == "" {
+						refs.addPath(".")
+					}
 				}
-				if context == nil || dereference(context).Value == "" {
-					refs.addPath(".")
+				switch key.Value {
+				case "additional_contexts", "build", "context", "device", "devices", "dockerfile", "env_file",
+					"credential_spec", "file", "label_file", "path", "source", "volumes":
+					childField = key.Value
+				case "format", "read_only", "required", "target", "type":
+					if refs.scope != nil {
+						childField = ""
+					}
 				}
 			}
-			childField := field
-			switch key.Value {
-			case "additional_contexts", "build", "context", "device", "devices", "dockerfile", "env_file",
-				"credential_spec", "file", "label_file", "path", "source", "volumes":
-				childField = key.Value
+			if childSection == cleanupData {
+				childField = ""
 			}
 			refs.addWords(key.Value)
-			if err := refs.walk(value, childField, visited); err != nil {
+			if err := refs.visit(value, childField, childSection, visited); err != nil {
 				return err
 			}
 		}
 	case yaml.SequenceNode:
 		for _, child := range node.Content {
-			if err := refs.walk(child, field, visited); err != nil {
+			if err := refs.visit(child, field, section, visited); err != nil {
 				return err
 			}
 		}
 	case yaml.AliasNode:
-		return refs.walk(node.Alias, field, visited)
+		return refs.visit(node.Alias, field, section, visited)
 	case yaml.ScalarNode:
 		value := node.Value
 		refs.addWords(value)
 		if field != "" && (strings.Contains(value, "$") || strings.HasPrefix(value, "~")) {
+			if refs.scope != nil {
+				return errUnsafeComposeReference
+			}
 			return errors.New("cleanup preview cannot verify dynamic Compose paths")
 		}
 		if field == "volumes" {
 			if volume, err := format.ParseVolume(value); err == nil && volume.Type == "bind" {
 				value = volume.Source
-			} else if err == nil && volume.Source != "" && volume.Target != "" {
+			} else if err == nil && (refs.scope != nil || volume.Source != "" && volume.Target != "") {
 				// Named volumes have no project file path here.
 				return nil
 			}
@@ -234,25 +330,38 @@ func (refs cleanupReferences) walk(node *yaml.Node, field string, visited map[cl
 				value = path
 			}
 		}
+		if refs.scope != nil && field != "" && !projectReference(refs.scope, value) {
+			return errUnsafeComposeReference
+		}
 		refs.addPath(value)
 	}
 	return nil
 }
 
 func (refs cleanupReferences) addWords(value string) {
+	if refs.words == nil {
+		return
+	}
 	for _, word := range cleanupWord.FindAllString(value, -1) {
 		refs.words[word] = true
 	}
 }
 
 func (refs cleanupReferences) addPath(path string) {
-	if path == "" {
+	if path == "" || refs.paths == nil {
 		return
+	}
+	if refs.scope != nil && filepath.IsLocal(path) && !strings.ContainsAny(path, `:\`) && !projectReference(refs.scope, path) {
+		// An unclassified reference may resolve to an owned file.
+		refs.paths[strings.ToLower(refs.dir)] = true
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(refs.dir, path)
 	}
 	refs.paths[strings.ToLower(filepath.Clean(path))] = true
+	if refs.scope != nil {
+		return
+	}
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		refs.paths[strings.ToLower(resolved)] = true
 	}
@@ -260,7 +369,7 @@ func (refs cleanupReferences) addPath(path string) {
 
 func (refs cleanupReferences) unusedFile(root *os.Root, path string) (composeSnapshot, bool) {
 	name, err := filepath.Localize(path)
-	if err != nil || name == "." {
+	if err != nil || name == "." || (refs.scope != nil && !projectReference(root, name)) {
 		return composeSnapshot{}, false
 	}
 	for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {

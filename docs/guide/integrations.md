@@ -84,12 +84,44 @@ The project directory defaults to the process working directory. Add `--preset-d
 | `preset_validate` | `preset`, optional `params` | Validation and rendering in memory |
 | `add_preview` | `preset`, optional `params`, `compose_file` and `base_file` | Planned file changes and a redacted diff |
 | `remove_preview` | `service`, optional `compose_file` and `base_file` | Redacted removal diff, direct dependents and service presence after removal |
+| `compose_inspect` | Optional `compose_file` and `base_file` | Sorted service names and direct `depends_on` relationships |
+| `compose_diagnose` | Optional `compose_file`, `base_file` and `docker_probe` | Dependency declaration check and optional local Docker reachability check |
+| `cleanup_preview` | Optional `compose_file` and `base_file` | Unused RDT-generated project file paths and environment variable names |
 
 Pass overrides as a JSON object in `params`, for example `{"preset":"redis","params":{"port":6380,"publish":true}}`. The manifest validates field names, types and bounds. JSON parameter objects are limited to 64 KiB.
 
-Pass Compose file names relative to the configured project directory. Launch the server with the subproject directory to preview a nested Compose project. The default `compose_file` is `compose.yaml`. For an override preview, supply both `base_file` and `compose_file`. All tools are read-only and use the same preset validation and preview redaction as the CLI. Keep actual credentials in environment variables referenced by Compose. MCP clients can log submitted tool arguments.
+Pass Compose file names relative to the configured project directory. Launch the server with the subproject directory to preview a nested Compose project. The default `compose_file` is `compose.yaml`. For an override preview, supply both `base_file` and `compose_file`. All tools are read-only. Preset validation and preview redaction follow the CLI rules. Keep actual credentials in environment variables referenced by Compose. MCP clients can log submitted tool arguments.
 
 For example, call `remove_preview` with `{"service":"cache","base_file":"compose.yaml","compose_file":"compose.dev.yaml"}`. The diff covers the override entry. Check `service_present` before concluding the service disappears from the supplied model. `dependents` lists services whose direct `depends_on` declarations still reference it.
+
+`compose_inspect` reads the selected Compose files and checks metadata for referenced paths within the configured directory. It projects service declarations and direct dependencies without interpolation. For a base and override, the projection applies `!reset` and `!override` to those declarations. Supply local, static references. Compose includes, extends, traversal, absolute paths and symlink references are rejected.
+
+Calling `compose_inspect` with `{"compose_file":"compose.yaml"}` can produce the following response.
+
+```json
+{"services":[{"name":"app","depends_on":["cache"]},{"name":"cache","depends_on":[]}]}
+```
+
+`compose_diagnose` uses the same projection to find dependencies absent from the supplied service declarations. It reports checks as `passed`, `failed` or `skipped`. Set `docker_probe` to `true` to let the tool consult Docker's CLI context and check its local daemon. The check has a five-second timeout and is skipped when the CLI or a verified local endpoint is unavailable. The Docker command receives no Compose files and its output is discarded.
+
+Calling `compose_diagnose` with `{}` can produce the following response.
+
+```json
+{
+  "checks":[
+    {"name":"declared_dependencies","status":"passed","message":"All direct dependencies have service declarations."},
+    {"name":"docker_daemon","status":"skipped","message":"Docker probe was not requested."}
+  ]
+}
+```
+
+`cleanup_preview` reads the selected Compose files, RDT cleanup records and tracked project files to check for unchanged, unreferenced generated outputs. It reports project-relative paths and variable names. Supply every relevant Compose file in the base and override pair. A project with no verified cleanup candidates returns empty arrays.
+
+Calling `cleanup_preview` with `{}` can produce the following response.
+
+```json
+{"files":["config/cache.conf"],"environment":[{"file":".env","name":"CACHE_PASSWORD"}]}
+```
 
 ## Use the local gRPC API
 
