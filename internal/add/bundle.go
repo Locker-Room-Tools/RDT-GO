@@ -1,0 +1,172 @@
+package add
+
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/compose-spec/compose-go/v2/loader"
+	"github.com/compose-spec/compose-go/v2/types"
+	"go.yaml.in/yaml/v3"
+)
+
+const maxBundleBytes = 64 * 1024
+
+// ParseBundle reads a version 1 YAML bundle without opening files or resolving environment variables.
+func ParseBundle(input io.Reader) ([]PresetRequest, error) {
+	data, err := io.ReadAll(io.LimitReader(input, maxBundleBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read bundle: %w", err)
+	}
+	if len(data) > maxBundleBytes {
+		return nil, errors.New("bundle exceeds 64 KiB")
+	}
+
+	root, err := parseMapping(data)
+	if err != nil {
+		return nil, fmt.Errorf("invalid bundle: %w", err)
+	}
+	if root == nil || root.Tag != "!!map" {
+		return nil, errors.New("bundle needs a YAML mapping")
+	}
+	var version *yaml.Node
+	var entries *yaml.Node
+	if err := eachEntry(root, func(key, value *yaml.Node) error {
+		switch key.Value {
+		case "format_version":
+			version = value
+		case "presets":
+			entries = value
+		default:
+			return fmt.Errorf("unknown bundle key at line %d", key.Line)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	var number int64
+	if version == nil || version.Tag != "!!int" || version.Decode(&number) != nil || number != 1 {
+		return nil, errors.New("bundle format_version must be 1")
+	}
+	if entries == nil || entries.Tag != "!!seq" || len(entries.Content) == 0 {
+		return nil, errors.New("bundle presets must be a non-empty list")
+	}
+
+	requests := make([]PresetRequest, 0, len(entries.Content))
+	seen := make(map[string]bool)
+	for index, item := range entries.Content {
+		request, err := bundleRequest(item)
+		if err != nil {
+			return nil, fmt.Errorf("bundle preset %d: %w", index+1, err)
+		}
+		if seen[request.ID] {
+			return nil, fmt.Errorf("bundle preset %d repeats a preset ID", index+1)
+		}
+		seen[request.ID] = true
+		requests = append(requests, request)
+	}
+	return requests, nil
+}
+
+func bundleRequest(item *yaml.Node) (PresetRequest, error) {
+	if item.Tag != "!!map" {
+		return PresetRequest{}, errors.New("expected a preset mapping")
+	}
+	var request PresetRequest
+	err := eachEntry(item, func(key, value *yaml.Node) error {
+		switch key.Value {
+		case "id":
+			if value.Kind != yaml.ScalarNode || value.Tag != "!!str" {
+				return errors.New("id must be a non-empty string")
+			}
+			request.ID = value.Value
+		case "params":
+			if value.Tag != "!!map" {
+				return errors.New("params must be a mapping")
+			}
+			request.Overrides = make(map[string]any)
+			return eachEntry(value, func(key, value *yaml.Node) error {
+				if key.Tag == "!!str" && value.Kind == yaml.ScalarNode {
+					switch value.Tag {
+					case "!!str":
+						request.Overrides[key.Value] = value.Value
+						return nil
+					case "!!int":
+						var number int64
+						if err := value.Decode(&number); err == nil {
+							request.Overrides[key.Value] = number
+							return nil
+						}
+					case "!!bool":
+						var boolean bool
+						if err := value.Decode(&boolean); err == nil {
+							request.Overrides[key.Value] = boolean
+							return nil
+						}
+					}
+				}
+				return fmt.Errorf("parameter at line %d needs a string key and a string, integer or boolean value", key.Line)
+			})
+		default:
+			return fmt.Errorf("unknown preset key at line %d", key.Line)
+		}
+		return nil
+	})
+	if err != nil {
+		return PresetRequest{}, err
+	}
+	if request.ID == "" {
+		return PresetRequest{}, errors.New("id must be a non-empty string")
+	}
+	return request, nil
+}
+
+// RunBundle uses the batch planner with reference validation for a parsed bundle.
+func RunBundle(paths ComposeFiles, presetDir string, requests []PresetRequest, dryRun bool) (ChangeResult, error) {
+	return runBatch(paths, presetDir, requests, dryRun, true)
+}
+
+func (project composeProject) checkBundleReferences(merged []byte) error {
+	model, err := project.model(merged)
+	if err != nil {
+		return fmt.Errorf("read bundle Compose model: %w", err)
+	}
+	if model["include"] != nil {
+		return errors.New("bundles require Compose files without include")
+	}
+	referenceServices := make(map[string]any)
+	services, _ := model["services"].(map[string]any)
+	for name, definition := range services {
+		service, _ := definition.(map[string]any)
+		if service["extends"] != nil {
+			return errors.New("bundles require Compose services without extends")
+		}
+
+		// Decode only reference fields so unresolved scalars such as published ports stay opaque.
+		references := map[string]any{"image": "scratch"}
+		for _, key := range []string{"depends_on", "networks", "network_mode", "volumes", "secrets", "configs", "models"} {
+			if value, ok := service[key]; ok {
+				references[key] = value
+			}
+		}
+		if build, ok := service["build"].(map[string]any); ok {
+			references["build"] = map[string]any{"additional_contexts": build["additional_contexts"], "secrets": build["secrets"]}
+		}
+		referenceServices[name] = references
+	}
+	referenceModel := map[string]any{"services": referenceServices}
+	for _, key := range []string{"networks", "volumes", "secrets", "configs", "models"} {
+		definitions, _ := model[key].(map[string]any)
+		resources := make(map[string]any, len(definitions))
+		for name := range definitions {
+			resources[name] = map[string]any{"external": true}
+		}
+		referenceModel[key] = resources
+	}
+	options := &loader.Options{SkipResolveEnvironment: true, SkipResolveLabels: true}
+	options.SetProjectName("rdt", true)
+	if _, err := loader.ModelToProject(referenceModel, options, types.ConfigDetails{}); err != nil {
+		return fmt.Errorf("validate bundle Compose references: %w", err)
+	}
+	return nil
+}

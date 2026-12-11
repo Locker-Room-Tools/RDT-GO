@@ -1,0 +1,8 @@
+format_version: 1
+presets:
+  - id: prometheus
+    params:
+      publish: false
+  - id: grafana
+    params:
+      prometheus_url: http://prometheus:9090

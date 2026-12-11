@@ -1,0 +1,14 @@
+function __rdt_complete
+    set -l before (commandline -opc)
+    set -l tokens (commandline -op)
+    set -l position (count $before)
+    set -l next (math $position + 1)
+    set -l current (commandline -t)
+    set -l prefix (commandline -ct)
+    if test -n "$current"
+        set next (math $next + 1)
+    end
+    printf '%s\0' "$prefix" $before[2..-1] $tokens[$next..-1] | command $before[1] __complete (math $position - 1)
+end
+
+complete -c rdt -f -a '(__rdt_complete)'

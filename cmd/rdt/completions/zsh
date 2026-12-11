@@ -1,0 +1,10 @@
+_rdt_complete() {
+    local response
+    local -a arguments candidates
+    arguments=("${(@Q)words[2,CURRENT-1]}" "${(@Q)words[CURRENT+1,-1]}")
+    response=$(printf '%s\0' "$PREFIX" "${arguments[@]}" | command "$words[1]" __complete "$((CURRENT - 2))")
+    [[ -n $response ]] || return
+    candidates=("${(@f)response}")
+    compadd -a candidates
+}
+compdef _rdt_complete rdt

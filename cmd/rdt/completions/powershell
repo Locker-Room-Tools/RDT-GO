@@ -1,0 +1,26 @@
+Register-ArgumentCompleter -Native -CommandName rdt, rdt.exe -ScriptBlock {
+    param($wordToComplete, $commandAst, $cursorPosition)
+
+    $before = @()
+    $after = @()
+    $start = $cursorPosition - $wordToComplete.Length
+    foreach ($element in ($commandAst.CommandElements | Select-Object -Skip 1)) {
+        $value = if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+            $element.Value
+        } else {
+            $element.Extent.Text
+        }
+        if ($element.Extent.EndOffset -le $start) {
+            $before += $value
+        } elseif ($element.Extent.StartOffset -ge $cursorPosition) {
+            $after += $value
+        }
+    }
+
+    $command = $commandAst.GetCommandName()
+    if (!$command) { return }
+    $words = @($wordToComplete) + $before + $after + @('')
+    ($words -join [char]0) | & $command __complete $before.Count | ForEach-Object {
+        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
+    }
+}
