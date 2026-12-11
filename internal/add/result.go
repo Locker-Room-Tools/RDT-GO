@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"rdt/internal/history"
 	"rdt/internal/preset"
 )
 
@@ -55,7 +56,7 @@ type FileChange struct {
 	Action string `json:"action"`
 }
 
-func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, options Options, dryRun, secret bool, confirm func(ChangeResult) (bool, error), records ...cleanupRecord) (ChangeResult, error) {
+func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, options Options, dryRun, secret bool, confirm func(ChangeResult) (bool, error), operation history.Operation, records ...cleanupRecord) (ChangeResult, error) {
 	var diff bytes.Buffer
 	if dryRun || confirm != nil {
 		target := project.target
@@ -64,10 +65,11 @@ func finishChange(project composeProject, outputPath string, merged []byte, edit
 			writeDiff(&diff, file.Path, nil, []composeEdit{{data: file.Data}}, false, secret)
 		}
 	}
-	return finishProjectChange(project, outputPath, merged, files, options, dryRun, secret, diff.String(), confirm, records...)
+	entry := historyEntry(operation, project.target, len(files)+1, edits)
+	return finishProjectChange(project, outputPath, merged, files, options, dryRun, secret, diff.String(), confirm, entry, records...)
 }
 
-func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, options Options, dryRun, secret bool, diff string, confirm func(ChangeResult) (bool, error), records ...cleanupRecord) (ChangeResult, error) {
+func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, options Options, dryRun, secret bool, diff string, confirm func(ChangeResult) (bool, error), entry history.Entry, records ...cleanupRecord) (ChangeResult, error) {
 	target := project.target
 	action := "create"
 	if target.info != nil {
@@ -106,7 +108,7 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 		result.Status, result.Diff = "", ""
 	}
 
-	applied, err := apply(project.root, target, project.base, merged, files, secret, records...)
+	applied, err := apply(project.root, target, project.base, merged, files, secret, entry, records...)
 	if applied {
 		result.Status = Applied
 	}

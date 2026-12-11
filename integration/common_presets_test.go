@@ -20,6 +20,7 @@ import (
 )
 
 func TestCommonPresetsInDocker(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Run("services", func(t *testing.T) {
 		t.Setenv("MYSQL_ROOT_PASSWORD", rand.Text())
 		t.Setenv("MYSQL_DATABASE", "rdt_test")

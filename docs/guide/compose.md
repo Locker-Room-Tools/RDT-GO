@@ -227,6 +227,8 @@ RDT records generated companion files and entries added by `rdt compose env` in 
 
 RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.
 
+Use [project history](history.md) to check which add, remove, override, and environment writes completed.
+
 ## Use an existing Python-era project
 
 Keep the `docker-compose.yml` created by Python RDT. From the project directory, select it explicitly and preview the changes.

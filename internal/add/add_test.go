@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"rdt/internal/history"
 	"rdt/internal/preset"
 )
 
@@ -243,7 +244,8 @@ func TestApplyRollsBackWhenComposeCreationFails(t *testing.T) {
 		{Compose: []string{"compose.yaml"}, Services: []string{"app"}, Files: []ownedFile{{Path: files[0].Path}}},
 		{Compose: []string{"compose.yaml"}, Services: []string{"other"}, Files: []ownedFile{{Path: files[1].Path}}},
 	}
-	if applied, err := apply(root, composeSnapshot{name: "compose.yaml"}, nil, []byte("replacement"), files, false, records...); applied || !errors.Is(err, os.ErrExist) {
+	target := composeSnapshot{name: "compose.yaml"}
+	if applied, err := apply(root, target, nil, []byte("replacement"), files, false, historyEntry(history.Add, target, 3, nil), records...); applied || !errors.Is(err, os.ErrExist) {
 		t.Fatalf("want failed Compose write, got %v", err)
 	}
 
@@ -251,6 +253,10 @@ func TestApplyRollsBackWhenComposeCreationFails(t *testing.T) {
 	requireMissing(t, filepath.Join(project, "two.conf"))
 	requireMissing(t, filepath.Join(project, cleanupRecordsDir))
 	requireMissing(t, filepath.Join(project, lockName))
+	journal, err := History(project)
+	if err != nil || len(journal.Entries) != 0 {
+		t.Fatalf("rolled-back change in history: %+v, %v", journal, err)
+	}
 	if got := readFixture(t, compose); got != "another writer's content\n" {
 		t.Fatal("rollback touched another writer's file")
 	}
