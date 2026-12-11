@@ -26,13 +26,15 @@ sh scripts/package-release.sh v0.1.0 dist/v0.1.0
 
 The script creates archives for Linux, macOS and Windows on amd64 and arm64. Archive names use `x86_64` for Windows on amd64 and Go's architecture names for the other builds. Each contains `rdt`, `rdt-mcp`, `rdt-grpc`, the gRPC contract, the license, release notes and third-party notices. Use `SHA256SUMS` to verify the archives. The binaries report the archive version with `--version`.
 
-## Configure repository branches
+## Repository branch rules
 
-Set `dev` as the GitHub default branch so new pull requests and Dependabot security updates target it. Keep GitHub Pages configured to build from `main`.
+GitHub uses `dev` as the default branch, so new pull requests and Dependabot security updates target it by default. GitHub Pages publishes from `/docs` on `main`.
 
-Protect `dev` and `main` by requiring pull requests and the `PR branch policy`, `Quality checks`, and `Windows terminal checks` status checks. Select the policy check after it has reported a result on GitHub. Require maintainer review of changes to `.github/workflows/` because pull request workflows can be edited in the proposed changes.
+Both branches require pull requests and block force pushes and branch deletion. The ruleset for `main` also requires the `PR branch policy` check from GitHub Actions. With loose required checks, the next release PR can merge from `dev` even when `main` has a newer release merge commit.
 
-Allow merge commits into `main` and use loose required checks there so the next release can proceed from `dev` after `main` gains a release merge commit.
+The maintainer should inspect changes to `.github/workflows/` before merging because a PR can edit the check that validates its branches.
+
+For the initial rollout, merge the branch policy PR into `dev` first. Then open the release PR from `dev` into `main`.
 
 ## Verify locally
 
