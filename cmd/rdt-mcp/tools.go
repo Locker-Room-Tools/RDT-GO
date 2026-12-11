@@ -38,6 +38,19 @@ type removePreviewInput struct {
 	composeInput
 }
 
+type diagnoseInput struct {
+	composeInput
+	DockerProbe bool `json:"docker_probe,omitempty" jsonschema:"Check a local Docker daemon. Defaults to false"`
+}
+
+type inspectOutput struct {
+	Services []add.ComposeService `json:"services"`
+}
+
+type diagnoseOutput struct {
+	Checks []add.DiagnosticCheck `json:"checks"`
+}
+
 type catalogOutput struct {
 	Presets []string `json:"presets"`
 }
@@ -56,17 +69,17 @@ func newServer(config settings) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "rdt-mcp", Version: "dev"}, nil)
 
 	registerTool(server, "preset_list", "List preset IDs in the selected catalog.",
-		func(_ struct{}) (catalogOutput, error) {
+		func(_ context.Context, _ struct{}) (catalogOutput, error) {
 			ids, err := preset.List(config.presetDir)
 			return catalogOutput{Presets: ids}, err
 		})
 	registerTool(server, "preset_show", "Describe the parameters and non-secret defaults of a preset.",
-		func(input presetID) (descriptionOutput, error) {
+		func(_ context.Context, input presetID) (descriptionOutput, error) {
 			parameters, err := preset.Describe(input.Preset, config.presetDir)
 			return descriptionOutput{Preset: input.Preset, Parameters: parameters}, err
 		})
 	registerTool(server, "preset_validate", "Validate typed parameters and render a preset in memory.",
-		func(input presetInput) (validationOutput, error) {
+		func(_ context.Context, input presetInput) (validationOutput, error) {
 			values, err := input.overrides()
 			if err != nil {
 				return validationOutput{}, err
@@ -75,7 +88,7 @@ func newServer(config settings) *mcp.Server {
 			return validationOutput{Preset: input.Preset, Valid: err == nil}, err
 		})
 	registerTool(server, "add_preview", "Preview adding a preset to Compose and show the redacted file changes.",
-		func(input previewInput) (add.ChangeResult, error) {
+		func(_ context.Context, input previewInput) (add.ChangeResult, error) {
 			paths, err := input.composeFiles(config.projectDir)
 			if err != nil {
 				return add.ChangeResult{}, err
@@ -89,13 +102,38 @@ func newServer(config settings) *mcp.Server {
 		})
 
 	registerTool(server, "remove_preview", "Preview removing an explicit Compose service entry and report its dependents and whether it remains in the supplied model.",
-		func(input removePreviewInput) (add.RemoveResult, error) {
+		func(_ context.Context, input removePreviewInput) (add.RemoveResult, error) {
 			paths, err := input.composeFiles(config.projectDir)
 			if err != nil {
 				return add.RemoveResult{}, err
 			}
 
 			return add.Remove(paths, input.Service, true)
+		})
+	registerTool(server, "compose_inspect", "List Compose service names and their direct depends_on relationships.",
+		func(_ context.Context, input composeInput) (inspectOutput, error) {
+			services, err := input.inspect(config.projectDir)
+			return inspectOutput{Services: services}, err
+		})
+	registerTool(server, "compose_diagnose", "Check declared Compose dependencies and optionally probe the local Docker daemon.",
+		func(ctx context.Context, input diagnoseInput) (diagnoseOutput, error) {
+			services, err := input.inspect(config.projectDir)
+			if err != nil {
+				return diagnoseOutput{}, err
+			}
+			daemon := add.DiagnosticCheck{Name: "docker_daemon", Status: add.DiagnosticSkipped, Message: "Docker probe was not requested."}
+			if input.DockerProbe {
+				daemon = add.ProbeProjectDockerDaemon(ctx)
+			}
+			return diagnoseOutput{Checks: []add.DiagnosticCheck{checkDependencies(services), daemon}}, nil
+		})
+	registerTool(server, "cleanup_preview", "List unused RDT-generated project files and environment variable names without deleting them.",
+		func(_ context.Context, input composeInput) (add.CleanupPreview, error) {
+			paths, err := input.composeFiles(config.projectDir)
+			if err != nil {
+				return add.CleanupPreview{}, err
+			}
+			return add.PreviewProjectCleanup(paths)
 		})
 
 	return server
@@ -112,7 +150,34 @@ func (input composeInput) composeFiles(projectDir string) (add.ComposeFiles, err
 	return add.ComposeFilesInDirectory(projectDir, input.ComposeFile, input.BaseFile)
 }
 
-func registerTool[In, Out any](server *mcp.Server, name, description string, run func(In) (Out, error)) {
+func (input composeInput) inspect(projectDir string) ([]add.ComposeService, error) {
+	paths, err := input.composeFiles(projectDir)
+	if err != nil {
+		return nil, err
+	}
+	return add.InspectCompose(paths)
+}
+
+func checkDependencies(services []add.ComposeService) add.DiagnosticCheck {
+	names := make(map[string]bool, len(services))
+	for _, service := range services {
+		names[service.Name] = true
+	}
+	check := add.DiagnosticCheck{Name: "declared_dependencies", Status: add.DiagnosticPassed, Message: "All direct dependencies have service declarations."}
+	for _, service := range services {
+		for _, dependency := range service.DependsOn {
+			if !names[dependency] {
+				check.Findings = append(check.Findings, service.Name+" -> "+dependency)
+			}
+		}
+	}
+	if len(check.Findings) != 0 {
+		check.Status, check.Message = add.DiagnosticFailed, "Some direct dependencies lack service declarations."
+	}
+	return check
+}
+
+func registerTool[In, Out any](server *mcp.Server, name, description string, run func(context.Context, In) (Out, error)) {
 	schema, err := jsonschema.For[In](&jsonschema.ForOptions{
 		TypeSchemas: map[reflect.Type]*jsonschema.Schema{
 			reflect.TypeFor[json.RawMessage](): {
@@ -136,7 +201,7 @@ func registerTool[In, Out any](server *mcp.Server, name, description string, run
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &openWorld},
 	}
 
-	server.AddTool(tool, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var input In
 		if data := req.Params.Arguments; len(data) != 0 {
 			if len(data) > 2*preset.MaxJSONParamsBytes {
@@ -154,7 +219,7 @@ func registerTool[In, Out any](server *mcp.Server, name, description string, run
 			}
 		}
 
-		output, err := run(input)
+		output, err := run(ctx, input)
 		if err != nil {
 			return toolError(err), nil
 		}

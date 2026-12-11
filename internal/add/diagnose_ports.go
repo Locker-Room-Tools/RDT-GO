@@ -95,7 +95,7 @@ func diagnoseHostPorts(ctx context.Context, docker string, ports []publishedPort
 	if len(ports) == 0 {
 		return check
 	}
-	if !isLocalDockerEndpoint(ctx, docker) {
+	if localDockerEndpoint(ctx, docker) == "" {
 		check.Message = "The Docker context is remote or could not be confirmed as local."
 		return check
 	}

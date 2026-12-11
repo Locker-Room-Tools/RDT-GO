@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,12 @@ import (
 )
 
 func TestMCPTools(t *testing.T) {
+	binDir := t.TempDir()
+	marker := filepath.Join(binDir, "probe.args")
+	t.Setenv("PATH", binDir)
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "unix:///local-project-test.sock")
+	t.Setenv("RDT_MCP_TEST_MARKER", marker)
 	project, catalog := t.TempDir(), t.TempDir()
 	presetDir := filepath.Join(catalog, "private")
 	if err := os.Mkdir(presetDir, 0o700); err != nil {
@@ -57,15 +64,23 @@ services:
     environment:
       TOKEN: ` + token + `
 `
-	writeFixture(t, filepath.Join(project, "base.yaml"), base)
-	writeFixture(t, filepath.Join(project, "compose.dev.yaml"), override)
+	fixtures := map[string]string{
+		"base.yaml": base, "compose.dev.yaml": override,
+		"compose.yaml":    "services: {app: {depends_on: {missing: {condition: service_started}}}}\n",
+		"unsafe.yaml":     "include: [{path: ../" + token + ".yaml}]\n",
+		"malformed.yaml":  "services: [\n" + token,
+		"unsafe-env.yaml": "services: {app: {env_file: /" + token + "}}\n",
+	}
+	for name, fixture := range fixtures {
+		writeFixture(t, filepath.Join(project, name), fixture)
+	}
 
 	ctx := t.Context()
 	args := []string{"--project-dir", project, "--preset-dir", catalog}
 	var transport mcp.Transport
 	if binary := os.Getenv("RDT_MCP_TEST_BIN"); binary != "" {
 		cmd := exec.CommandContext(ctx, binary, args...)
-		cmd.Env = append(os.Environ(), "PATH=")
+		cmd.Env = os.Environ()
 		cmd.Stderr = os.Stderr
 		transport = &mcp.CommandTransport{Command: cmd}
 	} else {
@@ -94,8 +109,8 @@ services:
 	}()
 
 	list, err := session.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != 5 {
-		t.Fatalf("expected five MCP tools, got %v, %v", list, err)
+	if err != nil || len(list.Tools) != 8 {
+		t.Fatalf("expected eight MCP tools, got %v, %v", list, err)
 	}
 	for _, tool := range list.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint ||
@@ -142,6 +157,30 @@ services:
 		{name: "missing explicit entry", tool: "remove_preview", args: `{"service":"app","compose_file":"compose.dev.yaml","base_file":"base.yaml"}`, contains: "needs an explicit entry", isError: true},
 		{name: "remove outside project", tool: "remove_preview", args: `{"service":"cache","compose_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
 		{name: "remove refuses apply", tool: "remove_preview", args: `{"service":"cache","compose_file":"base.yaml","apply":true}`, contains: "invalid or unknown tool arguments", isError: true},
+		{
+			name: "inspect base and override", tool: "compose_inspect",
+			args:     `{"base_file":"base.yaml","compose_file":"compose.dev.yaml"}`,
+			contains: `"services":[{"depends_on":["cache"],"name":"app"},{"depends_on":[],"name":"cache"}]`,
+		},
+		{
+			name: "diagnose missing dependency with default file", tool: "compose_diagnose", args: "{}",
+			contains:     `"name":"declared_dependencies","status":"failed"`,
+			alsoContains: []string{`"findings":["app -\u003e missing"]`, "Docker probe was not requested"},
+		},
+		{
+			name: "diagnose without Docker", tool: "compose_diagnose", args: `{"compose_file":"base.yaml","docker_probe":true}`,
+			contains:     `"name":"docker_daemon","status":"skipped"`,
+			alsoContains: []string{`"name":"declared_dependencies","status":"passed"`, "Docker CLI is unavailable"},
+		},
+		{name: "cleanup empty", tool: "cleanup_preview", args: "{}", contains: `"environment":[],"files":[]`},
+		{name: "inspect missing file", tool: "compose_inspect", args: `{"compose_file":"missing.yaml"}`, contains: "expected readable regular Compose files", isError: true},
+		{name: "inspect malformed file", tool: "compose_inspect", args: `{"compose_file":"malformed.yaml"}`, contains: "cannot parse the supplied Compose mappings", isError: true},
+		{name: "inspect outside project", tool: "compose_inspect", args: `{"compose_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
+		{name: "diagnose outside base", tool: "compose_diagnose", args: `{"compose_file":"compose.yaml","base_file":"../outside.yaml","docker_probe":true}`, contains: "in the configured project directory", isError: true},
+		{name: "diagnose rejects include", tool: "compose_diagnose", args: `{"compose_file":"unsafe.yaml","docker_probe":true}`, contains: "cannot verify a Compose reference", isError: true},
+		{name: "diagnose rejects host env file", tool: "compose_diagnose", args: `{"compose_file":"unsafe-env.yaml","docker_probe":true}`, contains: "cannot verify a Compose reference", isError: true},
+		{name: "cleanup outside project", tool: "cleanup_preview", args: `{"compose_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
+		{name: "cleanup rejects apply", tool: "cleanup_preview", args: `{"apply":true}`, contains: "invalid or unknown tool arguments", isError: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: test.tool, Arguments: json.RawMessage(test.args)})
@@ -153,7 +192,13 @@ services:
 				t.Fatal(err)
 			}
 			if bytes.Contains(data, []byte(token)) {
-				t.Fatal("MCP result exposed a secret value or an unknown parameter name")
+				t.Fatal("MCP result exposed a secret value or unknown parameter name")
+			}
+			switch test.tool {
+			case "compose_inspect", "compose_diagnose", "cleanup_preview":
+				if bytes.Contains(data, []byte(project)) {
+					t.Fatal("MCP result exposed an absolute project path")
+				}
 			}
 			if result.IsError != test.isError || !strings.Contains(string(data), test.contains) {
 				t.Fatalf("unexpected MCP result: %s", data)
@@ -169,14 +214,14 @@ services:
 		})
 	}
 
-	for name, want := range map[string]string{"base.yaml": base, "compose.dev.yaml": override} {
+	for name, want := range fixtures {
 		data, err := os.ReadFile(filepath.Join(project, name))
 		if err != nil || string(data) != want {
 			t.Fatalf("%s changed: %v", name, err)
 		}
 	}
 	entries, err := os.ReadDir(project)
-	if err != nil || len(entries) != 2 {
+	if err != nil || len(entries) != len(fixtures) {
 		t.Fatalf("preview created files: %v, %v", entries, err)
 	}
 
@@ -187,13 +232,62 @@ services:
 			t.Skipf("symlinks are unavailable: %v", err)
 		}
 		for name, args := range map[string]string{
-			"add_preview":    "{" + params + `,"compose_file":"linked.yaml"}`,
-			"remove_preview": `{"service":"cache","compose_file":"linked.yaml"}`,
+			"add_preview":      "{" + params + `,"compose_file":"linked.yaml"}`,
+			"remove_preview":   `{"service":"cache","compose_file":"linked.yaml"}`,
+			"compose_inspect":  `{"compose_file":"linked.yaml"}`,
+			"compose_diagnose": `{"compose_file":"linked.yaml","docker_probe":true}`,
+			"cleanup_preview":  `{"compose_file":"linked.yaml"}`,
 		} {
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: json.RawMessage(args)})
 			if err != nil || !result.IsError {
 				t.Fatalf("%s accepted a symlink target: %v, %v", name, result, err)
 			}
+		}
+	})
+
+	t.Run("Docker probe uses only the local endpoint", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("probe fixture uses a POSIX shell")
+		}
+		docker := filepath.Join(binDir, "docker")
+		writeFixture(t, docker, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$RDT_MCP_TEST_MARKER\"\necho "+token+" >&2\nexit 1\n")
+		if err := os.Chmod(docker, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		probe := func(args string) *mcp.CallToolResult {
+			t.Helper()
+			result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "compose_diagnose", Arguments: json.RawMessage(args)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		for _, name := range []string{"unsafe.yaml", "unsafe-env.yaml", "malformed.yaml", "../outside.yaml"} {
+			if result := probe(`{"docker_probe":true,"compose_file":"` + name + `"}`); !result.IsError {
+				t.Errorf("diagnose accepted %s: %v", name, result)
+			}
+		}
+		outside := filepath.Join(t.TempDir(), "outside.env")
+		writeFixture(t, outside, "TOKEN="+token)
+		if err := os.Symlink(outside, filepath.Join(project, "referenced.env")); err == nil {
+			writeFixture(t, filepath.Join(project, "linked-reference.yaml"), "services: {app: {env_file: referenced.env}}")
+			if result := probe(`{"docker_probe":true,"compose_file":"linked-reference.yaml"}`); !result.IsError {
+				t.Errorf("diagnose accepted symlink reference: %v", result)
+			}
+		}
+		probe(`{"compose_file":"base.yaml"}`)
+		if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+			t.Fatalf("Docker ran without opt-in or with unsafe Compose inputs: %v", err)
+		}
+		result := probe(`{"docker_probe":true,"compose_file":"base.yaml"}`)
+		data, err := json.Marshal(result)
+		if err != nil || result.IsError || !bytes.Contains(data, []byte(`"name":"docker_daemon","status":"failed"`)) ||
+			bytes.Contains(data, []byte(token)) || bytes.Contains(data, []byte(project)) {
+			t.Fatalf("unexpected failed probe result: %s, %v", data, err)
+		}
+		args, err := os.ReadFile(marker)
+		if err != nil || string(args) != "--host\nunix:///local-project-test.sock\ninfo\n--format\n{{.ServerVersion}}\n" {
+			t.Fatalf("unexpected Docker probe arguments: %q, %v", args, err)
 		}
 	})
 }
