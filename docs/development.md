@@ -10,7 +10,7 @@ Record architectural decisions in [`docs/adrs/`](adrs/), keep QA reports in [`do
 
 ## Publish a release
 
-Add release notes at `docs/releases/vMAJOR.MINOR.PATCH.md` and merge them into `main`. Open the [Release workflow](https://github.com/Locker-Room-Tools/RDT-GO/actions/workflows/release.yml), select **Run workflow**, choose `main`, and enter the version. The GitHub CLI can start the same workflow.
+Add release notes at `docs/releases/vMAJOR.MINOR.PATCH.md` through a pull request into `dev`. Open the release pull request from this repository's `dev` branch into `main` and use a merge commit to preserve the shared history. After it merges, open the [Release workflow](https://github.com/Locker-Room-Tools/RDT-GO/actions/workflows/release.yml), select **Run workflow**, choose `main`, and enter the version. The GitHub CLI can start the same workflow.
 
 ```sh
 gh workflow run release.yml --ref main -f version=v0.1.0
@@ -25,6 +25,14 @@ sh scripts/package-release.sh v0.1.0 dist/v0.1.0
 ```
 
 The script creates archives for Linux, macOS and Windows on amd64 and arm64. Archive names use `x86_64` for Windows on amd64 and Go's architecture names for the other builds. Each contains `rdt`, `rdt-mcp`, `rdt-grpc`, the gRPC contract, the license, release notes and third-party notices. Use `SHA256SUMS` to verify the archives. The binaries report the archive version with `--version`.
+
+## Configure repository branches
+
+Set `dev` as the GitHub default branch so new pull requests and Dependabot security updates target it. Keep GitHub Pages configured to build from `main`.
+
+Protect `dev` and `main` by requiring pull requests and the `PR branch policy`, `Quality checks`, and `Windows terminal checks` status checks. Select the policy check after it has reported a result on GitHub. Require maintainer review of changes to `.github/workflows/` because pull request workflows can be edited in the proposed changes.
+
+Allow merge commits into `main` and use loose required checks there so the next release can proceed from `dev` after `main` gains a release merge commit.
 
 ## Verify locally
 
