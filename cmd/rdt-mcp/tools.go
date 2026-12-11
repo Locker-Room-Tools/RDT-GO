@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -31,6 +32,11 @@ type composeInput struct {
 
 type previewInput struct {
 	presetInput
+	composeInput
+}
+
+type stackPreviewInput struct {
+	Bundle string `json:"bundle" jsonschema:"Version 1 preset bundle YAML text, up to 64 KiB"`
 	composeInput
 }
 
@@ -100,6 +106,19 @@ func newServer(config settings) *mcp.Server {
 			}
 
 			return add.Run(paths, input.Preset, config.presetDir, values, add.Options{}, true)
+		})
+
+	registerTool(server, "stack_preview", "Preview adding a YAML bundle of presets to Compose and show the redacted file changes.",
+		func(_ context.Context, input stackPreviewInput) (add.ChangeResult, error) {
+			paths, err := input.composeFiles(config.projectDir)
+			if err != nil {
+				return add.ChangeResult{}, err
+			}
+			requests, err := add.ParseBundle(strings.NewReader(input.Bundle))
+			if err != nil {
+				return add.ChangeResult{}, err
+			}
+			return add.RunBundle(paths, config.presetDir, requests, true)
 		})
 
 	registerTool(server, "remove_preview", "Preview removing an explicit Compose service entry and report its dependents and whether it remains in the supplied model.",
