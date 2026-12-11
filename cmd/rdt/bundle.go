@@ -3,11 +3,62 @@ package main
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"rdt/internal/add"
 )
+
+const bundleUsage = `Usage:
+  rdt bundle validate <file> [--preset-dir <dir>]`
+
+func runBundleCommand(args []string) (commandResult, error) {
+	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
+		return helpResult{bundleUsage}, nil
+	}
+	if args[0] != "validate" {
+		return nil, invalidArguments("expected bundle validate. " + bundleUsage)
+	}
+	args = args[1:]
+	var path string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		path, args = args[0], args[1:]
+	}
+
+	flags := flag.NewFlagSet("bundle validate", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	presetDir := flags.String("preset-dir", "", "local preset catalog")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return helpResult{bundleUsage}, nil
+		}
+		return nil, invalidArguments("invalid bundle validate flags. " + bundleUsage)
+	}
+	if path == "" || flags.NArg() != 0 {
+		return nil, invalidArguments("bundle validate requires one file. " + bundleUsage)
+	}
+
+	requests, err := readBundle(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := add.ValidateBundle(*presetDir, requests); err != nil {
+		return nil, err
+	}
+	return bundleValidationResult{Valid: true, PresetCount: len(requests)}, nil
+}
+
+type bundleValidationResult struct {
+	Valid       bool `json:"valid"`
+	PresetCount int  `json:"preset_count"`
+}
+
+func (r bundleValidationResult) writeText(out io.Writer) error {
+	_, err := fmt.Fprintln(out, "Bundle is valid.")
+	return err
+}
 
 func runBundle(args []string, jsonMode bool) (commandResult, error) {
 	flags := flag.NewFlagSet("add --bundle", flag.ContinueOnError)
@@ -40,14 +91,9 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 		return nil, err
 	}
 
-	file, err := os.Open(path)
+	requests, err := readBundle(path)
 	if err != nil {
-		return nil, invalidArguments("open bundle: " + err.Error())
-	}
-	defer file.Close()
-	requests, err := add.ParseBundle(file)
-	if err != nil {
-		return nil, invalidArguments(err.Error())
+		return nil, err
 	}
 	for i := range requests {
 		requests[i].AutoPort = *autoPort
@@ -57,4 +103,17 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil
 	}
 	return mutationResult(change, err)
+}
+
+func readBundle(path string) ([]add.PresetRequest, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, invalidArguments("open bundle: " + err.Error())
+	}
+	defer file.Close()
+	requests, err := add.ParseBundle(file)
+	if err != nil {
+		return nil, invalidArguments(err.Error())
+	}
+	return requests, nil
 }

@@ -18,10 +18,13 @@ const lockName = ".rdt-add.lock"
 
 func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	planned := map[string]bool{lockName: true, cleanupRecordsDir: true}
-	if planned[compose] || strings.EqualFold(compose, cleanupRecordsDir) || !filepath.IsLocal(compose) {
-		return errors.New("invalid Compose filename")
+	// Standalone validation has no target Compose file or filesystem to check.
+	if root != nil {
+		if planned[compose] || strings.EqualFold(compose, cleanupRecordsDir) || !filepath.IsLocal(compose) {
+			return errors.New("invalid Compose filename")
+		}
+		planned[compose] = true
 	}
-	planned[compose] = true
 
 	for _, file := range files {
 		name, err := filepath.Localize(file.Path)
@@ -40,6 +43,9 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 			if planned[dir] || strings.EqualFold(dir, cleanupRecordsDir) {
 				return fmt.Errorf("artifact %q has an output file as its parent", file.Path)
 			}
+			if root == nil {
+				continue
+			}
 			info, err := root.Lstat(dir)
 			if err == nil && !info.IsDir() {
 				return fmt.Errorf("artifact %q has a parent that is not a directory: %s", file.Path, dir)
@@ -49,6 +55,9 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 			}
 		}
 
+		if root == nil {
+			continue
+		}
 		_, err := root.Lstat(name)
 		if err == nil {
 			return fmt.Errorf("artifact %q already exists", file.Path)

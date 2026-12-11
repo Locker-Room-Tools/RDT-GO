@@ -49,7 +49,26 @@ Use `rdt add --bundle bundle.yaml --auto-port --dry-run` to preview replacements
 for conflicting default ports on supported presets. An explicit `params.port`
 is preserved, and a known conflict for it fails the plan.
 
-## Environment variables and validation
+## Validate a bundle in CI
+
+```sh
+rdt bundle validate bundle.yaml
+rdt --json bundle validate bundle.yaml --preset-dir ./presets
+```
+
+Validation parses the bundle and renders every preset in memory. It checks
+parameter types, duplicate definitions, fixed published port conflicts,
+generated file clashes, and Compose references within the bundle. It reads
+the bundle and preset catalog without opening a Compose project, invoking
+Docker, or writing Compose files, generated files, or state.
+
+Use `rdt add --bundle bundle.yaml --dry-run` with your target Compose paths
+for a bundle that depends on services or resources defined in an existing
+project. That preview also checks for conflicts with the target files and
+can preview port allocation with `--auto-port`. Standalone validation
+checks the configured ports and leaves Compose variable expressions unresolved.
+
+## Environment variables and project validation
 
 Use Compose variable expressions in string overrides that render into Compose
 values. For example, set the Prometheus `image` parameter to

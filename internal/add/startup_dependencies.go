@@ -154,7 +154,10 @@ func (project composeProject) model(merged []byte) (map[string]any, error) {
 		files = append(files, types.ConfigFile{Filename: project.base.name, Content: project.base.data})
 	}
 	files = append(files, types.ConfigFile{Filename: project.target.name, Content: merged})
-	config := types.ConfigDetails{WorkingDir: project.root.Name(), ConfigFiles: files}
+	config := types.ConfigDetails{ConfigFiles: files}
+	if project.root != nil {
+		config.WorkingDir = project.root.Name()
+	}
 	return loader.LoadModelWithContext(context.Background(), config, func(options *loader.Options) {
 		options.SetProjectName("rdt", true)
 		// Check the selected file snapshots without loading environment or referenced files.
