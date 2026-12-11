@@ -18,6 +18,10 @@ type PresetRequest struct {
 
 // RunBatch plans or applies ordered preset requests as one project update.
 func RunBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dryRun bool) (ChangeResult, error) {
+	return runBatch(paths, presetDir, requests, dryRun, false)
+}
+
+func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dryRun, checkReferences bool) (ChangeResult, error) {
 	if len(requests) == 0 {
 		return ChangeResult{}, &Failure{Kind: InputFailure, Err: errors.New("supply at least one preset")}
 	}
@@ -77,6 +81,11 @@ func RunBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 	merged, edits, err := mergeComposeMapping(project.target.data, fragment, combined, project.base, "")
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, secret)}
+	}
+	if checkReferences {
+		if err := project.checkBundleReferences(merged); err != nil {
+			return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, secret)}
+		}
 	}
 	if err := project.checkBatchPorts(merged, sections["services"]); err != nil {
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, secret)}
