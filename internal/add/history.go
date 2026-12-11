@@ -14,6 +14,13 @@ type HistoryResult struct {
 	Entries  []history.Entry `json:"entries"`
 }
 
+type HistoryShowResult struct {
+	StateDir     string        `json:"state_dir"`
+	Entry        history.Entry `json:"entry"`
+	UndoEligible bool          `json:"undo_eligible"`
+	UndoReason   string        `json:"undo_reason"`
+}
+
 func History(dir string) (HistoryResult, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -36,6 +43,63 @@ func History(dir string) (HistoryResult, error) {
 	}
 	entries, err := journal.Entries()
 	return HistoryResult{StateDir: journal.Directory, Entries: entries}, err
+}
+
+// HistoryShow inspects a project-scoped record and checks whether undo can be
+// planned. Undo still validates the project and file again when applying changes.
+func HistoryShow(dir string, id int64) (HistoryShowResult, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return HistoryShowResult{}, &Failure{Kind: ProjectFailure, Err: err}
+	}
+	defer root.Close()
+	journal, err := history.Open(root, false)
+	if err != nil {
+		return HistoryShowResult{}, err
+	}
+	defer journal.Close()
+	locked, err := journal.Lock(true)
+	if err != nil {
+		return HistoryShowResult{}, err
+	}
+	entries, err := journal.Entries()
+	if err != nil {
+		return HistoryShowResult{}, err
+	}
+	for _, entry := range entries {
+		if entry.ID != id {
+			continue
+		}
+		result := HistoryShowResult{StateDir: journal.Directory, Entry: entry}
+		if err := checkHistoryUndo(root, journal, entry, entries[0].ID, locked); err != nil {
+			result.UndoReason = err.Error()
+		} else {
+			result.UndoEligible = true
+			result.UndoReason = "The entry passed the undo checks. Run rdt undo --dry-run for this project to preview the inverse"
+		}
+		return result, nil
+	}
+	return HistoryShowResult{}, &Failure{
+		Kind: ProjectFailure,
+		Err:  fmt.Errorf("history entry %d was not found in this project. Use rdt history to list the retained entries", id),
+	}
+}
+
+func checkHistoryUndo(root *os.Root, journal *history.Journal, entry history.Entry, latestID int64, locked bool) error {
+	if entry.ID != latestID {
+		return fmt.Errorf("undo only considers the latest entry, which is %d in this project", latestID)
+	}
+	if err := checkUndoLock(root); err != nil {
+		return err
+	}
+	if !locked {
+		return errors.New("the project history is in use. Retry after active RDT commands finish")
+	}
+	if err := checkUndoEntry(entry); err != nil {
+		return err
+	}
+	_, err := planUndoEntry(root, journal, entry)
+	return err
 }
 
 func recoverHistory(root *os.Root, journal *history.Journal) error {

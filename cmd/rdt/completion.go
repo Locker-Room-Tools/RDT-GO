@@ -75,6 +75,7 @@ var completionContexts = map[string]completionContext{
 	"wizard":                  {"<preset>", "--preset-dir= -f= --base="},
 	"remove":                  {"<service>", "-f= --base= --dry-run"},
 	"history":                 {"", "-f="},
+	"history show":            {"<id>", "-f="},
 	"undo":                    {"", "-f= --dry-run"},
 	"uninstall":               {"rdt rdt-mcp rdt-grpc all", "--bin-dir="},
 	"preset list":             {"", "--details --preset-dir="},
@@ -124,6 +125,13 @@ func completionCandidates(before, after []string, prefix string) []string {
 
 	command, args := before[0], before[1:]
 	switch command {
+	case "history":
+		if len(args) == 0 {
+			return strings.Fields("show -f --help -h")
+		}
+		if args[0] == "show" {
+			command, args = "history show", args[1:]
+		}
 	case "add":
 		if len(args) != 0 {
 			name, path, inline := strings.Cut(args[0], "=")
@@ -179,7 +187,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 					ids, _ := preset.List(dir)
 					choices = append(choices, ids...)
 				}
-			case "<file>", "<service>":
+			case "<file>", "<service>", "<id>":
 			default:
 				choices = append(choices, strings.Fields(context.positional)...)
 			}

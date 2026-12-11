@@ -65,9 +65,7 @@ type undoPlan struct {
 }
 
 func planUndo(root *os.Root, requested string) (undoPlan, error) {
-	if _, err := root.Lstat(lockName); err == nil {
-		return undoPlan{}, errors.New("the Compose project has an active or interrupted write")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := checkUndoLock(root); err != nil {
 		return undoPlan{}, err
 	}
 	journal, err := history.Open(root, false)
@@ -79,6 +77,19 @@ func planUndo(root *os.Root, requested string) (undoPlan, error) {
 	if err != nil {
 		return undoPlan{}, err
 	}
+	return planUndoEntry(root, journal, entry)
+}
+
+func checkUndoLock(root *os.Root) error {
+	if _, err := root.Lstat(lockName); err == nil {
+		return errors.New("the Compose project has an active or interrupted write. Wait for active writes to finish or follow the project lock recovery instructions")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func planUndoEntry(root *os.Root, journal *history.Journal, entry history.Entry) (undoPlan, error) {
 	if err := checkArtifacts(root, entry.Target, nil); err != nil {
 		return undoPlan{}, err
 	}
@@ -87,14 +98,14 @@ func planUndo(root *os.Root, requested string) (undoPlan, error) {
 		return undoPlan{}, err
 	}
 	if target.info == nil {
-		return undoPlan{}, errors.New("the Compose file from the history entry is missing")
+		return undoPlan{}, fmt.Errorf("the recorded Compose file %q is missing. Check the project files", entry.Target)
 	}
 	matches, err := publicationMatches(root, journal, entry, target, true)
 	if err != nil {
 		return undoPlan{}, err
 	}
 	if !matches {
-		return undoPlan{}, errors.New("the Compose file or its identity changed after the recorded operation")
+		return undoPlan{}, fmt.Errorf("the recorded Compose file %q changed, was replaced, or has additional hard links. Review it before making manual edits", entry.Target)
 	}
 	plan := undoPlan{id: entry.ID, target: target}
 	if len(entry.Before) == 0 && len(entry.Inverse) == 0 {
@@ -126,19 +137,34 @@ func reversibleEntry(journal *history.Journal, requested string) (history.Entry,
 		return history.Entry{}, err
 	}
 	if len(entries) == 0 {
-		return history.Entry{}, errors.New("the project has no recorded operations")
+		return history.Entry{}, errors.New("the project has no recorded operations. Use rdt history -f <file> to check another project")
 	}
 	latest := entries[0]
-	if latest.Status != history.Committed {
-		return history.Entry{}, fmt.Errorf("history entry %d is %s", latest.ID, latest.Status)
-	}
-	if !latest.Reversible || latest.FileCount != 1 || (latest.Operation != history.Add && latest.Operation != history.Batch) {
-		return history.Entry{}, fmt.Errorf("history entry %d (%s) cannot be undone", latest.ID, latest.Operation)
+	if err := checkUndoEntry(latest); err != nil {
+		return history.Entry{}, err
 	}
 	if requested != "" && requested != latest.Target {
-		return history.Entry{}, fmt.Errorf("history entry %d targets %q", latest.ID, latest.Target)
+		return history.Entry{}, fmt.Errorf("history entry %d targets %q. Rerun undo with that file", latest.ID, latest.Target)
 	}
 	return latest, nil
+}
+
+func checkUndoEntry(entry history.Entry) error {
+	switch {
+	case entry.Status == history.Pending:
+		return fmt.Errorf("history entry %d is pending. Wait for active writes to finish and run rdt history to check again", entry.ID)
+	case entry.Status == history.Interrupted:
+		return fmt.Errorf("history entry %d is interrupted. Inspect the project files and follow the recovery instructions", entry.ID)
+	case entry.Status != history.Committed:
+		return fmt.Errorf("history entry %d is %s", entry.ID, entry.Status)
+	case entry.Operation != history.Add && entry.Operation != history.Batch:
+		return fmt.Errorf("history entry %d (%s) cannot be undone. Undo supports add and add batch", entry.ID, entry.Operation)
+	case entry.FileCount != 1:
+		return fmt.Errorf("history entry %d (%s) cannot be undone. Undo supports single-file changes", entry.ID, entry.Operation)
+	case !entry.Reversible:
+		return fmt.Errorf("history entry %d (%s) cannot be undone. No inverse was recorded", entry.ID, entry.Operation)
+	}
+	return nil
 }
 
 func (p undoPlan) diff() string {
