@@ -6,7 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"rdt/internal/add"
+	"rdt/internal/diagnostics"
+	"rdt/internal/projecterror"
 )
 
 func TestComposeDiagnosePrintsChecksOnFailure(t *testing.T) {
@@ -27,14 +28,14 @@ func TestComposeDiagnosePrintsChecksOnFailure(t *testing.T) {
 	}
 
 	response, err := callJSON(t, args...)
-	if err == nil || response.Error == nil || response.Error.Code != add.DiagnosticFailure ||
+	if err == nil || response.Error == nil || response.Error.Code != diagnostics.DiagnosticFailure ||
 		!bytes.Contains(response.Result, []byte(`"status":"skipped"`)) {
 		t.Fatalf("unexpected JSON diagnostic failure: %+v, %v", response, err)
 	}
 
 	err = run([]string{"compose", "diagnose"}, nil, &out)
-	var failure *add.Failure
-	if !errors.As(err, &failure) || failure.Kind != add.InputFailure {
+	var failure *projecterror.Error
+	if !errors.As(err, &failure) || failure.Kind != projecterror.InvalidArguments {
 		t.Fatalf("missing Compose inputs should be an argument error: %v", err)
 	}
 }

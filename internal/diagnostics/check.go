@@ -1,4 +1,4 @@
-package add
+package diagnostics
 
 import (
 	"bytes"
@@ -12,13 +12,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"rdt/internal/projecterror"
 )
 
 const (
-	ComposeUnavailable FailureKind = "compose_unavailable"
-	ComposeInvalid     FailureKind = "invalid_compose"
-	VariablesMissing   FailureKind = "missing_variables"
-	ComposeCheckFailed FailureKind = "compose_check_failed"
+	ComposeUnavailable projecterror.Kind = "compose_unavailable"
+	VariablesMissing   projecterror.Kind = "missing_variables"
+	ComposeCheckFailed projecterror.Kind = "compose_check_failed"
 )
 
 type CheckResult struct {
@@ -43,15 +44,15 @@ var undefinedComposeDependency = regexp.MustCompile(
 // CheckCompose validates the effective Compose model without printing it.
 func CheckCompose(ctx context.Context, files []string, envFile string) (CheckResult, error) {
 	if len(files) == 0 || slices.Contains(files, "") {
-		return checkFailure(InputFailure, "compose check requires one or more non-empty -f paths")
+		return checkFailure(projecterror.InvalidArguments, "compose check requires one or more non-empty -f paths")
 	}
 	for i, path := range files {
-		if !isRegularFile(path) {
-			return checkFailure(ComposeInvalid, fmt.Sprintf("Compose file %d must be a readable local regular file", i+1))
+		if !IsRegularFile(path) {
+			return checkFailure(projecterror.InvalidCompose, fmt.Sprintf("Compose file %d must be a readable local regular file", i+1))
 		}
 	}
-	if envFile != "" && !isRegularFile(envFile) {
-		return checkFailure(ComposeInvalid, "the environment file must be a readable local regular file")
+	if envFile != "" && !IsRegularFile(envFile) {
+		return checkFailure(projecterror.InvalidCompose, "the environment file must be a readable local regular file")
 	}
 
 	docker, err := exec.LookPath("docker")
@@ -81,7 +82,7 @@ func CheckCompose(ctx context.Context, files []string, envFile string) (CheckRes
 		return checkFailure(ComposeCheckFailed, "Docker Compose did not finish before the check ended")
 	}
 	if names := missingComposeVariables(stderr.Bytes()); len(names) != 0 {
-		return CheckResult{MissingVariables: names}, &Failure{
+		return CheckResult{MissingVariables: names}, &projecterror.Error{
 			Kind: VariablesMissing,
 			Err:  fmt.Errorf("missing Compose variables: %s", strings.Join(names, ", ")),
 		}
@@ -92,13 +93,14 @@ func CheckCompose(ctx context.Context, files []string, envFile string) (CheckRes
 	case err == nil:
 		return CheckResult{Valid: true}, nil
 	case errors.As(err, &exitErr) && exitErr.ExitCode() > 0:
-		return checkFailure(ComposeInvalid, invalidComposeMessage(stderr.Bytes()))
+		return checkFailure(projecterror.InvalidCompose, invalidComposeMessage(stderr.Bytes()))
 	default:
 		return checkFailure(ComposeCheckFailed, "could not run Docker Compose config")
 	}
 }
 
-func isRegularFile(path string) bool {
+// IsRegularFile reports whether the local path resolves to a regular file.
+func IsRegularFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
 }
@@ -136,6 +138,6 @@ func invalidComposeMessage(stderr []byte) string {
 	}
 }
 
-func checkFailure(kind FailureKind, message string) (CheckResult, error) {
-	return CheckResult{}, &Failure{Kind: kind, Err: errors.New(message)}
+func checkFailure(kind projecterror.Kind, message string) (CheckResult, error) {
+	return CheckResult{}, &projecterror.Error{Kind: kind, Err: errors.New(message)}
 }

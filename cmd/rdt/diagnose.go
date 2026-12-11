@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"rdt/internal/add"
+	"rdt/internal/diagnostics"
 )
 
 func runComposeDiagnose(args []string) (commandResult, error) {
@@ -39,7 +39,7 @@ func runComposeDiagnose(args []string) (commandResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	checks, err := add.DiagnoseCompose(ctx, files, envFile)
+	checks, err := diagnostics.DiagnoseCompose(ctx, files, envFile)
 	if len(checks) == 0 {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func runComposeDiagnose(args []string) (commandResult, error) {
 }
 
 type composeDiagnostics struct {
-	Checks []add.DiagnosticCheck `json:"checks"`
+	Checks []diagnostics.DiagnosticCheck `json:"checks"`
 }
 
 func (r composeDiagnostics) writeText(out io.Writer) error {
