@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"rdt/internal/history"
 	"rdt/internal/preset"
 )
 
@@ -37,6 +38,9 @@ type Options struct {
 	Memory        *string
 	Healthcheck   HealthcheckTimings
 	Dependencies  []StartupDependency
+	AutoPort      bool
+	PortChoice    *uint16
+	portPlan      *portPlanner
 }
 
 // Run plans or applies an addition and returns its affected files.
@@ -77,18 +81,27 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
 	}
-	if len(fields) != 0 || len(healthcheckFields) != 0 || len(options.Dependencies) != 0 {
-		result.Compose, err = setPresetServiceFields(result.Compose, fields, healthcheckFields, options.Dependencies...)
-		if err != nil {
-			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
-		}
-	}
 
 	project, err := paths.open()
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 	defer project.root.Close()
+
+	if loaded.IsBuiltin() && (options.AutoPort || confirm != nil) {
+		options.portPlan = project.planPorts()
+		result, err = options.portPlan.selectPort(loaded, overrides, result, options.AutoPort, options.PortChoice)
+		if err != nil {
+			return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
+		}
+	}
+
+	if len(fields) != 0 || len(healthcheckFields) != 0 || len(options.Dependencies) != 0 {
+		result.Compose, err = setPresetServiceFields(result.Compose, fields, healthcheckFields, options.Dependencies...)
+		if err != nil {
+			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
+		}
+	}
 
 	if network := options.Network; network != "" {
 		networks, err := project.declaredResources("networks")
@@ -142,7 +155,7 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
 	}
-	change, err := finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, record, confirm)
+	change, err := finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, confirm, history.Add, record)
 	if err == nil && change.Status == Applied {
 		change.PostAdd = loaded.PostAdd()
 	}
@@ -218,6 +231,8 @@ type composeSnapshot struct {
 	info os.FileInfo
 }
 
+var errNonRegularCompose = errors.New("expected a regular file at the Compose path")
+
 func readCompose(root *os.Root, name string) (composeSnapshot, error) {
 	snapshot := composeSnapshot{name: name}
 	info, err := root.Lstat(name)
@@ -228,7 +243,7 @@ func readCompose(root *os.Root, name string) (composeSnapshot, error) {
 		return snapshot, fmt.Errorf("inspect Compose: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return snapshot, errors.New("expected a regular file at the Compose path")
+		return snapshot, errNonRegularCompose
 	}
 
 	data, err := root.ReadFile(name)

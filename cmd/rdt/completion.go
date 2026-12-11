@@ -1,0 +1,231 @@
+package main
+
+import (
+	"embed"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"rdt/internal/preset"
+)
+
+//go:embed completions/*
+var completionScripts embed.FS
+
+const completionShells = "bash zsh fish powershell"
+const completionUsage = "Usage: rdt completion <bash|zsh|fish|powershell>"
+
+func runCompletion(command string, args []string, input io.Reader, out io.Writer) error {
+	if command == "completion" {
+		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+			return helpResult{completionUsage}.writeText(out)
+		}
+		if len(args) != 1 {
+			return invalidArguments(completionUsage)
+		}
+		script, err := completionScripts.ReadFile("completions/" + args[0])
+		if err != nil {
+			return invalidArguments(completionUsage)
+		}
+		_, err = out.Write(script)
+		return err
+	}
+
+	if len(args) != 1 {
+		return invalidArguments("invalid completion request")
+	}
+	cursor, err := strconv.Atoi(args[0])
+	if err != nil || cursor < 0 {
+		return invalidArguments("invalid completion request")
+	}
+	// Read words from stdin so typed parameter values stay out of process arguments.
+	request, err := io.ReadAll(input)
+	if err != nil {
+		return err
+	}
+	// PowerShell appends a newline when piping strings into a native command.
+	words := strings.Split(strings.TrimRight(string(request), "\r\n"), "\x00")
+	if len(words) < 2 || words[len(words)-1] != "" || cursor > len(words)-2 {
+		return invalidArguments("invalid completion request")
+	}
+	prefix, words := words[0], words[1:len(words)-1]
+	for _, candidate := range completionCandidates(words[:cursor], words[cursor:], prefix) {
+		if strings.HasPrefix(candidate, prefix) {
+			if _, err := fmt.Fprintln(out, candidate); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+type completionContext struct {
+	positional string
+	flags      string
+}
+
+// A trailing "=" marks a flag that consumes a value.
+const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --dry-run --show-launch-command"
+
+var completionContexts = map[string]completionContext{
+	"add":                     {"<preset>", batchCompletionFlags + " --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},
+	"add batch":               {"", batchCompletionFlags},
+	"wizard":                  {"<preset>", "--preset-dir= -f= --base="},
+	"remove":                  {"<service>", "-f= --base= --dry-run"},
+	"history":                 {"", "-f="},
+	"undo":                    {"", "-f= --dry-run"},
+	"uninstall":               {"rdt rdt-mcp rdt-grpc all", "--bin-dir="},
+	"preset list":             {"", "--details --preset-dir="},
+	"preset show":             {"<preset>", "--preset-dir="},
+	"preset validate":         {"<preset>", "--preset-dir= --set= --params-stdin"},
+	"compose check":           {"", "-f= --env-file="},
+	"compose diagnose":        {"", "-f= --env-file="},
+	"compose cleanup-preview": {"", "-f="},
+	"compose env":             {"", "-f= --write-example --generate="},
+	"compose override":        {"<service>", "--base= -f= --image= --clear-ports --replace --dry-run"},
+	"update":                  {"", "--check --yes"},
+	"completion":              {completionShells, ""},
+}
+
+func composeSubcommands(help string) []string {
+	var commands []string
+	for line := range strings.Lines(help) {
+		synopsis, ok := strings.CutPrefix(line, "  rdt compose ")
+		if ok {
+			name, _, _ := strings.Cut(strings.TrimSpace(synopsis), " ")
+			commands = append(commands, name)
+		}
+	}
+	return commands
+}
+
+func completionContextFor(command, help string) (completionContext, bool) {
+	context, ok := completionContexts[command]
+	if !ok && strings.HasPrefix(command, "compose ") && strings.Contains(help, "\n  rdt "+command+" -f ") {
+		return completionContext{flags: "-f="}, true
+	}
+	return context, ok
+}
+
+func completionCandidates(before, after []string, prefix string) []string {
+	jsonMode := len(before) > 0 && before[0] == "--json"
+	if jsonMode {
+		before = before[1:]
+	}
+	if len(before) == 0 {
+		commands := "add remove history undo uninstall preset compose update --version --help -h"
+		if !jsonMode {
+			commands += " wizard completion --json"
+		}
+		return strings.Fields(commands)
+	}
+
+	command, args := before[0], before[1:]
+	switch command {
+	case "add":
+		if len(args) != 0 {
+			name, path, inline := strings.Cut(args[0], "=")
+			if name == "--bundle" {
+				if inline && path == "" || !inline && len(args) < 2 {
+					return nil
+				}
+				args = args[1:]
+				if !inline {
+					args = args[1:]
+				}
+				command = "add batch"
+			} else {
+				count := 0
+				for count < len(args) && !strings.HasPrefix(args[count], "-") {
+					count++
+				}
+				if count > 1 {
+					command, args = "add batch", args[count:]
+				}
+			}
+		}
+	case "preset", "compose":
+		if len(args) == 0 {
+			if command == "preset" {
+				return strings.Fields("list show validate --help -h")
+			}
+			return append(composeSubcommands(usage), "--help", "-h")
+		}
+		command, args = command+" "+args[0], args[1:]
+	case "wizard", "completion":
+		if jsonMode {
+			return nil
+		}
+	}
+	context, ok := completionContextFor(command, usage)
+	if !ok {
+		return nil
+	}
+	if context.positional != "" {
+		if len(args) == 0 {
+			choices := []string{"--help", "-h"}
+			switch context.positional {
+			case "<preset>":
+				if command == "add" {
+					choices = append(choices, "--bundle")
+				}
+				if !strings.HasPrefix(prefix, "-") {
+					dir, _ := scanCompletionFlags(strings.Fields(context.flags), after)
+					ids, _ := preset.List(dir)
+					choices = append(choices, ids...)
+				}
+			case "<service>":
+			default:
+				choices = append(choices, strings.Fields(context.positional)...)
+			}
+			return choices
+		}
+		if strings.HasPrefix(args[0], "-") {
+			return nil
+		}
+		args = args[1:]
+	}
+
+	if command == "completion" || command == "update" && len(args) != 0 {
+		return nil
+	}
+	options := strings.Fields(context.flags)
+	if _, ready := scanCompletionFlags(options, args); !ready {
+		return nil
+	}
+	candidates := []string{"--help", "-h"}
+	for _, option := range options {
+		if !jsonMode || option != "--details" {
+			candidates = append(candidates, strings.TrimSuffix(option, "="))
+		}
+	}
+	return candidates
+}
+
+func scanCompletionFlags(options, args []string) (presetDir string, ready bool) {
+	for len(args) > 0 {
+		name, value, inline := strings.Cut(args[0], "=")
+		args = args[1:]
+		if name == "--" || !strings.HasPrefix(name, "-") {
+			return presetDir, false
+		}
+		name = strings.TrimLeft(name, "-")
+		for _, option := range options {
+			if strings.Trim(strings.TrimLeft(option, "-"), "=") != name || !strings.HasSuffix(option, "=") {
+				continue
+			}
+			if !inline {
+				if len(args) == 0 {
+					return presetDir, false
+				}
+				value, args = args[0], args[1:]
+			}
+			if name == "preset-dir" {
+				presetDir = value
+			}
+			break
+		}
+	}
+	return presetDir, true
+}

@@ -1,4 +1,4 @@
-package add
+package diagnostics
 
 import (
 	"context"
@@ -17,40 +17,43 @@ type diagnosticPort struct {
 	Published string `json:"published"`
 	HostIP    string `json:"host_ip"`
 	Protocol  string `json:"protocol"`
+	Target    uint32 `json:"target"`
 }
 
-type publishedEndpoint struct {
-	protocol string
-	port     uint16
+// PublishedEndpoint identifies a fixed port and transport protocol.
+type PublishedEndpoint struct {
+	Protocol string
+	Port     uint16
 }
 
-type publishedPort struct {
-	endpoint publishedEndpoint
-	host     netip.Addr
-	location string
+// PublishedPort describes a host binding and its location in a Compose project.
+type PublishedPort struct {
+	Endpoint PublishedEndpoint
+	Host     netip.Addr
+	Location string
 }
 
-func diagnosePublishedPorts(services map[string]diagnosticService) ([]publishedPort, DiagnosticCheck) {
+func diagnosePublishedPorts(services map[string]diagnosticService) ([]PublishedPort, DiagnosticCheck) {
 	check := DiagnosticCheck{Name: "published_ports", Status: DiagnosticPassed, Message: "No fixed published port declarations overlap."}
-	byEndpoint := make(map[publishedEndpoint][]publishedPort)
-	var ports []publishedPort
+	byEndpoint := make(map[PublishedEndpoint][]PublishedPort)
+	var ports []PublishedPort
 	var skipped bool
 	for _, name := range slices.Sorted(maps.Keys(services)) {
 		for i, entry := range services[name].Ports {
 			location := fmt.Sprintf("services.%q.ports[%d]", name, i+1)
-			port, ok := fixedPublishedPort(entry, location)
+			port, ok := ParseFixedPublishedPort(entry.Published, entry.HostIP, entry.Protocol, location)
 			if !ok {
 				skipped = true
 				check.Findings = append(check.Findings, location+" uses a dynamic or unsupported published port.")
 				continue
 			}
-			for _, prior := range byEndpoint[port.endpoint] {
-				if hostsOverlap(prior.host, port.host) {
+			for _, prior := range byEndpoint[port.Endpoint] {
+				if HostsOverlap(prior.Host, port.Host) {
 					check.Status = DiagnosticFailed
-					check.Findings = append(check.Findings, fmt.Sprintf("%s conflicts with %s.", port.location, prior.location))
+					check.Findings = append(check.Findings, fmt.Sprintf("%s conflicts with %s.", port.Location, prior.Location))
 				}
 			}
-			byEndpoint[port.endpoint] = append(byEndpoint[port.endpoint], port)
+			byEndpoint[port.Endpoint] = append(byEndpoint[port.Endpoint], port)
 			ports = append(ports, port)
 		}
 	}
@@ -62,53 +65,54 @@ func diagnosePublishedPorts(services map[string]diagnosticService) ([]publishedP
 	return ports, check
 }
 
-func fixedPublishedPort(entry diagnosticPort, location string) (publishedPort, bool) {
-	port, err := strconv.ParseUint(entry.Published, 10, 16)
+// ParseFixedPublishedPort accepts a literal fixed TCP or UDP host binding.
+func ParseFixedPublishedPort(published, hostIP, protocol, location string) (PublishedPort, bool) {
+	port, err := strconv.ParseUint(published, 10, 16)
 	if err != nil || port == 0 {
-		return publishedPort{}, false
+		return PublishedPort{}, false
 	}
-	protocol := entry.Protocol
 	if protocol == "" {
 		protocol = "tcp"
 	}
 	if protocol != "tcp" && protocol != "udp" {
-		return publishedPort{}, false
+		return PublishedPort{}, false
 	}
 	var host netip.Addr
-	if entry.HostIP != "" {
-		host, err = netip.ParseAddr(entry.HostIP)
+	if hostIP != "" {
+		host, err = netip.ParseAddr(hostIP)
 		if err != nil {
-			return publishedPort{}, false
+			return PublishedPort{}, false
 		}
 		host = host.Unmap()
 	}
-	return publishedPort{publishedEndpoint{protocol, uint16(port)}, host, location}, true
+	return PublishedPort{PublishedEndpoint{protocol, uint16(port)}, host, location}, true
 }
 
-func hostsOverlap(a, b netip.Addr) bool {
+// HostsOverlap reports whether addresses for the same endpoint can conflict.
+func HostsOverlap(a, b netip.Addr) bool {
 	return !a.IsValid() || !b.IsValid() || a == b ||
 		a.Is4() == b.Is4() && (a.IsUnspecified() || b.IsUnspecified())
 }
 
-func diagnoseHostPorts(ctx context.Context, docker string, ports []publishedPort) DiagnosticCheck {
+func diagnoseHostPorts(ctx context.Context, docker string, ports []PublishedPort) DiagnosticCheck {
 	check := DiagnosticCheck{Name: "host_ports", Status: DiagnosticSkipped, Message: "No fixed published ports to probe."}
 	if len(ports) == 0 {
 		return check
 	}
-	if !isLocalDockerEndpoint(ctx, docker) {
+	if LocalDockerEndpoint(ctx, docker) == "" {
 		check.Message = "The Docker context is remote or could not be confirmed as local."
 		return check
 	}
 	check.Status, check.Message = DiagnosticPassed, "Fixed published ports are available on this machine."
 	var skipped bool
 	for _, port := range ports {
-		switch err := probePublishedPort(ctx, port); {
-		case addressInUse(err):
+		switch err := ProbePublishedPort(ctx, port); {
+		case AddressInUse(err):
 			check.Status = DiagnosticFailed
-			check.Findings = append(check.Findings, port.location+" requests an occupied host port.")
+			check.Findings = append(check.Findings, port.Location+" requests an occupied host port.")
 		case err != nil:
 			skipped = true
-			check.Findings = append(check.Findings, port.location+" could not be probed on this machine.")
+			check.Findings = append(check.Findings, port.Location+" could not be probed on this machine.")
 		}
 	}
 	if check.Status == DiagnosticFailed {
@@ -119,24 +123,26 @@ func diagnoseHostPorts(ctx context.Context, docker string, ports []publishedPort
 	return check
 }
 
-func addressInUse(err error) bool {
+// AddressInUse classifies probe errors caused by an occupied port.
+func AddressInUse(err error) bool {
 	const wsaAddressInUse syscall.Errno = 10048
 	return errors.Is(err, syscall.EADDRINUSE) || runtime.GOOS == "windows" && errors.Is(err, wsaAddressInUse)
 }
 
-func probePublishedPort(ctx context.Context, port publishedPort) error {
-	host, network := "", port.endpoint.protocol
-	if port.host.IsValid() {
-		host = port.host.String()
-		if port.host.Is4() {
+// ProbePublishedPort briefly binds the port and releases it before returning.
+func ProbePublishedPort(ctx context.Context, port PublishedPort) error {
+	host, network := "", port.Endpoint.Protocol
+	if port.Host.IsValid() {
+		host = port.Host.String()
+		if port.Host.Is4() {
 			network += "4"
 		} else {
 			network += "6"
 		}
 	}
-	address := net.JoinHostPort(host, strconv.Itoa(int(port.endpoint.port)))
+	address := net.JoinHostPort(host, strconv.Itoa(int(port.Endpoint.Port)))
 	var listen net.ListenConfig
-	if port.endpoint.protocol == "udp" {
+	if port.Endpoint.Protocol == "udp" {
 		conn, err := listen.ListenPacket(ctx, network, address)
 		if err == nil {
 			conn.Close()

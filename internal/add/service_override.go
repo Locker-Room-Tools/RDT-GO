@@ -9,6 +9,8 @@ import (
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
+
+	"rdt/internal/history"
 )
 
 type ServiceOverride struct {
@@ -54,7 +56,7 @@ func OverrideService(paths ComposeFiles, service string, changes ServiceOverride
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	return finishChange(project, paths.Output, merged, edits, nil, Options{}, dryRun, false, cleanupRecord{}, nil)
+	return finishChange(project, paths.Output, merged, edits, nil, Options{}, dryRun, false, nil, history.Override)
 }
 
 func planServiceOverride(original []byte, base composeSnapshot, name string, fields *yaml.Node, replace bool) ([]byte, []composeEdit, error) {

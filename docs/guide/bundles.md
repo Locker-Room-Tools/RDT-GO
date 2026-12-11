@@ -1,0 +1,67 @@
+# Preset bundles
+
+A bundle is a YAML file containing an ordered list of preset requests. RDT uses
+the same batch planner for bundles and multiple preset names. Preview and apply
+use the same target Compose files and the same conflict checks.
+
+From a checkout, list the editable examples and inspect their preset parameters.
+
+```sh
+ls examples/bundles
+rdt preset list
+rdt preset show grafana
+rdt preset show kafka
+```
+
+Copy an example to your project, then preview and apply it.
+
+```sh
+cp /path/to/RDT-GO/examples/bundles/prometheus-grafana.yaml bundle.yaml
+rdt --json add --bundle bundle.yaml -f compose.yaml --dry-run
+rdt add --bundle bundle.yaml -f compose.yaml
+```
+
+To add to an existing base using an override, pass
+`--base compose.yaml -f compose.override.yaml` on both invocations. Use
+`--preset-dir` to select a local catalog.
+
+## Customize a bundle
+
+Keep `format_version: 1` and list the preset IDs under `presets` in the
+order you want them added. Each ID can appear once. Set overrides in the
+optional `params` mapping for each item. Use YAML strings, integers, and
+booleans that match the parameter types shown by `rdt preset show`. Quote a
+numeric-looking value when the parameter expects a string. Omitted
+parameters use the preset's defaults. A bundle contains one YAML document
+and can be up to 64 KiB.
+
+- Grafana uses a Prometheus datasource at `http://prometheus:9090` on the
+  Compose network. Grafana is published at `http://127.0.0.1:3000`.
+  [Prometheus and Grafana bundle](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/bundles/prometheus-grafana.yaml)
+- Kafka UI uses the broker's internal listener. If you change Kafka's
+  `internal_port`, update the port in `bootstrap_servers` to match.
+  Kafka UI is published at `http://127.0.0.1:8090`.
+  [Kafka and Kafka UI bundle](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/bundles/kafka-ui.yaml)
+
+Published port overrides change the port on your host. Services on the
+Compose network continue to use their internal port and service name.
+Use `rdt add --bundle bundle.yaml --auto-port --dry-run` to preview replacements
+for conflicting default ports on supported presets. An explicit `params.port`
+is preserved, and a known conflict for it fails the plan.
+
+## Environment variables and validation
+
+Use Compose variable expressions in string overrides that render into Compose
+values. For example, set the Prometheus `image` parameter to
+`'prom/prometheus:${PROMETHEUS_TAG:?set PROMETHEUS_TAG}'`. Docker Compose resolves these expressions when loading the project.
+The Grafana preset already uses Compose references for `GRAFANA_USER` and
+`GRAFANA_PASSWORD`. Supply them through your environment or a local, untracked
+`.env` file before starting the services. Run
+`rdt compose env -f compose.yaml` to see which variables the generated Compose
+file requires.
+
+RDT checks every item and validates Compose references and startup dependencies
+against the merged files before writing. Select self-contained Compose files
+because bundle reference validation requires Compose files without `include` or `extends`.
+Run `rdt compose check -f compose.yaml` with the environment set to validate the
+resolved project before launch.

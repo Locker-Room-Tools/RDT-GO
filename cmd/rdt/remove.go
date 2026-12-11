@@ -69,6 +69,9 @@ func (r removeResult) writeText(out io.Writer) error {
 		fmt.Fprintf(&text, "Warning: these services still declare depends_on for %q: %s.\n",
 			r.Service, strings.Join(r.Dependents, ", "))
 	}
+	if r.Status == add.Applied && !r.ServicePresent {
+		text.WriteString("For manual cleanup review, run rdt compose cleanup-preview with one -f per project Compose file, in merge order.\n")
+	}
 	text.WriteString(r.Diff)
 	_, err := out.Write(text.Bytes())
 	return err

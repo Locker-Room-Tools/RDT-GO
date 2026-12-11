@@ -128,6 +128,32 @@ rdt.exe preset list
 
 To keep the PATH entry in new terminals, add `%LOCALAPPDATA%\RDT\bin` to your user `Path` under **Edit environment variables for your account**, then open a new terminal.
 
+## Enable shell completion
+
+Run the command for your shell after adding `rdt` to your PATH.
+
+```bash
+# Bash
+rdt completion bash > "$HOME/.rdt-completion.bash"
+source "$HOME/.rdt-completion.bash"
+```
+
+```zsh
+# Zsh
+autoload -Uz compinit && compinit
+source <(rdt completion zsh)
+```
+
+```fish
+rdt completion fish | source
+```
+
+```powershell
+rdt completion powershell | Out-String | Invoke-Expression
+```
+
+To load completions in new sessions, add the Bash `source` line or the commands for your shell to its startup file. To complete a preset from a local catalog, type `rdt add  --preset-dir ./presets`, put the cursor in the gap after `add`, and press Tab.
+
 ## Update a portable installation
 
 If you installed an earlier release, download and verify v0.3.0 and replace the installed binaries once using the manual steps above. This release adds the update command for future portable upgrades.

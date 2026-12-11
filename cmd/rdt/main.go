@@ -16,22 +16,29 @@ import (
 
 const usage = `Usage:
   rdt
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--dry-run] [--show-launch-command]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--auto-port] [--dry-run] [--show-launch-command]
                    [--healthcheck-interval <duration>] [--healthcheck-timeout <duration>] [--healthcheck-start-period <duration>] [--healthcheck-start-interval <duration>] [--healthcheck-retries <count>]
                    [--depends-on <service>[=<condition>]]...
+  rdt add <preset> <preset>... [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
+  rdt add --bundle <file> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
+  rdt history [-f <compose-file>]
+  rdt undo [-f <compose-file>] [--dry-run]
   rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
+  rdt compose lint -f <compose-file> [-f <override-file>]...
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose cleanup-preview -f <compose-file> [-f <override-file>]...
   rdt compose env -f <compose-file> [-f <override-file>]... [--write-example | --generate <variable> ...]
+  rdt compose image-updates -f <compose-file>
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
   rdt update [--check | --yes]
+  rdt completion <bash|zsh|fish|powershell>
   rdt --version
   rdt --json <command> ...`
 
@@ -58,6 +65,12 @@ func run(args []string, input io.Reader, out io.Writer) error {
 	if jsonMode {
 		args = args[1:]
 	}
+	if len(args) > 0 && (args[0] == "completion" || args[0] == "__complete") {
+		if jsonMode {
+			return writeJSONResponse(out, nil, invalidArguments("completion uses shell output"))
+		}
+		return runCompletion(args[0], args[1:], input, out)
+	}
 
 	if len(args) > 0 && args[0] == "wizard" {
 		if jsonMode {
@@ -71,8 +84,9 @@ func run(args []string, input io.Reader, out io.Writer) error {
 		return writeJSONResponse(out, result, err)
 	}
 	if err != nil {
-		if diagnostics, ok := result.(composeDiagnostics); ok {
-			return errors.Join(err, diagnostics.writeText(out))
+		switch result.(type) {
+		case composeDiagnostics, composeLintResult:
+			return errors.Join(err, result.writeText(out))
 		}
 		return err
 	}
@@ -92,6 +106,13 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return runRemove(args[1:])
 	}
 
+	if len(args) > 0 && args[0] == "history" {
+		return runHistory(args[1:])
+	}
+	if len(args) > 0 && args[0] == "undo" {
+		return runUndo(args[1:])
+	}
+
 	if len(args) > 0 && args[0] == "uninstall" {
 		return runUninstall(args[1:])
 	}
@@ -103,8 +124,12 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	if len(args) > 1 && args[0] == "preset" {
 		switch args[1] {
 		case "list", "show":
-			return runPresetDiscovery(args[1:], jsonMode)
+			return runPresetDiscovery(args[1:])
 		}
+	}
+
+	if len(args) > 1 && args[0] == "add" && (args[1] == "--bundle" || strings.HasPrefix(args[1], "--bundle=")) {
+		return runBundle(args[1:], jsonMode)
 	}
 
 	command := "add"
@@ -187,6 +212,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		flags.Func("data-bind", "bind a host path to the preset data directory", setMount(add.BindMount))
 		flags.BoolVar(&listNetworks, "list-networks", false, "list the declared Compose network keys")
 		flags.BoolVar(&dryRun, "dry-run", false, "show the proposed diff")
+		flags.BoolVar(&options.AutoPort, "auto-port", false, "choose available replacements for conflicting default host ports")
 		flags.BoolVar(&showLaunchCommand, "show-launch-command", false, "print Docker Compose startup commands after applying")
 	}
 
@@ -202,7 +228,13 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return nil
 	})
 
-	if err := flags.Parse(args[2:]); err != nil {
+	flagStart := 2
+	if command == "add" {
+		for flagStart < len(args) && !strings.HasPrefix(args[flagStart], "-") {
+			flagStart++
+		}
+	}
+	if err := flags.Parse(args[flagStart:]); err != nil {
 		if argumentErr != nil {
 			return nil, argumentErr
 		}
@@ -213,6 +245,22 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	}
 	if flags.NArg() != 0 {
 		return nil, invalidArguments("unexpected positional arguments. " + usage)
+	}
+	batch := flagStart > 2
+	if batch {
+		var unsupported string
+		flags.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "preset-dir", "f", "base", "auto-port", "dry-run", "show-launch-command":
+			default:
+				if unsupported == "" {
+					unsupported = f.Name
+				}
+			}
+		})
+		if unsupported != "" {
+			return nil, invalidArguments("--" + unsupported + " requires a single preset")
+		}
 	}
 
 	if listNetworks && showLaunchCommand {
@@ -253,7 +301,17 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return validationResult{Preset: args[1], Valid: true}, nil
 	}
 
-	change, err := add.Run(paths, args[1], *presetDir, overrides, options, dryRun)
+	var change add.ChangeResult
+	var err error
+	if batch {
+		requests := make([]add.PresetRequest, 0, flagStart-1)
+		for _, id := range args[1:flagStart] {
+			requests = append(requests, add.PresetRequest{ID: id, AutoPort: options.AutoPort})
+		}
+		change, err = add.RunBatch(paths, *presetDir, requests, dryRun)
+	} else {
+		change, err = add.Run(paths, args[1], *presetDir, overrides, options, dryRun)
+	}
 	if showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {
 		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil
 	}

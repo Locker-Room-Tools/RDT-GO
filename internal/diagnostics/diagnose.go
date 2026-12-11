@@ -1,4 +1,5 @@
-package add
+// Package diagnostics checks Compose configuration and runtime readiness.
+package diagnostics
 
 import (
 	"context"
@@ -12,15 +13,17 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"rdt/internal/projecterror"
 )
 
 type DiagnosticStatus string
 
 const (
-	DiagnosticPassed  DiagnosticStatus = "passed"
-	DiagnosticFailed  DiagnosticStatus = "failed"
-	DiagnosticSkipped DiagnosticStatus = "skipped"
-	DiagnosticFailure FailureKind      = "diagnostics_failed"
+	DiagnosticPassed  DiagnosticStatus  = "passed"
+	DiagnosticFailed  DiagnosticStatus  = "failed"
+	DiagnosticSkipped DiagnosticStatus  = "skipped"
+	DiagnosticFailure projecterror.Kind = "diagnostics_failed"
 )
 
 // DiagnosticCheck reports readiness without displaying resolved Compose values.
@@ -42,10 +45,10 @@ type diagnosticService struct {
 // DiagnoseCompose checks Docker and the local inputs needed to start a Compose project.
 func DiagnoseCompose(ctx context.Context, files []string, envFile string) ([]DiagnosticCheck, error) {
 	if len(files) == 0 || slices.Contains(files, "") {
-		return nil, &Failure{Kind: InputFailure, Err: errors.New("compose diagnose requires one or more non-empty -f paths")}
+		return nil, &projecterror.Error{Kind: projecterror.InvalidArguments, Err: errors.New("compose diagnose requires one or more non-empty -f paths")}
 	}
 	docker, _ := exec.LookPath("docker")
-	daemon := diagnoseDaemon(ctx, docker)
+	daemon := diagnoseDaemon(ctx, docker, "")
 	model, modelCheck := loadDiagnosticModel(ctx, docker, files, envFile)
 	checks := []DiagnosticCheck{daemon, modelCheck}
 	if modelCheck.Status != DiagnosticPassed {
@@ -58,20 +61,27 @@ func DiagnoseCompose(ctx context.Context, files []string, envFile string) ([]Dia
 	}
 	for _, check := range checks {
 		if check.Status == DiagnosticFailed {
-			return checks, &Failure{Kind: DiagnosticFailure, Err: errors.New("one or more project diagnostics failed")}
+			return checks, &projecterror.Error{Kind: DiagnosticFailure, Err: errors.New("one or more project diagnostics failed")}
 		}
 	}
 	return checks, nil
 }
 
-func diagnoseDaemon(ctx context.Context, docker string) DiagnosticCheck {
+func diagnoseDaemon(ctx context.Context, docker, host string) DiagnosticCheck {
 	check := DiagnosticCheck{Name: "docker_daemon", Status: DiagnosticFailed, Message: "Docker CLI is unavailable."}
 	if docker == "" {
 		return check
 	}
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probe, docker, "info", "--format", "{{.ServerVersion}}")
+	args := []string{"info", "--format", "{{.ServerVersion}}"}
+	if host != "" {
+		args = append([]string{"--host", host}, args...)
+	}
+	cmd := exec.CommandContext(probe, docker, args...)
+	if host != "" {
+		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=")
+	}
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
 		check.Message = "Docker did not reach the daemon."
@@ -81,18 +91,35 @@ func diagnoseDaemon(ctx context.Context, docker string) DiagnosticCheck {
 	return check
 }
 
+// ProbeProjectDockerDaemon checks a local Docker endpoint without loading Compose.
+func ProbeProjectDockerDaemon(ctx context.Context) DiagnosticCheck {
+	check := DiagnosticCheck{Name: "docker_daemon", Status: DiagnosticSkipped, Message: "Docker CLI is unavailable."}
+	docker, err := exec.LookPath("docker")
+	if err != nil {
+		return check
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	host := LocalDockerEndpoint(probe, docker)
+	if host == "" {
+		check.Message = "A local Docker endpoint could not be verified."
+		return check
+	}
+	return diagnoseDaemon(probe, docker, host)
+}
+
 func loadDiagnosticModel(ctx context.Context, docker string, files []string, envFile string) (map[string]diagnosticService, DiagnosticCheck) {
 	check := DiagnosticCheck{Name: "compose_model", Status: DiagnosticFailed}
 	var args []string
 	for i, path := range files {
-		if !isRegularFile(path) {
+		if !IsRegularFile(path) {
 			check.Message = fmt.Sprintf("Compose input %d must be a readable local regular file.", i+1)
 			return nil, check
 		}
 		args = append(args, "--file="+path)
 	}
 	if envFile != "" {
-		if !isRegularFile(envFile) {
+		if !IsRegularFile(envFile) {
 			check.Message = "The environment input must be a readable local regular file."
 			return nil, check
 		}
@@ -135,7 +162,8 @@ func diagnoseBindMounts(services map[string]diagnosticService) DiagnosticCheck {
 	return check
 }
 
-func isLocalDockerEndpoint(ctx context.Context, docker string) bool {
+// LocalDockerEndpoint returns the selected endpoint when it uses a local socket.
+func LocalDockerEndpoint(ctx context.Context, docker string) string {
 	host := ""
 	if os.Getenv("DOCKER_CONTEXT") == "" {
 		host = os.Getenv("DOCKER_HOST")
@@ -148,9 +176,12 @@ func isLocalDockerEndpoint(ctx context.Context, docker string) bool {
 		cmd.Stderr = io.Discard
 		data, err := cmd.Output()
 		if err != nil {
-			return false
+			return ""
 		}
 		host = strings.TrimSpace(string(data))
 	}
-	return strings.HasPrefix(host, "unix://") || strings.HasPrefix(host, "npipe:////./")
+	if strings.HasPrefix(host, "unix://") || strings.HasPrefix(host, "npipe:////./") {
+		return host
+	}
+	return ""
 }

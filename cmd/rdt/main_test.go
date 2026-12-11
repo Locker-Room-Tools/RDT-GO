@@ -51,7 +51,12 @@ func TestRun(t *testing.T) {
 		{"unknown command", []string{"list"}, "Usage:"},
 		{"unknown flag", []string{"add", "postgres", "--unknown"}, "invalid add flags"},
 		{"malformed override", []string{"add", "postgres", "--set", "do-not-log"}, "--set expects key=value"},
-		{"positional argument", []string{"add", "postgres", "extra"}, "Usage:"},
+		{"positional argument after flags", []string{"add", "postgres", "--dry-run", "extra"}, "unexpected positional arguments"},
+		{"unknown second preset", []string{"add", "postgres", "extra", "--dry-run"}, "preset \"extra\""},
+		{"batch rejects set", []string{"add", "redis", "postgres", "--set", "port=do-not-log"}, "--set requires a single preset"},
+		{"batch rejects explicit empty network", []string{"add", "redis", "postgres", "--network="}, "--network requires a single preset"},
+		{"batch rejects parameter stdin", []string{"add", "redis", "postgres", "--params-stdin"}, "--params-stdin requires a single preset"},
+		{"batch rejects list networks", []string{"add", "redis", "postgres", "--list-networks"}, "--list-networks requires a single preset"},
 		{"valid add", []string{"add", "postgres", "--dry-run", "--set", "port=5433", "--set", "image=postgres:16"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

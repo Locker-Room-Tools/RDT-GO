@@ -6,29 +6,22 @@ import (
 	"os"
 	"path/filepath"
 
+	"rdt/internal/history"
 	"rdt/internal/preset"
+	"rdt/internal/projecterror"
 )
 
-// FailureKind identifies the operation stage that failed.
-type FailureKind string
+type FailureKind = projecterror.Kind
 
 const (
-	InputFailure   FailureKind = "invalid_arguments"
+	InputFailure               = projecterror.InvalidArguments
 	CatalogFailure FailureKind = "catalog_error"
 	PresetFailure  FailureKind = "preset_error"
 	ProjectFailure FailureKind = "project_error"
 	ApplyFailure   FailureKind = "apply_error"
 )
 
-// Failure preserves the original message and cause for callers.
-type Failure struct {
-	Kind FailureKind
-	Err  error
-}
-
-func (f *Failure) Error() string { return f.Err.Error() }
-
-func (f *Failure) Unwrap() error { return f.Err }
+type Failure = projecterror.Error
 
 // ChangeStatus identifies a plan or a committed project update.
 type ChangeStatus string
@@ -40,13 +33,15 @@ const (
 
 // ChangeResult describes the files affected by an operation.
 type ChangeResult struct {
-	Status     ChangeStatus `json:"status"`
-	ProjectDir string       `json:"project_dir"`
-	Files      []FileChange `json:"files"`
-	Diff       string       `json:"diff,omitempty"`
-	Network    string       `json:"network,omitempty"`
-	DataMount  *DataMount   `json:"data_mount,omitempty"`
-	PostAdd    string       `json:"-"`
+	Status       ChangeStatus  `json:"status"`
+	ProjectDir   string        `json:"project_dir"`
+	Files        []FileChange  `json:"files"`
+	Diff         string        `json:"diff,omitempty"`
+	Network      string        `json:"network,omitempty"`
+	DataMount    *DataMount    `json:"data_mount,omitempty"`
+	Ports        []PortMapping `json:"ports,omitempty"`
+	PortWarnings []string      `json:"port_warnings,omitempty"`
+	PostAdd      string        `json:"-"`
 }
 
 // FileChange identifies an affected file relative to the project directory.
@@ -55,7 +50,7 @@ type FileChange struct {
 	Action string `json:"action"`
 }
 
-func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, options Options, dryRun, secret bool, record cleanupRecord, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, options Options, dryRun, secret bool, confirm func(ChangeResult) (bool, error), operation history.Operation, records ...cleanupRecord) (ChangeResult, error) {
 	var diff bytes.Buffer
 	if dryRun || confirm != nil {
 		target := project.target
@@ -64,10 +59,11 @@ func finishChange(project composeProject, outputPath string, merged []byte, edit
 			writeDiff(&diff, file.Path, nil, []composeEdit{{data: file.Data}}, false, secret)
 		}
 	}
-	return finishProjectChange(project, outputPath, merged, files, options, dryRun, secret, diff.String(), record, confirm)
+	entry := historyEntry(operation, project.target, len(files)+1, edits)
+	return finishProjectChange(project, outputPath, merged, files, options, dryRun, secret, diff.String(), confirm, entry, records...)
 }
 
-func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, options Options, dryRun, secret bool, diff string, record cleanupRecord, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, options Options, dryRun, secret bool, diff string, confirm func(ChangeResult) (bool, error), entry history.Entry, records ...cleanupRecord) (ChangeResult, error) {
 	target := project.target
 	action := "create"
 	if target.info != nil {
@@ -80,6 +76,10 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 	}
 	if options.Mount.Kind != "" {
 		result.DataMount = &options.Mount
+	}
+	if options.portPlan != nil {
+		result.Ports = options.portPlan.mappings
+		result.PortWarnings = options.portPlan.warnings
 	}
 	result.Files = append(result.Files, FileChange{Path: target.name, Action: action})
 	for _, file := range files {
@@ -106,7 +106,12 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 		result.Status, result.Diff = "", ""
 	}
 
-	applied, err := apply(project.root, target, project.base, merged, files, secret, record)
+	if options.portPlan != nil {
+		if err := options.portPlan.recheck(); err != nil {
+			return result, &Failure{Kind: ApplyFailure, Err: err}
+		}
+	}
+	applied, err := apply(project.root, target, project.base, merged, files, secret, entry, 0, records...)
 	if applied {
 		result.Status = Applied
 	}
