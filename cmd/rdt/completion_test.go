@@ -117,6 +117,8 @@ func TestCompletionCandidates(t *testing.T) {
 		{"history subcommand", "1", []string{"sh", "history"}, []string{"show"}},
 		{"history show flag", "4", []string{"-f", "--json", "history", "show", "1"}, []string{"-f"}},
 		{"undo flag", "1", []string{"--dr", "undo"}, []string{"--dry-run"}},
+		{"doctor command", "1", []string{"doc", "--json"}, []string{"doctor"}},
+		{"doctor flag", "1", []string{"-f", "doctor"}, []string{"-f"}},
 		{"context flag", "2", []string{"--mem", "add", "redis"}, []string{"--memory"}},
 		{"auto-port flag", "2", []string{"--au", "add", "redis"}, []string{"--auto-port"}},
 		{"batch auto-port flag", "3", []string{"--au", "add", "redis", "postgres"}, []string{"--auto-port"}},
