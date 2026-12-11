@@ -35,6 +35,7 @@ const usage = `Usage:
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose cleanup-preview -f <compose-file> [-f <override-file>]...
   rdt compose env -f <compose-file> [-f <override-file>]... [--write-example | --generate <variable> ...]
+  rdt compose graph -f <compose-file> [-f <override-file>] [--format <text|mermaid>]
   rdt compose image-updates -f <compose-file>
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
   rdt update [--check | --yes]

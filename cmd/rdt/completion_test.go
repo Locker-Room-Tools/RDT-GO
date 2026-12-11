@@ -108,6 +108,8 @@ func TestCompletionCandidates(t *testing.T) {
 		want   []string
 	}{
 		{"command", "0", []string{"pre"}, []string{"preset"}},
+		{"compose graph subcommand", "1", []string{"gr", "compose"}, []string{"graph"}},
+		{"compose graph format flag", "4", []string{"--fo", "compose", "graph", "-f", "compose.yaml"}, []string{"--format"}},
 		{"compose subcommand", "1", []string{"cl", "compose"}, []string{"cleanup-preview"}},
 		{"json command", "1", []string{"pre", "--json"}, []string{"preset"}},
 		{"history command", "1", []string{"his", "--json"}, []string{"history"}},
