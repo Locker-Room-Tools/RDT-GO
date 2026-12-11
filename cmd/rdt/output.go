@@ -88,6 +88,11 @@ type changeResult struct {
 }
 
 func (r changeResult) writeText(out io.Writer) error {
+	if report := portReport(r.ChangeResult); report != "" {
+		if _, err := io.WriteString(out, report); err != nil {
+			return err
+		}
+	}
 	if r.Status == add.Applied {
 		if r.PostAdd != "" {
 			if _, err := fmt.Fprintln(out, r.PostAdd); err != nil {

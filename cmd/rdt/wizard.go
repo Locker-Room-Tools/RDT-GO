@@ -297,6 +297,18 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 			advanced = answer == "a"
 			return answer == "y" || answer == "yes", nil
 		})
+		var conflict *add.PortConflict
+		if errors.As(err, &conflict) {
+			port, err := wizardPort(conflict, out, read)
+			if errors.Is(err, io.EOF) {
+				return wizardCanceled(out)
+			}
+			if err != nil {
+				return err
+			}
+			options.PortChoice = &port
+			continue
+		}
 		if err != nil {
 			return err
 		}

@@ -48,6 +48,12 @@ Batch commands use each preset's default parameters. Use `--preset-dir` to selec
 
 RDT checks for conflicting service names, resource keys, and companion paths before writing. It compares fixed TCP and UDP host port bindings within the batch and against literal bindings it can resolve from the selected Compose files.
 
+Use `rdt add postgres --auto-port --dry-run` to preview a different host port when the preset's default is occupied. The wizard and terminal UI offer a verified alternate, manual entry, or disabling publication where the preset supports it. Canceling leaves the project untouched. `--auto-port` works with single presets, multiple presets, and bundles. An explicit `port` supplied with `--set`, `--params-stdin`, or bundle parameters is kept, and a known conflict for that port is reported as an error. Add behavior without the flag stays the same.
+
+Port selection supports built-in presets with one fixed TCP or UDP publication controlled by the `port` parameter. Local catalogs, ranges, dynamic publications, and configurations such as Caddy with a domain or Traefik HTTPS are outside port selection. RDT checks literal reservations in the selected Compose files and earlier presets in the batch. It searches up to 100 ports on either side within the preset's bounds, preserving the bind address, protocol, and container port. Remote or unconfirmed Docker contexts skip machine probes and provide no verified alternate. A manual port can still be checked against project reservations.
+
+Previews and apply results show the selected mapping and any changed or disabled publication. RDT repeats local probes before applying and stops if a verified port becomes unavailable. These probes release each port immediately. Docker can still encounter a conflict at startup.
+
 ## Start the Compose project
 
 Ask for launch commands when applying an addition.
