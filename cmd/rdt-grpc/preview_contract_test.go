@@ -115,6 +115,9 @@ func TestPreviewContracts(t *testing.T) {
 				bundle:       "format_version: 1\npresets: [{id: private, params: {count: 9007199254740993, token: " + inputCanary + "}}, {id: worker}]",
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.dev.yaml", Action: "update"}, {Path: "custom/config.txt", Action: "create"}}},
 				diffContains: []string{"+++ b/compose.dev.yaml", "+[redacted]", "+++ b/custom/config.txt\n@@ -0,0 +1,1 @@\n+[redacted]"}},
+			{name: "stack malformed YAML does not reveal the input", tool: "stack_preview",
+				bundle:   "format_version: 1\npresets: [{id: private, params: {token: *" + inputCanary + "}}]",
+				cliError: "invalid_arguments", errorContains: "invalid bundle YAML"},
 			{name: "stack invalid later preset", tool: "stack_preview",
 				bundle:   "format_version: 1\npresets: [{id: private, params: {count: 9007199254740993}}, {id: worker, params: {unknown: true}}]",
 				cliError: "preset_error", errorContains: "unknown parameter"},
@@ -386,8 +389,12 @@ func callContractCLI(t *testing.T, binary, project, catalog string, fixture prev
 		t.Fatalf("invalid CLI v1 response %q: %v (command error: %v)", data, decodeErr, err)
 	}
 	if fixture.cliError != "" {
+		exitCode := 1
+		if fixture.cliError == "invalid_arguments" {
+			exitCode = 2
+		}
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 1 || output.OK || output.Error == nil ||
+		if !errors.As(err, &exit) || exit.ExitCode() != exitCode || output.OK || output.Error == nil ||
 			output.Error.Code != fixture.cliError || !strings.Contains(output.Error.Message, fixture.errorContains) {
 			t.Fatalf("expected %s, got %s (%v)", fixture.cliError, data, err)
 		}
