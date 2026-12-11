@@ -88,6 +88,21 @@ rdt compose override app --base compose.yaml -f compose.prod.yaml \
   --image nginx:stable-alpine --replace --dry-run
 ```
 
+## Preview image tag updates
+
+```sh
+rdt compose image-updates -f compose.yaml
+rdt --json compose image-updates -f compose.yaml
+```
+
+The check reads literal image references from one Compose file and retrieves tag metadata. It leaves environment variables, includes, and external service definitions unresolved. Each proposal includes an `rdt compose override --dry-run` command that previews the diff for a separate `.image-updates.yaml` override path.
+
+Automatic lookups cover a local allowlist of 25 public Docker Official Images, including NGINX, PostgreSQL, Redis, MySQL, and MariaDB. Direct anonymous HTTPS requests send only those public repository names to Docker Hub. The command reports a reason when it skips an unsupported registry or repository, a digest pin, or an ambiguous tag such as `latest`, a major-only tag, a prerelease, or a variant suffix. It compares numeric tags at the same precision (`major.minor` or `major.minor.patch`), preserves an optional `v` prefix, and stays within the current major version.
+
+The check reads up to three pages per repository and 18 pages in total, with a 12-second network deadline. A bounded search can miss tags. If Docker Hub rate limits the check, RDT stops making requests and reports the affected lookups. JSON reports a status and any applicable reason for each service.
+
+Review the suggested diff and the upstream release notes before applying an override. For stateful services, verify compatibility with the data on disk and plan for any migration, backup, and rollback.
+
 ## Add a preset interactively
 
 Run `rdt` from your project directory in a terminal to open the preset catalog and see the Compose target. Use the arrow keys to select a preset and press Enter to open it. Press Ctrl+O in the catalog to select a local preset directory. Submit a blank directory to return to the built-in catalog.
