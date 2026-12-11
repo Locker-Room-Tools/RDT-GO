@@ -35,7 +35,7 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 
 | Command | Result fields |
 | --- | --- |
-| `preset list` | `presets` is an alphabetical array of IDs. |
+| `preset list` | `presets` is an alphabetical array of IDs. With `--details`, `details` contains one object per preset in the same order, with string fields `id`, `category`, `image`, `ports`, and `healthcheck`. Metadata that cannot be shown is `unavailable`. |
 | `preset show` | `preset` and `parameters`. Each parameter has `name`, `type`, `required`, `secret`, and `has_default`. Public declared defaults have a typed `default`. Public integer bounds appear as `min` and `max` when declared. |
 | `preset validate` | `preset` and `valid: true`. |
 | `compose check` | `valid` is true on success and false on a failed check. Missing-variable errors add a sorted `missing_variables` array. |

@@ -104,7 +104,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	if len(args) > 1 && args[0] == "preset" {
 		switch args[1] {
 		case "list", "show":
-			return runPresetDiscovery(args[1:], jsonMode)
+			return runPresetDiscovery(args[1:])
 		}
 	}
 
