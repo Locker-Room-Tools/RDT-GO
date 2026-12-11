@@ -35,6 +35,7 @@ const usage = `Usage:
   rdt compose image-updates -f <compose-file>
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
   rdt update [--check | --yes]
+  rdt completion <bash|zsh|fish|powershell>
   rdt --version
   rdt --json <command> ...`
 
@@ -60,6 +61,12 @@ func run(args []string, input io.Reader, out io.Writer) error {
 	jsonMode := len(args) > 0 && args[0] == "--json"
 	if jsonMode {
 		args = args[1:]
+	}
+	if len(args) > 0 && (args[0] == "completion" || args[0] == "__complete") {
+		if jsonMode {
+			return writeJSONResponse(out, nil, invalidArguments("completion uses shell output"))
+		}
+		return runCompletion(args[0], args[1:], input, out)
 	}
 
 	if len(args) > 0 && args[0] == "wizard" {
