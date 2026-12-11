@@ -138,7 +138,11 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	change, err := finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, confirm)
+	record, err := trackGeneratedFiles(project, result.Compose, result.Files)
+	if err != nil {
+		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
+	}
+	change, err := finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, record, confirm)
 	if err == nil && change.Status == Applied {
 		change.PostAdd = loaded.PostAdd()
 	}
