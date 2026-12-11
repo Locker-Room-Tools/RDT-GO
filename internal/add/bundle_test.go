@@ -152,7 +152,16 @@ func TestBundlePreflightRejectsInvalidLaterPreset(t *testing.T) {
 func TestBundleResolvesDependencyAcrossSelectedFiles(t *testing.T) {
 	dir, catalog := t.TempDir(), t.TempDir()
 	base := filepath.Join(dir, "base.yaml")
-	writeFixture(t, base, "services: {db: {image: alpine}}\n")
+	writeFixture(t, base, `services:
+  db:
+    image: alpine
+    ports:
+      - "${HTTP_PORT:?set HTTP_PORT}:80"
+      - {published: "${HTTPS_PORT:?set HTTPS_PORT}", target: 443}
+    read_only: "${READ_ONLY:?set READ_ONLY}"
+    env_file: [nonexistent.env]
+    label_file: [nonexistent.labels]
+`)
 	writeBatchPreset(t, catalog, "cache", "cache", "", "", "cache/file.txt", "cache")
 	writeBatchPreset(t, catalog, "app", "app", "    depends_on: [db, cache]\n", "", "app/file.txt", "app")
 	requests, err := ParseBundle(strings.NewReader("format_version: 1\npresets: [{id: cache}, {id: app}]"))

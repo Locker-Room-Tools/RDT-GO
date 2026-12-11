@@ -134,17 +134,38 @@ func (project composeProject) checkBundleReferences(merged []byte) error {
 	if model["include"] != nil {
 		return errors.New("bundles require Compose files without include")
 	}
+	referenceServices := make(map[string]any)
 	services, _ := model["services"].(map[string]any)
-	for _, definition := range services {
+	for name, definition := range services {
 		service, _ := definition.(map[string]any)
 		if service["extends"] != nil {
 			return errors.New("bundles require Compose services without extends")
 		}
+
+		// Decode only reference fields so unresolved scalars such as published ports stay opaque.
+		references := map[string]any{"image": "scratch"}
+		for _, key := range []string{"depends_on", "networks", "network_mode", "volumes", "secrets", "configs", "models"} {
+			if value, ok := service[key]; ok {
+				references[key] = value
+			}
+		}
+		if build, ok := service["build"].(map[string]any); ok {
+			references["build"] = map[string]any{"additional_contexts": build["additional_contexts"], "secrets": build["secrets"]}
+		}
+		referenceServices[name] = references
 	}
-	// The model is loaded from the project snapshots with interpolation and external file resolution disabled.
-	options := &loader.Options{SkipResolveEnvironment: true, SkipResolveLabels: true, Profiles: []string{"*"}}
+	referenceModel := map[string]any{"services": referenceServices}
+	for _, key := range []string{"networks", "volumes", "secrets", "configs", "models"} {
+		definitions, _ := model[key].(map[string]any)
+		resources := make(map[string]any, len(definitions))
+		for name := range definitions {
+			resources[name] = map[string]any{"external": true}
+		}
+		referenceModel[key] = resources
+	}
+	options := &loader.Options{SkipResolveEnvironment: true, SkipResolveLabels: true}
 	options.SetProjectName("rdt", true)
-	if _, err := loader.ModelToProject(model, options, types.ConfigDetails{}); err != nil {
+	if _, err := loader.ModelToProject(referenceModel, options, types.ConfigDetails{}); err != nil {
 		return fmt.Errorf("validate bundle Compose references: %w", err)
 	}
 	return nil
