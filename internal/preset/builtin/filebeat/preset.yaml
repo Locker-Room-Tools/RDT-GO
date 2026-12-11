@@ -24,6 +24,11 @@ parameters:
   logs_dir:
     type: string
     default: "filebeat/logs"
+  input_glob:
+    type: string
+    default: "/var/log/rdt/*.log"
+  kibana_host:
+    type: string
 files:
   config:
     source: filebeat.yml.tmpl

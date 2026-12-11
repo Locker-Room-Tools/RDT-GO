@@ -1,13 +1,18 @@
+{{- if not .Params.input_glob }}{{ rejectParam "input_glob" }}{{ end -}}
 http.enabled: true
 http.host: 0.0.0.0
 filebeat.inputs:
   - type: filestream
     id: rdt
-    paths: [/var/log/rdt/*.log]
+    paths: [{{ .Params.input_glob | quote }}]
     prospector.scanner.fingerprint:
       enabled: true
       length: 64
     file_identity.fingerprint: ~
+{{- if .Params.kibana_host }}
+setup.kibana:
+  host: {{ .Params.kibana_host | quote }}
+{{- end }}
 {{- if .Params.logstash_address }}
 output.logstash:
   hosts: [{{ .Params.logstash_address | quote }}]

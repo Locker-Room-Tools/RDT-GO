@@ -99,6 +99,15 @@ Pass credentials through the Compose environment. Bootstrap credentials apply to
 - Filebeat reads `*.log` from `logs_dir` and defaults to console output. Set `logstash_address=logstash:5044` or `elasticsearch_url=http://elasticsearch:9200`. Logstash takes precedence if both are set. Direct Elasticsearch output requires `FILEBEAT_ELASTICSEARCH_USER` and `FILEBEAT_ELASTICSEARCH_PASSWORD`. The generated development setup mounts its own config read-only and lets Filebeat load it with the generating user's file ownership.
 - Default SQL Server and Oracle XE images target Linux x86-64. An Oracle Free image on ARM64 uses different service names and requires compatible client settings. [SQL Server container support](https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-docker-container-deployment?view=sql-server-ver16), [Oracle XE image support](https://github.com/gvenzl/oci-oracle-xe#oracle-xe-on-apple-m-chips).
 
+Use `input_glob` for one path pattern inside the Filebeat container. RDT mounts `logs_dir` at `/var/log/rdt`, so `/var/log/rdt/app/*.json` selects JSON files under the host directory's `app` subdirectory. Quote the pattern in the shell.
+
+```sh
+rdt add filebeat --set 'input_glob=/var/log/rdt/app/*.json' \
+  --set kibana_host=http://kibana:5601 --dry-run
+```
+
+Set `kibana_host` to configure the Kibana endpoint used by Filebeat setup. Use `logstash_address` or `elasticsearch_url` to select the event destination. [Filebeat Kibana endpoint](https://www.elastic.co/docs/reference/beats/filebeat/setup-kibana-endpoint)
+
 Try Traefik with the Nginx SPA in a new project.
 
 ```sh
