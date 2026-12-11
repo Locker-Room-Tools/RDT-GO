@@ -220,7 +220,7 @@ func TestRunRejectsInvalidDataMount(t *testing.T) {
 		{"postgres", []string{"--data-bind", "\x1b"}, "requires a non-empty host path"},
 		{"postgres", []string{"--data-bind", ""}, "requires a non-empty host path"},
 		{"redis", []string{"--data-bind", "./data", "--data-volume", "cache"}, "cannot be combined"},
-		{"mysql", []string{"--data-volume", "db"}, "only be selected for the built-in"},
+		{"caddy", []string{"--data-volume", "db"}, "only be selected for the built-in"},
 	} {
 		target := filepath.Join(t.TempDir(), "compose.yaml")
 		args := append([]string{"add", tc.preset, "-f", target}, tc.flags...)
@@ -291,5 +291,102 @@ func TestServiceTUIDataMount(t *testing.T) {
 	written, err := os.ReadFile("compose.yaml")
 	if err != nil || !strings.Contains(string(written), "source: cache") || !strings.Contains(string(written), "postgres-data:/var/lib/postgresql/data") {
 		t.Fatalf("consecutive applies = %q, %v", written, err)
+	}
+}
+
+func TestExtendedDataTargets(t *testing.T) {
+	if exec.CommandContext(t.Context(), "docker", "compose", "version").Run() != nil {
+		t.Skip("Docker Compose unavailable")
+	}
+	targets := map[string]string{
+		"mysql": "/var/lib/mysql", "mariadb": "/var/lib/mysql", "mongodb": "/data/db", "valkey": "/data",
+		"mssql": "/var/opt/mssql", "oracle": "/opt/oracle/oradata", "cassandra": "/var/lib/cassandra",
+		"elasticsearch": "/usr/share/elasticsearch/data", "opensearch": "/usr/share/opensearch/data",
+		"kafka": "/var/lib/kafka/data", "grafana": "/var/lib/grafana", "seq": "/data", "influxdb": "/var/lib/influxdb2",
+		"zookeeper": "/data", "prometheus": "/prometheus", "rabbitmq": "/var/lib/rabbitmq",
+	}
+	for _, flag := range []string{"", "--data-volume", "--data-bind"} {
+		t.Run("mount"+flag, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			const base = "services: {}\nvolumes:\n  existing: {external: true, name: original}\n"
+			writeTUIFile(t, "base.yaml", base)
+			for id, target := range targets {
+				args := []string{"add", id, "--base", "base.yaml", "-f", "override.yaml"}
+				if flag == "--data-volume" {
+					args = append(args, flag, "existing")
+				} else if flag != "" {
+					args = append(args, flag, "./cache/"+id)
+				}
+				var preview bytes.Buffer
+				if err := run(append(args, "--dry-run"), nil, &preview); err != nil || !strings.Contains(preview.String(), target) {
+					t.Fatalf("%s %v %s", id, err, &preview)
+				}
+				if err := run(args, nil, io.Discard); err != nil {
+					t.Fatalf("%s %v", id, err)
+				}
+			}
+			checkTUIFile(t, "base.yaml", base)
+			out, err := exec.CommandContext(t.Context(), "docker", "compose", "-p", "rdt-mounts", "-f", "base.yaml", "-f", "override.yaml", "config", "--no-interpolate", "--format", "json").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var model struct {
+				Services map[string]struct {
+					Volumes []struct {
+						Type, Source, Target string
+						ReadOnly             bool `json:"read_only"`
+					}
+				}
+				Volumes map[string]struct {
+					External bool
+					Name     string
+				}
+			}
+			if err := json.Unmarshal(out, &model); err != nil {
+				t.Fatal(err)
+			}
+			if v := model.Volumes["existing"]; !v.External || v.Name != "original" {
+				t.Fatal(v)
+			}
+			for id, target := range targets {
+				found := false
+				for _, mount := range model.Services[id].Volumes {
+					if mount.Target != target {
+						continue
+					}
+					found = true
+					switch flag {
+					case "--data-volume":
+						if mount.Type != "volume" || mount.Source != "existing" {
+							t.Fatal(id, mount)
+						}
+					case "--data-bind":
+						if mount.Type != "bind" || filepath.Base(mount.Source) != id {
+							t.Fatal(id, mount)
+						}
+					default:
+						if mount.Source != id+"-data" {
+							t.Fatal(id, mount)
+						}
+					}
+				}
+				if !found {
+					t.Errorf("%s missing %s", id, target)
+				}
+			}
+			for id, path := range map[string]string{"influxdb": "/etc/influxdb2", "zookeeper": "/datalog", "rabbitmq": "/etc/rabbitmq/conf.d/99-rdt.conf", "prometheus": "/etc/prometheus/prometheus.yml"} {
+				mounts := model.Services[id].Volumes
+				if len(mounts) != 2 || mounts[1].Target != path {
+					t.Fatalf("%s: %+v", id, mounts)
+				}
+				if id == "rabbitmq" || id == "prometheus" {
+					if !mounts[1].ReadOnly || mounts[1].Type != "bind" {
+						t.Fatal(mounts)
+					}
+				} else if _, ok := model.Volumes[mounts[1].Source]; !ok {
+					t.Fatal(mounts)
+				}
+			}
+		})
 	}
 }

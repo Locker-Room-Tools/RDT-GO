@@ -10,5 +10,14 @@ services:
       PGADMIN_DEFAULT_PASSWORD: '${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD}'
     volumes:
       - pgadmin-data:/var/lib/pgadmin
+    {{- if .Params.db_host }}
+    configs:
+      - source: pgadmin-servers
+        target: /pgadmin4/servers.json
+configs:
+  pgadmin-servers:
+    content: |
+      {"Servers":{"1":{"Name":{{ hostname "db_host" | quote }},"Group":"Servers","Host":{{ hostname "db_host" | quote }},"Port":{{ .Params.db_port }},"MaintenanceDB":"postgres","Username":{{ .Params.db_user | quote }},"SSLMode":"prefer"}}}
+{{- end }}
 volumes:
   pgadmin-data: {}

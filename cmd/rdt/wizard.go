@@ -43,7 +43,7 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 	if flags.NArg() != 0 {
 		return invalidArguments("unexpected positional arguments. " + usage)
 	}
-	if err := validateComposeFlags(flags, paths); err != nil {
+	if err := validateComposeFlags(flags, &paths); err != nil {
 		return err
 	}
 
@@ -52,7 +52,6 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 		return err
 	}
 	defer loaded.Close()
-	mapPrometheus := args[0] == "grafana" && *dir == ""
 
 	if file, ok := input.(*os.File); ok && term.IsTerminal(int(file.Fd())) {
 		fd := int(file.Fd())
@@ -64,11 +63,11 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 			err = errors.Join(err, term.Restore(fd, state))
 		}()
 
-		return configureTerminalPreset(paths, loaded, input, out, mapPrometheus)
+		return configureTerminalPreset(paths, loaded, input, out)
 	}
 
 	scanner := bufio.NewScanner(input)
-	return configurePreset(paths, loaded, out, mapPrometheus, func(prompt string, _ bool) (string, error) {
+	return configurePreset(paths, loaded, out, func(prompt string, _ bool) (string, error) {
 		if _, err := io.WriteString(out, prompt); err != nil {
 			return "", err
 		}
@@ -82,13 +81,13 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 	})
 }
 
-func configureTerminalPreset(paths add.ComposeFiles, loaded *preset.Loaded, input io.Reader, out io.Writer, mapPrometheus bool) error {
+func configureTerminalPreset(paths add.ComposeFiles, loaded *preset.Loaded, input io.Reader, out io.Writer) error {
 	terminal := term.NewTerminal(struct {
 		io.Reader
 		io.Writer
 	}{input, out}, "")
 	// Terminal.Write can redraw a partial password after an interrupted read.
-	return configurePreset(paths, loaded, rawTerminalOutput{out}, mapPrometheus, func(prompt string, secret bool) (string, error) {
+	return configurePreset(paths, loaded, rawTerminalOutput{out}, func(prompt string, secret bool) (string, error) {
 		var line string
 		var err error
 		if secret {
@@ -117,21 +116,81 @@ func (w rawTerminalOutput) Write(data []byte) (int, error) {
 
 const prometheusURLRequired = "Prometheus discovery is incomplete. Enter an explicit URL."
 
-func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Writer, mapPrometheus bool, read func(string, bool) (string, error)) error {
+func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Writer, read func(string, bool) (string, error)) error {
 	parameters, err := loaded.Describe()
 	if err != nil {
 		return err
 	}
 
+	var options add.Options
+	chooseNetwork := func() error {
+		var networks []string
+		if loaded.IsBuiltin() {
+			networks, err = add.DeclaredNetworks(paths)
+			if err != nil {
+				return err
+			}
+		}
+
+		if len(networks) != 0 {
+			if _, err := fmt.Fprintf(out, "Declared Compose networks %q\n", networks); err != nil {
+				return err
+			}
+			answer, err := read("Network (name or quoted entry, blank for preset default) ", false)
+			if errors.Is(err, io.EOF) {
+				return io.EOF
+			}
+			if err != nil {
+				return errors.New("cannot read the Compose network")
+			}
+			options.Network = answer
+			for _, name := range networks {
+				if strconv.Quote(name) == answer {
+					options.Network = name
+					break
+				}
+			}
+		}
+
+		return nil
+	}
+	mapPrometheus := loaded.IsBuiltin() && loaded.ID() == "grafana"
+	discover := loaded.IsBuiltin() && add.HasSuggestions(loaded.ID())
+	if discover {
+		if err := chooseNetwork(); err != nil {
+			if errors.Is(err, io.EOF) {
+				return wizardCanceled(out)
+			}
+			return err
+		}
+	}
 	overrides := make(map[string]any, len(parameters))
 	for _, p := range parameters {
 		var urls []string
 		var requireURL bool
 		prompt := parameterPrompt(p)
+		var suggestions []string
+		if discover && !mapPrometheus && !otherOutputSelected(loaded.ID(), p.Name, overrides) {
+			choices, discoveryErr := add.Suggestions(paths, loaded.ID(), p.Name, options.Network)
+			if discoveryErr != nil {
+				if _, err := fmt.Fprintf(out, "%s discovery warning (%v). Enter a manual value or keep the preset default.\n", p.Name, discoveryErr); err != nil {
+					return err
+				}
+			}
+			suggestions = choices
+			for i, value := range choices {
+				if _, err := fmt.Fprintf(out, "  @%d. %s\n", i+1, value); err != nil {
+					return err
+				}
+			}
+			if len(choices) > 0 {
+				prompt = "Choose @number or type a value. " + prompt
+			}
+		}
 		if mapPrometheus && p.Name == "prometheus_url" {
 			var discoveryErr error
-			urls, discoveryErr = add.PrometheusURLs(paths)
-			requireURL = errors.Is(discoveryErr, add.ErrIncompletePrometheusDiscovery)
+			urls, discoveryErr = add.Suggestions(paths, loaded.ID(), p.Name, options.Network)
+			requireURL = errors.Is(discoveryErr, add.ErrIncompleteDiscovery)
 			switch {
 			case requireURL:
 				prompt = "prometheus_url (" + prometheusURLRequired + ") "
@@ -157,6 +216,16 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 			}
 			if p.Type != "string" {
 				line = strings.TrimSpace(line)
+			}
+			if len(suggestions) > 0 && strings.HasPrefix(line, "@") {
+				index, err := strconv.Atoi(line[1:])
+				if err != nil || index < 1 || index > len(suggestions) {
+					if _, err := fmt.Fprintln(out, "Choose a listed @number or enter a manual value."); err != nil {
+						return err
+					}
+					continue
+				}
+				line = suggestions[index-1]
 			}
 			if requireURL && strings.TrimSpace(line) == "" {
 				continue
@@ -192,34 +261,14 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		}
 	}
 
-	var networks []string
-	if loaded.IsBuiltin() {
-		networks, err = add.DeclaredNetworks(paths)
-		if err != nil {
-			return err
-		}
-	}
-	var options add.Options
-	if len(networks) != 0 {
-		if _, err := fmt.Fprintf(out, "Declared Compose networks %q\n", networks); err != nil {
-			return err
-		}
-		answer, err := read("Network (name or quoted entry, blank for preset default) ", false)
-		if errors.Is(err, io.EOF) {
-			return wizardCanceled(out)
-		}
-		if err != nil {
-			return errors.New("cannot read the Compose network")
-		}
-		options.Network = answer
-		for _, name := range networks {
-			if strconv.Quote(name) == answer {
-				options.Network = name
-				break
+	if !discover {
+		if err := chooseNetwork(); err != nil {
+			if errors.Is(err, io.EOF) {
+				return wizardCanceled(out)
 			}
+			return err
 		}
 	}
-
 	if add.SupportsDataMount(loaded) {
 		mount, err := readWizardDataMount(read)
 		if errors.Is(err, io.EOF) {
@@ -231,31 +280,44 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		options.Mount = mount
 	}
 
-	result, err := add.RunConfirmed(paths, loaded, overrides, options, func(plan add.ChangeResult) (bool, error) {
-		if err := (changeResult{ChangeResult: plan}).writeText(out); err != nil {
-			return false, err
-		}
-		answer, err := read("Apply this plan? [y/N] ", false)
-		if errors.Is(err, io.EOF) {
-			return false, nil
-		}
+	for {
+		advanced := false
+		result, err := add.RunConfirmed(paths, loaded, overrides, options, func(plan add.ChangeResult) (bool, error) {
+			if err := (changeResult{ChangeResult: plan}).writeText(out); err != nil {
+				return false, err
+			}
+			answer, err := read("Apply this plan? [y/N/a for advanced settings and dependencies] ", false)
+			if errors.Is(err, io.EOF) {
+				return false, nil
+			}
+			if err != nil {
+				return false, errors.New("cannot read the wizard confirmation")
+			}
+			answer = strings.ToLower(strings.TrimSpace(answer))
+			advanced = answer == "a"
+			return answer == "y" || answer == "yes", nil
+		})
 		if err != nil {
-			return false, errors.New("cannot read the wizard confirmation")
+			return err
 		}
-		answer = strings.ToLower(strings.TrimSpace(answer))
-		return answer == "y" || answer == "yes", nil
-	})
-	if err != nil {
-		return err
-	}
-	if result.Status != add.Applied {
-		return wizardCanceled(out)
-	}
+		if advanced {
+			if err := wizardAdvanced(paths, loaded, overrides, &options, read); err != nil {
+				if errors.Is(err, io.EOF) {
+					return wizardCanceled(out)
+				}
+				return err
+			}
+			continue
+		}
+		if result.Status != add.Applied {
+			return wizardCanceled(out)
+		}
 
-	if _, err := fmt.Fprintln(out, "Applied the Compose plan."); err != nil {
-		return err
+		if _, err := fmt.Fprintln(out, "Applied the Compose plan."); err != nil {
+			return err
+		}
+		return (changeResult{ChangeResult: result}).writeText(out)
 	}
-	return (changeResult{ChangeResult: result}).writeText(out)
 }
 
 func readWizardDataMount(read func(string, bool) (string, error)) (add.DataMount, error) {
@@ -328,4 +390,21 @@ func wizardValue(loaded *preset.Loaded, p preset.ParameterInfo, line string) (pr
 	}
 	value := preset.TextValue(line)
 	return value, loaded.ValidateAnswer(p.Name, value)
+}
+
+func otherOutputSelected(id, key string, answers map[string]any) bool {
+	var other string
+	switch {
+	case id == "logstash" && key == "opensearch_url":
+		other = "elasticsearch_url"
+	case id == "logstash" && key == "elasticsearch_url":
+		other = "opensearch_url"
+	case id == "filebeat" && key == "elasticsearch_url":
+		other = "logstash_address"
+	case id == "filebeat" && key == "logstash_address":
+		other = "elasticsearch_url"
+	default:
+		return false
+	}
+	return answers[other] != nil && fmt.Sprint(answers[other]) != ""
 }

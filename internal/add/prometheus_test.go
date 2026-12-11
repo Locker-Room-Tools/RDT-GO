@@ -76,7 +76,7 @@ services:
 		if err := os.Symlink(original, link); err != nil {
 			t.Skipf("symlink unavailable: %v", err)
 		}
-		if got, err := PrometheusURLs(ComposeFiles{Output: link}); len(got) != 0 || err == nil || errors.Is(err, ErrIncompletePrometheusDiscovery) {
+		if got, err := PrometheusURLs(ComposeFiles{Output: link}); len(got) != 0 || err == nil || errors.Is(err, ErrIncompleteDiscovery) {
 			t.Fatalf("expected a project error for a symlink, got %v, %v", got, err)
 		}
 	})
@@ -102,7 +102,7 @@ func TestPrometheusURLsIncomplete(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "compose.yaml")
 			writeFixture(t, path, tc.compose)
 			got, err := PrometheusURLs(ComposeFiles{Output: path})
-			if len(got) != 0 || !errors.Is(err, ErrIncompletePrometheusDiscovery) {
+			if len(got) != 0 || !errors.Is(err, ErrIncompleteDiscovery) {
 				t.Fatalf("expected incomplete discovery with no candidates, got %v, %v", got, err)
 			}
 		})

@@ -1,13 +1,22 @@
 services:
   logstash:
+    {{- if and .Params.elasticsearch_url .Params.opensearch_url }}{{ rejectParam "opensearch_url" }}{{ end }}
+    {{- if and .Params.opensearch_url (eq .Params.image "docker.elastic.co/logstash/logstash:8.19.26") }}
+    image: "opensearchproject/logstash-oss-with-opensearch-output-plugin:8.9.0"
+    {{- else }}
     image: {{ .Params.image | quote }}
+    {{- end }}
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:5044" .Params.port | quote }}
     {{- end }}
     environment:
       LS_JAVA_OPTS: "-Xms512m -Xmx512m"
-      {{- if .Params.elasticsearch_url }}
+      {{- if .Params.opensearch_url }}
+      OPENSEARCH_URL: {{ .Params.opensearch_url | quote }}
+      OPENSEARCH_USER: ${LOGSTASH_OPENSEARCH_USER:?set LOGSTASH_OPENSEARCH_USER}
+      OPENSEARCH_PASSWORD: ${LOGSTASH_OPENSEARCH_PASSWORD:?set LOGSTASH_OPENSEARCH_PASSWORD}
+      {{- else if .Params.elasticsearch_url }}
       ELASTICSEARCH_URL: {{ .Params.elasticsearch_url | quote }}
       ELASTICSEARCH_USER: ${LOGSTASH_ELASTICSEARCH_USER:?set LOGSTASH_ELASTICSEARCH_USER}
       ELASTICSEARCH_PASSWORD: ${LOGSTASH_ELASTICSEARCH_PASSWORD:?set LOGSTASH_ELASTICSEARCH_PASSWORD}

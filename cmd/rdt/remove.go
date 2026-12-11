@@ -37,7 +37,7 @@ func runRemove(args []string) (commandResult, error) {
 	if flags.NArg() != 0 {
 		return nil, invalidArguments("unexpected positional arguments. " + usage)
 	}
-	if err := validateComposeFlags(flags, paths); err != nil {
+	if err := validateComposeFlags(flags, &paths); err != nil {
 		return nil, err
 	}
 

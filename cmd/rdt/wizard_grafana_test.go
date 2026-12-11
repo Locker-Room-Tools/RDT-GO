@@ -60,7 +60,7 @@ func TestWizardGrafanaMapping(t *testing.T) {
 			out := &grafanaWizardOutput{checkPreview: func(preview string) {
 				fixture.checkPreview(t, preview)
 			}}
-			if err := run(args, strings.NewReader("\n\n\n"+answer+"\n\ny\n"), out); err != nil {
+			if err := run(args, strings.NewReader("\n\n\n"+answer+"\n\n\ny\n"), out); err != nil {
 				t.Fatal(err)
 			}
 			if !out.previewed {
@@ -109,7 +109,7 @@ type grafanaWizardOutput struct {
 }
 
 func (out *grafanaWizardOutput) WriteString(s string) (int, error) {
-	if s == "Apply this plan? [y/N] " {
+	if strings.HasPrefix(s, "Apply this plan?") {
 		out.previewed = true
 		out.checkPreview(out.String())
 	}

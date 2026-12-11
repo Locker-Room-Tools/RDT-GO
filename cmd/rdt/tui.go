@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -24,6 +25,7 @@ func isTerminal(stream any) bool {
 type serviceTUI struct {
 	app          *tview.Application
 	vimKeys      bool
+	needsTarget  bool
 	paths        add.ComposeFiles
 	status       *tview.TextView
 	loaded       *preset.Loaded
@@ -43,7 +45,12 @@ func (ui *serviceTUI) run(out io.Writer) error {
 	}
 	ui.app.EnablePaste(true)
 	ui.vimKeys = os.Getenv("RDT_VIM_KEYS") == "1"
-	path, err := filepath.Abs(defaultComposePath)
+	target, targetErr := defaultTarget()
+	if targetErr != nil {
+		target = defaultComposePath
+	}
+	ui.needsTarget = targetErr != nil
+	path, err := filepath.Abs(target)
 	if err != nil {
 		return err
 	}
@@ -63,7 +70,11 @@ func (ui *serviceTUI) run(out io.Writer) error {
 }
 
 func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back func()) *tview.Flex {
-	header := tview.NewTextView().SetText(title + "\nCompose: " + ui.paths.Output)
+	target := ui.paths.Output
+	if ui.needsTarget {
+		target = "Select a Compose file before preview"
+	}
+	header := tview.NewTextView().SetText(title + "\nCompose: " + target)
 	ui.status = tview.NewTextView()
 	footer := tview.NewTextView().SetText(keys)
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).
@@ -257,20 +268,22 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 	ui.loaded = loaded
 
 	form := tview.NewForm().SetItemPadding(0)
-	var mount add.DataMount
+	var options add.Options
 	var prometheusField *tview.InputField
 	var prometheusIndex int
 	var prometheusDefault string
-	var prometheusURLs []string
+
 	var requireURL bool
 	var mappedPaths add.ComposeFiles
 	var explicitURL bool
-	showForm := func() {
-		if prometheusField != nil && mappedPaths != ui.paths {
+	var showForm func()
+	var submit func(bool)
+	showForm = func() {
+		if prometheusField != nil && !ui.needsTarget && mappedPaths != ui.paths {
 			mappedPaths = ui.paths
 			urls, err := add.PrometheusURLs(ui.paths)
-			prometheusURLs = urls
-			requireURL = errors.Is(err, add.ErrIncompletePrometheusDiscovery)
+
+			requireURL = errors.Is(err, add.ErrIncompleteDiscovery)
 			suggestion, placeholder := prometheusDefault, ""
 			switch {
 			case requireURL:
@@ -286,9 +299,17 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 				explicitURL = false
 			}
 		}
-		ui.showWithTarget(id+" · Parameters", "Tab/Shift+Tab Move   Space Toggle   Enter Select   Esc Catalog", form, form, func() {
+		ui.showWithTarget(id+" · Parameters", "F3 Advanced   Tab Move   Space Toggle   Enter Select   Esc Catalog", form, form, func() {
 			ui.closePreset()
 			back()
+		})
+		capture := ui.app.GetInputCapture()
+		ui.app.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+			if event.Key() == tcell.KeyF3 {
+				submit(true)
+				return nil
+			}
+			return capture(event)
 		})
 	}
 	for i, p := range parameters {
@@ -317,21 +338,14 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 		}
 		form.AddFormItem(field)
 	}
-	form.AddButton("Preview", func() {
+	submit = func(advanced bool) {
+		if ui.needsTarget {
+			ui.chooseComposeFiles(showForm)
+			return
+		}
 		if requireURL && strings.TrimSpace(prometheusField.GetText()) == "" {
 			ui.status.SetText(prometheusURLRequired)
 			ui.app.SetFocus(form.SetFocus(prometheusIndex))
-			return
-		}
-		if len(prometheusURLs) > 1 && prometheusField.GetText() == "" {
-			ui.choosePrometheusURL(prometheusURLs, func(url string) {
-				if url != "" {
-					prometheusField.SetText(url)
-					explicitURL = false
-				}
-				showForm()
-				ui.app.SetFocus(form.SetFocus(prometheusIndex))
-			}, showForm)
 			return
 		}
 		overrides := make(map[string]any, len(parameters))
@@ -358,18 +372,57 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 			}
 			overrides[p.Name] = answer
 		}
-		if loaded.IsBuiltin() {
-			ui.chooseNetwork(id, overrides, add.Options{Mount: mount}, showForm, back)
+		if advanced {
+			ui.advanced(overrides, &options, showForm)
 			return
 		}
-		ui.preview(id, overrides, add.Options{}, showForm, back)
-	})
+		if !loaded.IsBuiltin() {
+			ui.preview(id, overrides, options, showForm, back)
+			return
+		}
+		ui.chooseNetwork(id, showForm, func(network string) {
+			options.Network = network
+			preview := func() { ui.preview(id, overrides, options, showForm, back) }
+			if prometheusField != nil && !explicitURL {
+				urls, err := add.Suggestions(ui.paths, id, "prometheus_url", network)
+				if errors.Is(err, add.ErrIncompleteDiscovery) {
+					showForm()
+					ui.status.SetText(prometheusURLRequired)
+					return
+				}
+				if err == nil && !slices.Contains(urls, prometheusField.GetText()) {
+					switch len(urls) {
+					case 0:
+						overrides["prometheus_url"] = preset.TextValue(prometheusDefault)
+					case 1:
+						overrides["prometheus_url"] = preset.TextValue(urls[0])
+					default:
+						ui.choosePrometheusURL(urls, func(url string) {
+							if url != "" {
+								prometheusField.SetText(url)
+								explicitURL = false
+							}
+							showForm()
+							ui.app.SetFocus(form.SetFocus(prometheusIndex))
+						}, showForm)
+						return
+					}
+				}
+			}
+			if prometheusField != nil {
+				preview()
+				return
+			}
+			ui.chooseBackend(parameters, overrides, network, preview, showForm)
+		})
+	}
+	form.AddButton("Preview", func() { submit(false) })
 	if add.SupportsDataMount(loaded) {
 		form.AddButton("Data mount", nil)
 		button := form.GetButton(form.GetButtonCount() - 1)
 		button.SetSelectedFunc(func() {
-			ui.chooseDataMount(id, mount, func(selection add.DataMount) {
-				mount = selection
+			ui.chooseDataMount(id, options.Mount, func(selection add.DataMount) {
+				options.Mount = selection
 				label := "Data mount"
 				if selection.Kind != "" {
 					label += " (" + string(selection.Kind) + ")"
@@ -408,7 +461,11 @@ func (ui *serviceTUI) chooseComposeFiles(back func()) {
 		paths := add.ComposeFiles{Output: output.GetText(), Base: base.GetText()}
 		outputSet := paths.Output != ""
 		if !outputSet {
-			paths.Output = defaultOutput
+			paths.Output, err = defaultTarget()
+			if err != nil {
+				ui.status.SetText(err.Error())
+				return
+			}
 		}
 		if err := validateComposePaths(paths, paths.Base != "", outputSet); err != nil {
 			ui.status.SetText(err.Error())
@@ -420,6 +477,7 @@ func (ui *serviceTUI) chooseComposeFiles(back func()) {
 			return
 		}
 		paths.Output = path
+		ui.needsTarget = false
 		ui.paths = paths
 		back()
 	})
@@ -452,14 +510,14 @@ func (ui *serviceTUI) chooseDataMount(id string, current add.DataMount, choose f
 	showList()
 }
 
-func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, options add.Options, showForm, showCatalog func()) {
+func (ui *serviceTUI) chooseNetwork(id string, showForm func(), choose func(string)) {
 	networks, err := add.DeclaredNetworks(ui.paths)
 	if err != nil {
 		ui.status.SetText(err.Error())
 		return
 	}
 	if len(networks) == 0 {
-		ui.preview(id, overrides, options, showForm, showCatalog)
+		choose("")
 		return
 	}
 	list := tview.NewList().ShowSecondaryText(false)
@@ -473,11 +531,11 @@ func (ui *serviceTUI) chooseNetwork(id string, overrides map[string]any, options
 		list.AddItem(tview.Escape(label), "", 0, nil)
 	}
 	list.SetSelectedFunc(func(index int, _, _ string, _ rune) {
-		options.Network = ""
+		network := ""
 		if index > 0 {
-			options.Network = networks[index-1]
+			network = networks[index-1]
 		}
-		ui.preview(id, overrides, options, showForm, showCatalog)
+		choose(network)
 	})
 	ui.showWithTarget(id+" · Network", "↑/↓ Select   Enter Preview   Esc Edit parameters", list, list, showForm)
 }
@@ -603,4 +661,32 @@ func (ui *serviceTUI) finishPreview(apply bool) tuiResult {
 	result := ui.confirm(apply)
 	ui.confirm = nil
 	return result
+}
+
+func (ui *serviceTUI) chooseBackend(params []preset.ParameterInfo, answers map[string]any, network string, preview, back func()) {
+	for i, p := range params {
+		if otherOutputSelected(ui.loaded.ID(), p.Name, answers) {
+			continue
+		}
+		if current := answers[p.Name]; current != nil && fmt.Sprint(current) != "" && fmt.Sprint(current) != fmt.Sprint(p.Default) {
+			continue
+		}
+		choices, err := add.Suggestions(ui.paths, ui.loaded.ID(), p.Name, network)
+		if err == nil && len(choices) == 0 {
+			continue
+		}
+		next := func() { ui.chooseBackend(params[i+1:], answers, network, preview, back) }
+		list := tview.NewList().ShowSecondaryText(false)
+		list.AddItem("Keep current value", "", 0, next)
+		list.AddItem("Enter manually", "", 0, back)
+		for _, value := range choices {
+			list.AddItem(value, "", 0, func() { answers[p.Name] = preset.TextValue(value); next() })
+		}
+		ui.showWithTarget("Choose "+p.Name, "Enter Select   Esc Edit parameters", list, list, back)
+		if err != nil {
+			ui.status.SetText(err.Error())
+		}
+		return
+	}
+	preview()
 }

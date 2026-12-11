@@ -58,7 +58,7 @@ func TestWizardPostAddGuidance(t *testing.T) {
 	const guidance = "Add your scrape targets to the generated prometheus.yml"
 	for _, confirm := range []string{"n", "y"} {
 		var out bytes.Buffer
-		input := strings.NewReader("\n\n\n\n" + confirm + "\n")
+		input := strings.NewReader("\n\n\n\n\n" + confirm + "\n")
 		if err := run([]string{"wizard", "prometheus"}, input, &out); err != nil {
 			t.Fatal(err)
 		}
@@ -76,7 +76,7 @@ func TestServiceTUIPostAddGuidance(t *testing.T) {
 	ui.waitFor("Search ID: PROMETHEUS")
 	ui.press(tcell.KeyEnter)
 	ui.waitFor("prometheus · Parameters")
-	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
+	ui.press(tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyBacktab, tcell.KeyEnter)
 	ui.waitFor("prometheus · Preview")
 	ui.press(tcell.KeyTab, tcell.KeyEnter)
 	ui.waitFor("Add your scrape targets to the generated prometheus.yml")

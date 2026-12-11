@@ -15,7 +15,7 @@ rdt add redis -f compose.yaml --dry-run
 rdt add redis -f compose.yaml
 ```
 
-The default Compose file is `compose.yaml` in the current directory. With `-f`, the file's parent directory must exist and becomes the project root. RDT adds entries to existing YAML mappings, and refuses to overwrite a service, shared Compose resource, or generated artifact. Symlinks in artifact paths and a symlink at the Compose file are refused.
+In the current directory, add, remove, the wizard and the terminal UI look for `compose.yaml`, `compose.yml`, `docker-compose.yaml` and `docker-compose.yml`. A single match becomes the target. With multiple matches, select one explicitly. In an empty directory the first add creates `compose.yaml`. Then run `rdt compose env -f compose.yaml` to review environment settings. This covers starting a project with a service. There is no separate empty-project initializer. With `-f`, the file's parent directory must exist and becomes the project root. RDT adds entries to existing YAML mappings, and refuses to overwrite a service, shared Compose resource, or generated artifact. Symlinks in artifact paths and a symlink at the Compose file are refused.
 
 Use `rdt add redis --container-name local-cache --dry-run` to preview an explicit container name. When the flag is omitted, the preset keeps its existing behavior. Compose limits services with an explicit name to one container. [Docker Compose container name](https://docs.docker.com/reference/compose-file/services/#container_name)
 
@@ -23,12 +23,14 @@ Use `rdt add redis --cpus 0.5 --memory 512m --dry-run` to preview CPU and memory
 
 For presets with an enabled healthcheck, use `rdt add redis --healthcheck-interval 10s --healthcheck-timeout 4s --dry-run`. You can also set `--healthcheck-start-period`, `--healthcheck-start-interval`, and `--healthcheck-retries`. Omitted flags preserve the preset values and the probe command stays in place. Durations use values such as `10s` or `1m30s`. Nonzero durations must be at least `1ms`, and retries take a nonnegative integer. The start interval requires Docker Engine 25.0 or later. [Compose healthcheck](https://docs.docker.com/reference/compose-file/workload-spec/#healthcheck), [Dockerfile HEALTHCHECK](https://docs.docker.com/reference/dockerfile/#healthcheck)
 
-For the built-in Redis and PostgreSQL presets, omit the data mount flags to keep the preset's named volume. Use `--data-volume <key>` to select a Compose volume by its top-level key. RDT reuses the declaration from the selected Compose files, including external volumes and base plus override definitions. If the key is new, RDT adds an empty volume definition. Use `--data-bind <path>` to mount a host directory instead.
+For supported presets, omit the data mount flags to keep the preset's named volume. Use `--data-volume <key>` to select a Compose volume by its top-level key. RDT reuses the declaration from the selected Compose files, including external volumes and base plus override definitions. If the key is new, RDT adds an empty volume definition. Use `--data-bind <path>` to mount a host directory instead.
 
 ```sh
 rdt add redis --data-volume cache-data --dry-run
 rdt add postgres --base compose.yaml -f compose.dev.yaml --data-bind './db data' --dry-run
 ```
+
+The configurable presets are PostgreSQL, Redis, MySQL, MariaDB, MongoDB, Valkey, SQL Server, Oracle, Cassandra, Elasticsearch, OpenSearch, Kafka, Grafana, Seq, InfluxDB, ZooKeeper, Prometheus and RabbitMQ. InfluxDB changes only `/var/lib/influxdb2`, ZooKeeper only `/data`, Prometheus only `/prometheus` and RabbitMQ only `/var/lib/rabbitmq`. Other configuration and log mounts stay in place.
 
 Compose resolves relative bind paths from the project directory. Use an absolute path for the host platform or a relative path such as `./db data`. Quote paths with spaces or shell metacharacters. The diff shows the Compose YAML, where a literal dollar sign appears as `$$`. Redis keeps `/data` and PostgreSQL keeps `/var/lib/postgresql/data` as their container targets. RDT writes the Compose files and leaves existing data and host directories alone.
 
@@ -88,15 +90,17 @@ rdt compose override app --base compose.yaml -f compose.prod.yaml \
 
 ## Add a preset interactively
 
-Run `rdt` from your project directory in a terminal to open the preset catalog and see the path to `compose.yaml`. Use the arrow keys to select a preset and press Enter to open it. Press Ctrl+O in the catalog to select a local preset directory. Submit a blank directory to return to the built-in catalog.
+Run `rdt` from your project directory in a terminal to open the preset catalog and see the Compose target. Use the arrow keys to select a preset and press Enter to open it. Press Ctrl+O in the catalog to select a local preset directory. Submit a blank directory to return to the built-in catalog.
 
 Set `RDT_VIM_KEYS=1` before running `rdt` to use `h`, `j`, `k`, and `l` like the arrow keys in lists and scrollable views. In search and form fields, these keys enter text as usual.
 
-Use Tab and Shift+Tab to move between form controls and Space to toggle a checkbox. Open **Compose files** to choose a write target. Leave **Write to** blank to use `compose.yaml`. For a base and override, enter an existing **Base** and an explicit override in **Write to**. Both files must be in the same directory. RDT uses the base to check for conflicts and writes Compose changes to the override.
+Use Tab and Shift+Tab to move between form controls and Space to toggle a checkbox. Open **Compose files** to choose a write target. Leave **Write to** blank for automatic selection. For a base and override, enter an existing **Base** and an explicit override in **Write to**. Both files must be in the same directory. RDT uses the base to check for conflicts and writes Compose changes to the override.
 
 Select **Preview** to review the changes. The form and preview show the absolute path of the Compose write target. Esc returns to the filled form for edits. Focus **Apply** with Tab and press Enter to write the files. After a successful apply, the catalog shows the result and keeps the selected Compose files for the next preset. If the apply fails before committing Compose, the form keeps your input so you can build a fresh preview. If Compose was written and a cleanup error occurred, review the project before building another preview.
 
-For built-in Redis or PostgreSQL, open **Data mount** to choose the preset default, a named volume or a bind mount. The wizard asks for the same choice after the parameters and any network prompt. Press Enter at the wizard's data mount prompt to keep the preset default.
+Press **F3** on the parameter form or enter **a** at the wizard confirmation prompt to edit CPU, memory, container name, enabled healthcheck timings and startup dependencies. Leave a field blank to reset it. Choose `service_started` or, for a service with a supported enabled probe, `service_healthy`. Preview the resulting diff before applying.
+
+For presets with configurable storage, open **Data mount** to choose the preset default, a named volume or a bind mount. The wizard asks for the same choice after the parameters and any network prompt. Press Enter at the wizard's data mount prompt to keep the preset default.
 
 Press F2 on **Parameters** or **Preview** to inspect the full Compose write path in double quotes, with backslashes and control characters escaped. Use the up and down arrow keys to scroll and press Esc to return to the same screen and control.
 
@@ -195,4 +199,6 @@ rdt add redis -f docker-compose.yml
 
 In the terminal UI, open a preset and select **Compose files**. Enter `docker-compose.yml` in **Write to**, leave **Base (optional)** blank, and select **Save**. Select **Preview**, verify the write path and review the diff, then select **Apply** to write the changes.
 
-If both `docker-compose.yml` and `compose.yaml` exist, explicitly select the file you use with Docker Compose. Omitting `-f` or leaving **Write to** blank selects `compose.yaml`. RDT keeps the filename and confines Compose edits to the selected file. Applying can also create new preset artifacts.
+If both `docker-compose.yml` and `compose.yaml` exist, explicitly select the file you use with Docker Compose. Omitting `-f` or leaving **Write to** blank requires an unambiguous target. RDT keeps the filename and confines Compose edits to the selected file. Applying can also create new preset artifacts.
+
+See the [Python migration rehearsal and flag equivalents](../qa/python-migration.md) and the [cleanup decision](../adrs/0005-keep-cleanup-manual.md).

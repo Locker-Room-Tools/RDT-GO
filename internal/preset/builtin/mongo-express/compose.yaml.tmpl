@@ -6,7 +6,11 @@ services:
       - {{ printf "127.0.0.1:%d:8081" .Params.port | quote }}
     {{- end }}
     environment:
+      {{- if .Params.db_host }}
+      ME_CONFIG_MONGODB_URL: {{ printf "mongodb://${MONGO_USER:?set MONGO_USER}:${MONGO_PASSWORD:?set MONGO_PASSWORD}@%s:%d/?authSource=admin" (hostname "db_host") .Params.db_port | quote }}
+      {{- else }}
       ME_CONFIG_MONGODB_URL: '${MONGO_URL:?set MONGO_URL}'
+      {{- end }}
       ME_CONFIG_BASICAUTH_ENABLED: "true"
       ME_CONFIG_BASICAUTH_USERNAME: '${MONGO_EXPRESS_USER:?set MONGO_EXPRESS_USER}'
       ME_CONFIG_BASICAUTH_PASSWORD: '${MONGO_EXPRESS_PASSWORD:?set MONGO_EXPRESS_PASSWORD}'

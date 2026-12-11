@@ -90,3 +90,17 @@ func setHealthcheckFields(root, service *yaml.Node, fields []serviceField) error
 	setMappingField(service, serviceField{"healthcheck", &copy})
 	return nil
 }
+
+// HasProbe checks the rendered service, including parameter-dependent probes.
+func HasProbe(fragment []byte) bool {
+	root, err := validateFragment(fragment)
+	if err != nil {
+		return false
+	}
+	services, err := lookup(root, "services")
+	if err != nil {
+		return false
+	}
+	var service map[string]any
+	return services.Content[1].Decode(&service) == nil && hasStartupHealthcheck(service)
+}

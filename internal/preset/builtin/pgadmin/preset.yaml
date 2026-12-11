@@ -14,3 +14,13 @@ parameters:
     min: 1
     max: 65535
     default: 5050
+  db_host:
+    type: string
+  db_port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 5432
+  db_user:
+    type: string
+    default: "postgres"

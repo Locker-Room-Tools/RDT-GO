@@ -4,7 +4,18 @@ input {
   }
 }
 output {
-  {{- if .Params.elasticsearch_url }}
+  {{- if .Params.opensearch_url }}
+  opensearch {
+    hosts => ["${OPENSEARCH_URL}"]
+    user => "${OPENSEARCH_USER}"
+    password => "${OPENSEARCH_PASSWORD}"
+    {{- if .Params.opensearch_demo_tls }}
+    ssl_certificate_verification => false
+    {{- end }}
+    index => "rdt-%{+YYYY.MM.dd}"
+    manage_template => false
+  }
+  {{- else if .Params.elasticsearch_url }}
   elasticsearch {
     hosts => ["${ELASTICSEARCH_URL}"]
     user => "${ELASTICSEARCH_USER}"
