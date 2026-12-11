@@ -7,6 +7,8 @@ title: Project history
 ```sh
 rdt history
 rdt --json history -f ./my-project/compose.yaml
+rdt history show 12 -f ./my-project/compose.yaml
+rdt --json history show 12
 ```
 
 History lists the latest operations first for the directory containing the selected Compose file. The default is the current directory. Base and override files in one directory share history, and directory symlink aliases point to the same history. Moving the project to a new directory starts a new journal.
@@ -14,6 +16,10 @@ History lists the latest operations first for the directory containing the selec
 Successful adds, removals, service overrides, and environment-file writes create one entry each. A batch produces one entry for the whole apply. A dry run or declined confirmation leaves history untouched. The journal retains the newest 100 completed or interrupted operations per project.
 
 Each entry records the time, operation, target filename and file count. SQLite stores keyed file fingerprints and, for eligible additions, only the byte ranges inserted during the edit. The private key is kept in a separate file. Credentials, environment values, diffs, and file contents stay out of the database and SQLite's temporary files.
+
+`history show` displays a retained entry and explains whether `undo` can be planned for it. IDs belong to one project. Use `-f` to select the same directory you used to list the entry. A missing or expired ID returns an error.
+
+The JSON detail has `entry`, `state_dir`, `undo_eligible`, and `undo_reason` fields. The entry's `reversible` flag records whether RDT saved an inverse. Current eligibility also requires the latest committed entry, a supported operation, and a Compose target that passes the undo checks. Eligibility reflects the time of inspection. Undo checks the project and target again when applying changes.
 
 ## Storage and removal
 
@@ -23,7 +29,9 @@ The state directory is under `$XDG_STATE_HOME/rdt/history` when `XDG_STATE_HOME`
 
 ## Interrupted writes
 
-An active write may appear as pending. If RDT exits during a write, the next history read checks the target. A match for both the intended contents and the prepared file's identity can recover the committed entry. A missing target or a verified mismatch leaves an interrupted entry and the project files available for inspection. If reading the target fails, the entry stays pending so recovery can be retried. See [file writes and recovery](compose.md#file-writes-and-recovery) for handling a stale project lock.
+An active write may appear as pending. If RDT exits during a write, the next history listing checks the target. A match for both the intended contents and the prepared file's identity can recover the committed entry. A missing target or a verified mismatch leaves an interrupted entry and the project files available for inspection. If reading the target fails, the entry stays pending so recovery can be retried. See [file writes and recovery](compose.md#file-writes-and-recovery) for handling a stale project lock.
+
+`history show` reports pending entries as recorded. Run `rdt history` to check for recovery after a write has ended.
 
 If SQLite cannot start a history entry, RDT stops before applying the edit. A failure during finalization reports that the edit applied and leaves the entry available for recovery.
 

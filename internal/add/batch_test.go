@@ -100,8 +100,12 @@ func TestBatchPreflightRejectsConflicts(t *testing.T) {
 			writeBatchPreset(t, catalog, "first", "first", test.firstRoot, "", "output/one.txt", "first")
 			writeBatchPreset(t, catalog, "second", test.service, test.secondRoot, "", test.path, "second")
 			path := filepath.Join(dir, "compose.yaml")
+			requests := []PresetRequest{{ID: "first"}, {ID: "second"}}
+			if err := ValidateBundle(catalog, requests); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("standalone validation should fail with %q, got %v", test.want, err)
+			}
 			for _, dryRun := range []bool{true, false} {
-				change, err := RunBatch(ComposeFiles{Output: path}, catalog, []PresetRequest{{ID: "first"}, {ID: "second"}}, dryRun)
+				change, err := RunBatch(ComposeFiles{Output: path}, catalog, requests, dryRun)
 				if err == nil || !strings.Contains(err.Error(), test.want) || change.Status != "" {
 					t.Fatalf("want preflight error about %q, got %+v, %v", test.want, change, err)
 				}
@@ -119,6 +123,9 @@ func TestBatchFixedPublishedPortConflicts(t *testing.T) {
 		conflicting := []PresetRequest{
 			{ID: "redis", Overrides: map[string]any{"publish": true, "port": int64(5555)}},
 			{ID: "postgres", Overrides: map[string]any{"port": int64(5555)}},
+		}
+		if err := ValidateBundle("", conflicting); err == nil || !strings.Contains(err.Error(), "fixed published port 5555/tcp") {
+			t.Fatalf("standalone validation should reject a fixed port collision, got %v", err)
 		}
 		path := filepath.Join(t.TempDir(), "compose.yaml")
 		if _, err := RunBatch(ComposeFiles{Output: path}, "", conflicting, false); err == nil ||

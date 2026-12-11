@@ -38,85 +38,100 @@ func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 	if slices.ContainsFunc(requests, func(request PresetRequest) bool { return request.AutoPort }) {
 		options.portPlan = project.planPorts()
 	}
+	plan, err := project.planBatch(presetDir, requests, options, checkReferences)
+	if err != nil {
+		return ChangeResult{}, err
+	}
+	change, err := finishChange(project, paths.Output, plan.merged, plan.edits, plan.files, options, dryRun, plan.secret, nil, history.Batch, plan.records...)
+	if err == nil && change.Status == Applied {
+		change.PostAdd = strings.Join(plan.postAdd, "\n\n")
+	}
+	return change, err
+}
+
+type batchPlan struct {
+	merged  []byte
+	edits   []composeEdit
+	files   []preset.File
+	records []cleanupRecord
+	postAdd []string
+	secret  bool
+}
+
+func (project composeProject) planBatch(presetDir string, requests []PresetRequest, options Options, checkReferences bool) (batchPlan, error) {
+	var plan batchPlan
 	combined := &yaml.Node{Kind: yaml.MappingNode}
 	sections := make(map[string]*yaml.Node)
 	aliases := batchAliasBudget{nodes: 10_000, bytes: 1 << 20}
-	var files []preset.File
-	var records []cleanupRecord
-	var postAdd []string
-	var secret bool
 	for _, request := range requests {
 		loaded, err := preset.Load(request.ID, presetDir)
 		if err != nil {
-			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
+			return batchPlan{}, &Failure{Kind: PresetFailure, Err: err}
 		}
 		result, err := loaded.Render(request.Overrides)
 		guidance := loaded.PostAdd()
-		if err == nil && request.AutoPort {
+		if err == nil && request.AutoPort && options.portPlan != nil {
 			result, err = options.portPlan.selectPort(loaded, request.Overrides, result, true, nil)
 		}
 		loaded.Close()
 		if err != nil {
-			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
+			return batchPlan{}, &Failure{Kind: PresetFailure, Err: err}
 		}
-		secret = secret || result.HasSecrets
+		plan.secret = plan.secret || result.HasSecrets
 		incoming, err := validateFragment(result.Compose)
 		if err != nil {
-			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
+			return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
 		}
 		incoming, err = aliases.expand(incoming)
 		if err != nil {
-			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
+			return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
 		}
 		if options.portPlan != nil {
 			var model map[string]any
 			if err := incoming.Decode(&model); err != nil {
-				return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
+				return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
 			}
 			services, _ := model["services"].(map[string]any)
 			options.portPlan.reserve(configuredPorts(services))
 		}
 		if err := appendBatchFragment(combined, sections, incoming); err != nil {
-			return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, secret)}
+			return batchPlan{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, plan.secret)}
 		}
-		if len(result.Files) != 0 {
+		if len(result.Files) != 0 && project.root != nil {
 			record, err := trackGeneratedFiles(project, result.Compose, result.Files)
 			if err != nil {
-				return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
+				return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
 			}
-			records = append(records, record)
-			files = append(files, result.Files...)
+			plan.records = append(plan.records, record)
 		}
+		plan.files = append(plan.files, result.Files...)
 		if guidance != "" {
-			postAdd = append(postAdd, guidance)
+			plan.postAdd = append(plan.postAdd, guidance)
 		}
 	}
 
 	fragment, err := yaml.Marshal(combined)
 	if err != nil {
-		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
+		return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
 	}
 	merged, edits, err := mergeComposeMapping(project.target.data, fragment, combined, project.base, "")
 	if err != nil {
-		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, secret)}
+		return batchPlan{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, plan.secret)}
 	}
 	if checkReferences {
 		if err := project.checkBundleReferences(merged); err != nil {
-			return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, secret)}
+			return batchPlan{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, plan.secret)}
 		}
 	}
 	if err := project.checkBatchPorts(merged, sections["services"]); err != nil {
-		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, secret)}
+		return batchPlan{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, plan.secret)}
 	}
-	if err := checkArtifacts(project.root, project.target.name, files); err != nil {
-		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
+	if err := checkArtifacts(project.root, project.target.name, plan.files); err != nil {
+		return batchPlan{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	change, err := finishChange(project, paths.Output, merged, edits, files, options, dryRun, secret, nil, history.Batch, records...)
-	if err == nil && change.Status == Applied {
-		change.PostAdd = strings.Join(postAdd, "\n\n")
-	}
-	return change, err
+	plan.merged, plan.edits = merged, edits
+	return plan, nil
 }
 
 func appendBatchFragment(combined *yaml.Node, sections map[string]*yaml.Node, incoming *yaml.Node) error {
