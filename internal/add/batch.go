@@ -8,6 +8,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"rdt/internal/history"
 	"rdt/internal/preset"
 )
 
@@ -111,7 +112,7 @@ func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	change, err := finishChange(project, paths.Output, merged, edits, files, options, dryRun, secret, nil, records...)
+	change, err := finishChange(project, paths.Output, merged, edits, files, options, dryRun, secret, nil, history.Batch, records...)
 	if err == nil && change.Status == Applied {
 		change.PostAdd = strings.Join(postAdd, "\n\n")
 	}

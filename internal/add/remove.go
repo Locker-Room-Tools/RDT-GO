@@ -8,6 +8,8 @@ import (
 	"slices"
 
 	"go.yaml.in/yaml/v3"
+
+	"rdt/internal/history"
 )
 
 type RemoveResult struct {
@@ -65,7 +67,8 @@ func remove(paths ComposeFiles, name string, dryRun bool, confirm func(RemoveRes
 			return confirm(preview)
 		}
 	}
-	result.ChangeResult, err = finishProjectChange(project, paths.Output, merged, nil, Options{}, dryRun, false, diff.String(), approve)
+	entry := historyEntry(history.Remove, project.target, 1, nil)
+	result.ChangeResult, err = finishProjectChange(project, paths.Output, merged, nil, Options{}, dryRun, false, diff.String(), approve, entry)
 	return result, err
 }
 
