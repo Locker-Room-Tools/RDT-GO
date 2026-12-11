@@ -1,6 +1,7 @@
 package preset
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -47,7 +48,6 @@ func Init(id, dir string) ([]string, error) {
 		return nil, fmt.Errorf("preset catalog %q changed while opening it", dir)
 	}
 
-	// Write the manifest last so discovery skips the preset while its template is being written.
 	compose := starterFile{name: "compose.yaml.tmpl", content: fmt.Sprintf(starterCompose, id)}
 	manifest := starterFile{name: "preset.yaml", content: fmt.Sprintf(starterManifest, id)}
 	if err := createStarter(root, id, []starterFile{compose, manifest}); err != nil {
@@ -62,69 +62,74 @@ type starterFile struct {
 }
 
 func createStarter(root *os.Root, id string, files []starterFile) (err error) {
-	if err := root.Mkdir(id, 0o700); err != nil {
+	stageName := ".rdt-preset-" + rand.Text()
+	if err := root.Mkdir(stageName, 0o700); err != nil {
 		return err
 	}
-	info, err := root.Lstat(id)
+	defer func() {
+		cleanupErr := root.Remove(stageName)
+		if err != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+			err = errors.Join(err, cleanupErr)
+		}
+	}()
+	info, err := root.Lstat(stageName)
 	if err != nil {
 		return err
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("preset directory %q changed while creating it", id)
+		return errors.New("preset staging path changed while creating it")
 	}
-	target, err := root.OpenRoot(id)
+	stage, err := root.OpenRoot(stageName)
 	if err != nil {
-		return errors.Join(err, removeCreatedEntry(root, id, info))
+		return err
+	}
+	defer stage.Close()
+	if opened, err := stage.Stat("."); err != nil || !os.SameFile(info, opened) {
+		return errors.New("preset staging directory changed while opening it")
 	}
 
-	created := make(map[string]os.FileInfo, len(files))
-	defer func() {
-		if err != nil {
-			for name, info := range created {
-				err = errors.Join(err, removeCreatedEntry(target, name, info))
-			}
-		}
-		_ = target.Close()
-		if err != nil {
-			err = errors.Join(err, removeCreatedEntry(root, id, info))
-		}
-	}()
-	if opened, err := target.Stat("."); err != nil || !os.SameFile(info, opened) {
-		return fmt.Errorf("preset directory %q changed while opening it", id)
+	// The completed directory is renamed out of this private staging directory.
+	// Its source and destination parent directories stay anchored by open handles.
+	const pending = "preset"
+	if err := stage.Mkdir(pending, 0o700); err != nil {
+		return err
 	}
+	created := make([]string, 0, len(files))
+	defer func() {
+		if err == nil {
+			return
+		}
+		for _, name := range created {
+			err = errors.Join(err, stage.Remove(name))
+		}
+		err = errors.Join(err, stage.Remove(pending))
+	}()
 
 	for _, entry := range files {
-		file, err := target.OpenFile(entry.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		name := filepath.Join(pending, entry.name)
+		file, err := stage.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			return err
 		}
-		fileInfo, err := file.Stat()
-		if err != nil {
-			return errors.Join(err, file.Close())
-		}
-		created[entry.name] = fileInfo
+		created = append(created, name)
 		_, err = io.WriteString(file, entry.content)
 		if err := errors.Join(err, file.Close()); err != nil {
 			return err
 		}
 	}
-	if current, err := root.Lstat(id); err != nil || !os.SameFile(info, current) {
-		return fmt.Errorf("preset directory %q changed while writing files", id)
-	}
-	return nil
+	return publishStarter(stage, pending, root, id)
 }
 
-// Rollback only removes entries created by this invocation and never removes a tree.
-func removeCreatedEntry(root *os.Root, name string, created os.FileInfo) error {
-	current, err := root.Lstat(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+func publishStarter(source *os.Root, name string, catalog *os.Root, id string) error {
+	from, err := source.Open(".")
 	if err != nil {
 		return err
 	}
-	if os.SameFile(current, created) {
-		return root.Remove(name)
+	defer from.Close()
+	to, err := catalog.Open(".")
+	if err != nil {
+		return err
 	}
-	return nil
+	defer to.Close()
+	return renameStarterNoReplace(from, name, to, id)
 }

@@ -17,7 +17,7 @@ rdt preset validate my-web --preset-dir ./presets
 rdt add my-web --preset-dir ./presets -f my-web.compose.yaml --dry-run
 ```
 
-Use a lowercase ASCII letter at the start of the ID, followed by lowercase ASCII letters, digits, or hyphens. `init` refuses a symbolic link as the catalog directory and requires the preset location to be unused.
+Use a lowercase ASCII letter at the start of the ID, followed by lowercase ASCII letters, digits, or hyphens. `init` refuses a symbolic link as the catalog directory and requires the preset location to be unused. The catalog filesystem must support publishing the complete preset directory without replacing an existing entry.
 
 Edit `./presets/my-web/preset.yaml` to change the default image or add parameters. Edit `compose.yaml.tmpl` in the same directory to change the service. With `rdt --json preset init`, `result.preset` holds the ID, `result.directory` holds the preset directory, and `result.files` lists the file names relative to it.
 

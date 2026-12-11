@@ -37,16 +37,19 @@ func TestInitRejectsInvalidIDsAndCatalogPaths(t *testing.T) {
 
 func TestInitPreservesExistingTargets(t *testing.T) {
 	catalog := t.TempDir()
-	for _, kind := range []string{"directory", "file", "symlink", "dangling-link"} {
+	for _, kind := range []string{"directory", "empty-directory", "file", "symlink", "dangling-link"} {
 		t.Run(kind, func(t *testing.T) {
 			path := filepath.Join(catalog, kind)
 			marker := path
 			switch kind {
-			case "directory":
+			case "directory", "empty-directory":
 				if err := os.Mkdir(path, 0o700); err != nil {
 					t.Fatal(err)
 				}
 				marker = filepath.Join(path, "preset.yaml")
+				if kind == "empty-directory" {
+					marker = ""
+				}
 			case "symlink", "dangling-link":
 				destination := t.TempDir()
 				if kind == "dangling-link" {
@@ -84,6 +87,9 @@ func TestInitPreservesExistingTargets(t *testing.T) {
 			}
 		})
 	}
+	if matches, err := filepath.Glob(filepath.Join(catalog, ".rdt-preset-*")); err != nil || len(matches) != 0 {
+		t.Fatalf("collision left staging entries: %q, %v", matches, err)
+	}
 }
 
 func TestInitRejectsSymlinkCatalog(t *testing.T) {
@@ -114,8 +120,8 @@ func TestCreateStarterRollsBackAfterFileCreation(t *testing.T) {
 	if err := createStarter(root, "starter", files); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("createStarter = %v, want existence error", err)
 	}
-	if _, err := root.Lstat("starter"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("rollback left a preset directory: %v", err)
+	if entries, err := os.ReadDir(catalog); err != nil || len(entries) != 0 {
+		t.Fatalf("write failure left catalog entries: %v, %v", entries, err)
 	}
 	if _, err := Init("starter", catalog); err != nil {
 		t.Fatalf("retry after rollback: %v", err)
