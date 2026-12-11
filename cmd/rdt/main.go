@@ -30,6 +30,7 @@ const usage = `Usage:
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
+  rdt preset init <id> --preset-dir <dir>
   rdt compose lint -f <compose-file> [-f <override-file>]...
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
@@ -125,6 +126,8 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		switch args[1] {
 		case "list", "show":
 			return runPresetDiscovery(args[1:])
+		case "init":
+			return runPresetInit(args[2:])
 		}
 	}
 

@@ -6,6 +6,21 @@ title: Custom presets
 
 [Documentation home](../index.md)
 
+## Start a preset
+
+Create a local catalog directory and initialize a preset with a manifest and a Compose template.
+
+```sh
+mkdir -p ./presets
+rdt preset init my-web --preset-dir ./presets
+rdt preset validate my-web --preset-dir ./presets
+rdt add my-web --preset-dir ./presets -f my-web.compose.yaml --dry-run
+```
+
+Use a lowercase ASCII letter at the start of the ID, followed by lowercase ASCII letters, digits, or hyphens. `init` refuses a symbolic link as the catalog directory and requires the preset location to be unused.
+
+Edit `./presets/my-web/preset.yaml` to change the default image or add parameters. Edit `compose.yaml.tmpl` in the same directory to change the service. With `rdt --json preset init`, `result.preset` holds the ID, `result.directory` holds the preset directory, and `result.files` lists the file names relative to it.
+
 ## Use a local preset
 
 The examples below use the [example-web preset](https://github.com/Locker-Room-Tools/RDT-GO/tree/main/examples/presets/example-web).
