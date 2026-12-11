@@ -11,6 +11,9 @@ import (
 	"rdt/internal/history"
 )
 
+const undoStagingPath = lockName + "/undo"
+const undoReplacement = lockName + "/replacement"
+
 type UndoResult struct {
 	ChangeResult
 	OperationID int64 `json:"operation_id"`
@@ -86,7 +89,7 @@ func planUndo(root *os.Root, requested string) (undoPlan, error) {
 	if target.info == nil {
 		return undoPlan{}, errors.New("the Compose file from the history entry is missing")
 	}
-	matches, err := publicationMatches(root, journal, entry, target)
+	matches, err := publicationMatches(root, journal, entry, target, true)
 	if err != nil {
 		return undoPlan{}, err
 	}
@@ -149,4 +152,107 @@ func (p undoPlan) diff() string {
 		writeDiff(&out, p.target.name, p.target.data, p.edits, true, true)
 	}
 	return out.String()
+}
+
+func publishUndo(root *os.Root, target composeSnapshot, restored []byte, journal *history.Journal, latest history.Entry, bind func(*os.File) error, created *[]string) (applied, kept bool, err error) {
+	prepare := bind
+	if restored == nil {
+		prepare = nil
+	}
+	if err := writeNew(root, undoReplacement, restored, target.info.Mode().Perm(), created, prepare); err != nil {
+		return false, false, fmt.Errorf("stage undo: %w", err)
+	}
+	// Both publication and rollback need a non-overwriting filesystem operation.
+	probe := lockName + "/link-check"
+	if err := root.Link(undoReplacement, probe); err != nil {
+		return false, false, fmt.Errorf("check whether the project supports safe undo: %w", err)
+	}
+	*created = append(*created, probe)
+	if err := root.Remove(probe); err != nil {
+		return false, false, err
+	}
+	*created = (*created)[:len(*created)-1]
+	if restored == nil {
+		if err := root.Remove(undoReplacement); err != nil {
+			return false, false, err
+		}
+		*created = (*created)[:len(*created)-1]
+	}
+
+	if err := root.Rename(target.name, undoStagingPath); err != nil {
+		return false, false, fmt.Errorf("move Compose into the undo staging area: %w", err)
+	}
+	kept = true
+	defer func() {
+		if applied {
+			return
+		}
+		if restoreErr := restoreUndoFile(root, target.name); restoreErr != nil {
+			err = errors.Join(err, fmt.Errorf("could not restore the moved file at %q: %w", filepath.Join(root.Name(), undoStagingPath), restoreErr))
+			return
+		}
+		kept = false
+	}()
+	moved, err := readCompose(root, undoStagingPath)
+	if err != nil {
+		return false, kept, err
+	}
+	if moved.info == nil || !os.SameFile(moved.info, target.info) || moved.info.Mode() != target.info.Mode() || !bytes.Equal(moved.data, target.data) {
+		return false, kept, errors.New("the Compose file changed during undo")
+	}
+	matches, err := publicationMatches(root, journal, latest, moved, true)
+	if err != nil {
+		return false, kept, err
+	}
+	if !matches {
+		return false, kept, errors.New("the moved Compose file cannot be verified")
+	}
+	if restored == nil {
+		file, err := root.Open(undoStagingPath)
+		if err != nil {
+			return false, kept, err
+		}
+		info, err := file.Stat()
+		if err != nil || !os.SameFile(info, moved.info) {
+			return false, kept, errors.Join(err, file.Close(), errors.New("the moved file changed during verification"))
+		}
+		if err := errors.Join(bind(file), file.Close()); err != nil {
+			return false, kept, err
+		}
+		if _, err := root.Lstat(target.name); !errors.Is(err, os.ErrNotExist) {
+			if err == nil {
+				err = errors.New("another writer recreated the Compose file during undo")
+			}
+			return false, kept, err
+		}
+		return true, kept, nil
+	}
+	if err := root.Link(undoReplacement, target.name); err != nil {
+		return false, kept, fmt.Errorf("publish restored Compose: %w", err)
+	}
+	if err := root.Remove(undoReplacement); err != nil {
+		return true, kept, fmt.Errorf("changes applied, but could not remove staged replacement %q: %w", filepath.Join(root.Name(), undoReplacement), err)
+	}
+	return true, kept, nil
+}
+
+func restoreUndoFile(root *os.Root, target string) error {
+	info, err := root.Lstat(undoStagingPath)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errNonRegularCompose
+	}
+	if err := root.Link(undoStagingPath, target); err != nil {
+		return err
+	}
+	published, err := root.Lstat(target)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, published) {
+		return errors.New("the restored path changed during rollback")
+	}
+	return root.Remove(undoStagingPath)
 }

@@ -222,6 +222,9 @@ func TestHistoryFinalizationFailureKeepsAppliedStatus(t *testing.T) {
 	if _, err := db.Exec("DROP TRIGGER fail_finish"); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Link(paths.Output, filepath.Join(project, "linked.yaml")); err != nil {
+		t.Logf("cannot verify recovery after hardlink creation on this filesystem: %v", err)
+	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(paths.Output, 0); err != nil {
 			t.Fatal(err)

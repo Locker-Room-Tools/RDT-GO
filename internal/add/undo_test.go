@@ -3,8 +3,10 @@ package add
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -161,6 +163,100 @@ func TestUndoRechecksPreparedPlanUnderLock(t *testing.T) {
 			}
 			requireMissing(t, filepath.Join(project, lockName))
 		})
+	}
+}
+
+func TestUndoPreservesFileReplacedBeforeMove(t *testing.T) {
+	for _, restoring := range []bool{false, true} {
+		project := t.TempDir()
+		path := filepath.Join(project, "compose.yaml")
+		if restoring {
+			writeFixture(t, path, "services: {}\n")
+		}
+		if _, err := Run(ComposeFiles{Output: path}, "redis", "", nil, Options{}, false); err != nil {
+			t.Fatal(err)
+		}
+		root, err := os.OpenRoot(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Close()
+		plan, err := planUndo(root, "compose.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		j, err := history.Open(root, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer j.Close()
+		latest, err := reversibleEntry(j, plan.target.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := root.Mkdir(lockName, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		const external = "# another writer's complete replacement\n"
+		writeFixture(t, filepath.Join(project, "external.yaml"), external)
+		if err := root.Rename("external.yaml", plan.target.name); err != nil {
+			t.Fatal(err)
+		}
+		var created []string
+		applied, kept, err := publishUndo(root, plan.target, plan.restored, j, latest, func(*os.File) error { return nil }, &created)
+		if applied || kept || err == nil || !strings.Contains(err.Error(), "changed during undo") {
+			t.Fatalf("unexpected undo result: applied=%v, kept=%v, %v", applied, kept, err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != external {
+			t.Fatalf("replacement was lost: %q, %v", data, err)
+		}
+		requireMissing(t, filepath.Join(project, undoStagingPath))
+	}
+}
+
+func TestUndoPreservesBothFilesWhenRollbackPathIsOccupied(t *testing.T) {
+	project := t.TempDir()
+	path := filepath.Join(project, "compose.yaml")
+	if _, err := Run(ComposeFiles{Output: path}, "redis", "", nil, Options{}, false); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	plan, err := planUndo(root, "compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := history.Open(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.Close()
+	latest, err := reversibleEntry(j, plan.target.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Mkdir(lockName, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var created []string
+	const external = "# another writer recreated the output\n"
+	applied, kept, err := publishUndo(root, plan.target, nil, j, latest, func(*os.File) error {
+		return root.WriteFile(plan.target.name, []byte(external), 0o600)
+	}, &created)
+	if applied || !kept || !errors.Is(err, os.ErrExist) || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(project, undoStagingPath))) {
+		t.Fatalf("unexpected undo result: applied=%v, kept=%v, %v", applied, kept, err)
+	}
+	current, err := os.ReadFile(path)
+	if err != nil || string(current) != external {
+		t.Fatalf("another writer's file was overwritten: %q, %v", current, err)
+	}
+	staged, err := root.ReadFile(undoStagingPath)
+	if err != nil || !bytes.Equal(staged, plan.target.data) {
+		t.Fatalf("original file was lost: %q, %v", staged, err)
 	}
 }
 

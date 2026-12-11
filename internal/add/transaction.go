@@ -15,7 +15,6 @@ import (
 )
 
 const lockName = ".rdt-add.lock"
-const undoStagingPath = lockName + "/undo"
 
 func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	planned := map[string]bool{lockName: true, cleanupRecordsDir: true}
@@ -68,10 +67,12 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 
 	var created []string
 	var journal *history.Journal
+	var latest history.Entry
+	var keptUndoFile bool
 	deleting := undoID != 0 && merged == nil
 	defer func() {
 		if !applied {
-			rolledBack := true
+			rolledBack := !keptUndoFile
 			for _, name := range slices.Backward(created) {
 				if cleanupErr := root.Remove(name); cleanupErr != nil {
 					rolledBack = false
@@ -82,12 +83,20 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 				if abortErr := journal.Abort(entry.ID); abortErr != nil {
 					err = errors.Join(err, fmt.Errorf("record project rollback in history: %w", abortErr))
 				}
+			} else if keptUndoFile && entry.ID != 0 {
+				if finishErr := journal.Finish(entry.ID, history.Interrupted); finishErr != nil {
+					err = errors.Join(err, fmt.Errorf("record interrupted undo in history: %w", finishErr))
+				}
 			}
 		} else if finishErr := journal.Finish(entry.ID, history.Committed); finishErr != nil {
 			err = errors.Join(err, fmt.Errorf("changes applied, but history could not be finalized: %w", finishErr))
-		} else if deleting {
-			if cleanupErr := root.Remove(undoStagingPath); cleanupErr != nil {
-				err = fmt.Errorf("changes applied, but could not remove staged undo file: %w", cleanupErr)
+		} else if keptUndoFile {
+			original := target
+			original.name = undoStagingPath
+			if cleanupErr := checkUnchanged(root, original); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("changes applied, but the moved file requires inspection at %q: %w", filepath.Join(root.Name(), undoStagingPath), cleanupErr))
+			} else if cleanupErr := root.Remove(undoStagingPath); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("changes applied, but could not remove moved file %q: %w", filepath.Join(root.Name(), undoStagingPath), cleanupErr))
 			}
 		}
 		if journal != nil {
@@ -131,11 +140,11 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		return false, fmt.Errorf("recover project history: %w", err)
 	}
 	if undoID != 0 {
-		latest, err := reversibleEntry(journal, target.name)
+		latest, err = reversibleEntry(journal, target.name)
 		if err != nil {
 			return false, err
 		}
-		matches, err := publicationMatches(root, journal, latest, target)
+		matches, err := publicationMatches(root, journal, latest, target, true)
 		if err != nil {
 			return false, err
 		}
@@ -155,21 +164,9 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		return nil
 	}
 
-	if deleting {
-		file, err := root.Open(target.name)
-		if err != nil {
-			return false, err
-		}
-		if err := errors.Join(bind(file), file.Close()); err != nil {
-			return false, err
-		}
-		if err := checkUnchanged(root, target); err != nil {
-			return false, err
-		}
-		if err := root.Rename(target.name, undoStagingPath); err != nil {
-			return false, fmt.Errorf("remove Compose created by RDT: %w", err)
-		}
-		return true, nil
+	if undoID != 0 {
+		applied, keptUndoFile, err = publishUndo(root, target, merged, journal, latest, bind, &created)
+		return applied, err
 	}
 
 	mode := os.FileMode(0o644)

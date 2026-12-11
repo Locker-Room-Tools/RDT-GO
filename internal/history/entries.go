@@ -123,9 +123,9 @@ func (j *Journal) BindPublication(e Entry, file *os.File) error {
 	return err
 }
 
-func (j *Journal) PublicationMatches(e Entry, file *os.File) (bool, error) {
+func (j *Journal) PublicationMatches(e Entry, file *os.File) (bool, uint64, error) {
 	proof, links, err := j.publicationProof(file)
-	return err == nil && links == 1 && hmac.Equal(e.publication, proof), err
+	return err == nil && hmac.Equal(e.publication, proof), links, err
 }
 
 func (j *Journal) publicationProof(file *os.File) ([]byte, uint64, error) {
