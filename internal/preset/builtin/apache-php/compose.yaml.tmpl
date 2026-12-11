@@ -12,3 +12,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    {{- if $config := index .Files "config" }}
+      - type: bind
+        source: {{ $config | quote }}
+        target: /etc/apache2/conf-enabled/rdt.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    {{- end }}

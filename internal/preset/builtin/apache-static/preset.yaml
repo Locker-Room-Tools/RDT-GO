@@ -17,7 +17,15 @@ parameters:
   site_dir:
     type: string
     default: "apache-static/site"
+  config_dir:
+    type: string
+  server_name:
+    type: string
 files:
+  config:
+    source: rdt.conf.tmpl
+    path: '{{ or .Params.config_dir "apache-static" }}/rdt.conf'
+    when: '{{ ne (or .Params.server_name .Params.config_dir) "" }}'
   page:
     source: index.html.tmpl
     path: '{{ .Params.site_dir }}/index.html'

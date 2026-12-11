@@ -1,5 +1,8 @@
 server {
     listen 80;
+    {{- if .Params.server_name }}
+    server_name {{ hostname "server_name" }};
+    {{- end }}
     root /usr/share/nginx/html;
     index index.html;
 

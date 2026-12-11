@@ -1,0 +1,4 @@
+# Additional Apache configuration.
+{{- if .Params.server_name }}
+ServerName {{ hostname "server_name" }}
+{{- end }}

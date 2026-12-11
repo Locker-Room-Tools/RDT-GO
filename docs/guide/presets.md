@@ -59,6 +59,17 @@ curl http://127.0.0.1:8081/hello
 
 Set `domain` to a public hostname to use Caddy's automatic HTTPS. Point its DNS records at the host and make TCP ports 80 and 443 reachable. Preserve the Caddy data volume across container recreation. When an editor replaces the mounted Caddyfile atomically, recreate the container to load the new inode. See [Caddy's automatic HTTPS requirements](https://caddyserver.com/docs/automatic-https) and the [official image's bind-mount notes](https://hub.docker.com/_/caddy).
 
+## Configure a web server name
+
+Use `server_name` with `nginx-static`, `nginx-spa`, `apache-static`, or `apache-php`. Supply a single ASCII hostname such as `site.example.test`. Use `site_dir` for the site files and `config_dir` for server configuration. Both directories are relative to the Compose project.
+
+```sh
+rdt add apache-php --set server_name=site.example.test \
+  --set site_dir=./site --set config_dir=./apache-config --dry-run
+```
+
+With Nginx, the preset adds the name to the generated `default.conf`. With Apache, setting `server_name` or `config_dir` generates and mounts an additional `rdt.conf` fragment. If only `server_name` is set, the fragment goes in the `apache-static` or `apache-php` directory. Edit the fragment after applying the preset to add more Apache directives.
+
 ## Starting services from presets
 
 These are single-node development configurations. Databases, brokers, and collectors in this section stay on the Compose network by default. Their optional host ports bind to loopback. Web services and admin UIs in this section publish on loopback by default. Use `--set publish=false` to disable publication or `--set port=...` to avoid collisions. Review authentication, transport security, storage and backups before sharing a deployment.
