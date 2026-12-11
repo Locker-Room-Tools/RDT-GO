@@ -1,0 +1,34 @@
+_rdt_complete() {
+    local -a arguments
+    local i cursor=0 word joined candidate
+    COMPREPLY=()
+    for ((i = 1; i < ${#COMP_WORDS[@]}; i++)); do
+        word=${COMP_WORDS[i]}
+        if ((i == COMP_CWORD)) && [[ -n $2 || -z $word ]]; then
+            continue
+        fi
+        joined=
+        if [[ $word == -*=* ]]; then
+            joined=${word%%=*}=
+            word=${word#*=}
+        elif [[ $word == -* && ${COMP_WORDS[i+1]} == '=' && i+1 != COMP_CWORD ]]; then
+            joined="$word="
+            word=
+            ((i++))
+            if ((i+1 < ${#COMP_WORDS[@]} && i+1 != COMP_CWORD)); then
+                word=${COMP_WORDS[++i]}
+            fi
+        fi
+        # shortcut: simple quoting and escaped spaces, switch to a tokenizer if compound quoting is needed.
+        case $word in
+            \'*\'|\"*\") word=${word:1:${#word}-2} ;;
+            *) word=${word//\\ / } ;;
+        esac
+        ((i < COMP_CWORD)) && ((cursor++))
+        arguments+=("$joined$word")
+    done
+    while IFS= read -r candidate; do
+        COMPREPLY+=("$candidate")
+    done < <(printf '%s\0' "$2" "${arguments[@]}" | command "${COMP_WORDS[0]}" __complete "$cursor")
+}
+complete -F _rdt_complete rdt
