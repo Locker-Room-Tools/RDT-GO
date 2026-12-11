@@ -18,6 +18,9 @@ func runCompose(args []string) (commandResult, error) {
 	if len(args) > 0 && args[0] == "diagnose" {
 		return runComposeDiagnose(args[1:])
 	}
+	if len(args) > 0 && args[0] == "cleanup-preview" {
+		return runComposeCleanupPreview(args[1:])
+	}
 	if len(args) > 0 && args[0] == "env" {
 		return runComposeEnv(args[1:])
 	}

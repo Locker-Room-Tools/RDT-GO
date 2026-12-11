@@ -16,8 +16,8 @@ import (
 const lockName = ".rdt-add.lock"
 
 func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
-	planned := map[string]bool{lockName: true}
-	if compose == lockName || !filepath.IsLocal(compose) {
+	planned := map[string]bool{lockName: true, cleanupRecordsDir: true}
+	if planned[compose] || strings.EqualFold(compose, cleanupRecordsDir) || !filepath.IsLocal(compose) {
 		return errors.New("invalid Compose filename")
 	}
 	planned[compose] = true
@@ -27,7 +27,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 		if err != nil {
 			return fmt.Errorf("invalid artifact path %q", file.Path)
 		}
-		if planned[name] {
+		if planned[name] || strings.EqualFold(name, cleanupRecordsDir) {
 			return fmt.Errorf("conflicting output path %q", file.Path)
 		}
 		planned[name] = true
@@ -36,7 +36,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	for _, file := range files {
 		name := filepath.FromSlash(file.Path)
 		for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
-			if planned[dir] {
+			if planned[dir] || strings.EqualFold(dir, cleanupRecordsDir) {
 				return fmt.Errorf("artifact %q has an output file as its parent", file.Path)
 			}
 			info, err := root.Lstat(dir)
@@ -59,7 +59,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool) (_ bool, err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, record cleanupRecord) (_ bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
@@ -105,6 +105,10 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		if err := writeNew(root, name, artifact.Data, mode, &created); err != nil {
 			return false, fmt.Errorf("write artifact %q: %w", artifact.Path, err)
 		}
+	}
+
+	if err := writeCleanupRecord(root, record, &created); err != nil {
+		return false, err
 	}
 
 	if target.info == nil {

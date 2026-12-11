@@ -164,6 +164,17 @@ rdt --json remove cache --base compose.yaml -f compose.dev.yaml --dry-run
 
 The preview redacts existing text and reports services whose direct `depends_on` declarations still reference the selected service. Apply changes only the selected Compose file. Dependency declarations, generated files, environment files, named volume declarations, containers and data stay in place. The command rejects layouts it cannot safely edit, including top-level Compose includes and service anchors that other entries use.
 
+## Preview cleanup after removing a service
+
+```sh
+rdt compose cleanup-preview -f compose.yaml -f compose.dev.yaml
+rdt --json compose cleanup-preview -f compose.yaml -f compose.dev.yaml
+```
+
+Supply every Compose file used by the project, in merge order. The selected files must be in the same project directory. Review the reported files and variable names before making any manual changes. The command keeps files, environment entries and volumes in place.
+
+RDT records generated companion files and entries added by `rdt compose env` in the project's `.rdt-cleanup/` directory during successful writes. Keep this directory with the project to enable future previews. Existing and untracked files stay outside the preview. An earlier edit to an environment file can make later entries in that file ineligible. Includes, extends and dynamic Compose paths prevent RDT from verifying references and cause the preview to stop. The preview checks the supplied Compose files. Review any uses from scripts or other projects yourself.
+
 ## File writes and recovery
 
 RDT serializes its own writes with a project lock. Apply writes artifacts first and publishes Compose last. It rolls back files and directories created by the current invocation if a write fails. A killed process can leave its artifacts and lock behind. Inspect the project before removing a stale `.rdt-add.lock` directory. When editing Compose externally, wait for the command to finish.

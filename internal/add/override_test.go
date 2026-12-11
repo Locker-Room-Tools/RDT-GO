@@ -157,7 +157,7 @@ func TestOverrideStopsIfBaseChangesAfterPlanning(t *testing.T) {
 	override := composeSnapshot{name: "compose.dev.yaml"}
 	files := []preset.File{{Path: "custom/config", Data: []byte("config")}}
 
-	if applied, err := apply(root, override, &base, []byte("override"), files, false); applied || err == nil ||
+	if applied, err := apply(root, override, &base, []byte("override"), files, false, cleanupRecord{}); applied || err == nil ||
 		!strings.Contains(err.Error(), "changed while preparing the update") {
 		t.Fatalf("expected stale base error, got %v", err)
 	}

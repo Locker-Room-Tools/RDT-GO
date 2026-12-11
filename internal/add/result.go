@@ -55,7 +55,7 @@ type FileChange struct {
 	Action string `json:"action"`
 }
 
-func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, options Options, dryRun, secret bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func finishChange(project composeProject, outputPath string, merged []byte, edits []composeEdit, files []preset.File, options Options, dryRun, secret bool, record cleanupRecord, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	var diff bytes.Buffer
 	if dryRun || confirm != nil {
 		target := project.target
@@ -64,10 +64,10 @@ func finishChange(project composeProject, outputPath string, merged []byte, edit
 			writeDiff(&diff, file.Path, nil, []composeEdit{{data: file.Data}}, false, secret)
 		}
 	}
-	return finishProjectChange(project, outputPath, merged, files, options, dryRun, secret, diff.String(), confirm)
+	return finishProjectChange(project, outputPath, merged, files, options, dryRun, secret, diff.String(), record, confirm)
 }
 
-func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, options Options, dryRun, secret bool, diff string, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+func finishProjectChange(project composeProject, outputPath string, merged []byte, files []preset.File, options Options, dryRun, secret bool, diff string, record cleanupRecord, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	target := project.target
 	action := "create"
 	if target.info != nil {
@@ -106,7 +106,7 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 		result.Status, result.Diff = "", ""
 	}
 
-	applied, err := apply(project.root, target, project.base, merged, files, secret)
+	applied, err := apply(project.root, target, project.base, merged, files, secret, record)
 	if applied {
 		result.Status = Applied
 	}

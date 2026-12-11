@@ -3,6 +3,7 @@ package add
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -94,7 +95,14 @@ func PrepareEnvironment(files []string, options EnvironmentOptions) (Environment
 	}
 
 	data := appendEnvironment(target.data, result.Added, generate)
-	written, err := apply(root, target, nil, data, nil, generate)
+	var record cleanupRecord
+	if names, err := cleanupScope(files); err == nil {
+		record = cleanupRecord{Compose: names, Env: &ownedEnvironment{
+			ownedFile: ownedFile{Path: result.File, Hash: sha256.Sum256(data)},
+			Size:      len(data), Names: result.Added,
+		}}
+	}
+	written, err := apply(root, target, nil, data, nil, generate, record)
 	if err != nil {
 		if !written {
 			return EnvironmentResult{}, &Failure{Kind: ApplyFailure, Err: err}
