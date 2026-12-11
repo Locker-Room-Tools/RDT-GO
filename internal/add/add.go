@@ -36,6 +36,7 @@ type Options struct {
 	CPUs          *string
 	Memory        *string
 	Healthcheck   HealthcheckTimings
+	Dependencies  []StartupDependency
 }
 
 // Run plans or applies an addition and returns its affected files.
@@ -69,12 +70,15 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: InputFailure, Err: err}
 	}
+	if err := validateStartupDependencies(options.Dependencies); err != nil {
+		return ChangeResult{}, &Failure{Kind: InputFailure, Err: err}
+	}
 	result, err := loaded.Render(overrides)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
 	}
-	if len(fields) != 0 || len(healthcheckFields) != 0 {
-		result.Compose, err = setPresetServiceFields(result.Compose, fields, healthcheckFields)
+	if len(fields) != 0 || len(healthcheckFields) != 0 || len(options.Dependencies) != 0 {
+		result.Compose, err = setPresetServiceFields(result.Compose, fields, healthcheckFields, options.Dependencies...)
 		if err != nil {
 			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, result.HasSecrets)}
 		}
@@ -122,6 +126,12 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	merged, edits, err := mergeCompose(target.data, result.Compose, project.base, newDataVolume)
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, result.HasSecrets)}
+	}
+
+	if len(options.Dependencies) != 0 {
+		if err := project.checkStartupDependencies(merged, options.Dependencies); err != nil {
+			return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, result.HasSecrets)}
+		}
 	}
 
 	if err := checkArtifacts(project.root, target.name, result.Files); err != nil {

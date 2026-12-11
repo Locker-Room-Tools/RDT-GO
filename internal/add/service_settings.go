@@ -69,7 +69,7 @@ func validMemoryLimit(value string) bool {
 	return amount <= math.MaxInt64>>shift
 }
 
-func setPresetServiceFields(fragment []byte, fields, healthcheckFields []serviceField) ([]byte, error) {
+func setPresetServiceFields(fragment []byte, fields, healthcheckFields []serviceField, dependencies ...StartupDependency) ([]byte, error) {
 	root, err := validateFragment(fragment)
 	if err != nil {
 		return nil, err
@@ -91,6 +91,11 @@ func setPresetServiceFields(fragment []byte, fields, healthcheckFields []service
 	}
 	if len(healthcheckFields) != 0 {
 		if err := setHealthcheckFields(root, service, healthcheckFields); err != nil {
+			return nil, err
+		}
+	}
+	if len(dependencies) != 0 {
+		if err := setStartupDependencies(service, dependencies); err != nil {
 			return nil, err
 		}
 	}
