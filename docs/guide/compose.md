@@ -34,6 +34,20 @@ The configurable presets are PostgreSQL, Redis, MySQL, MariaDB, MongoDB, Valkey,
 
 Compose resolves relative bind paths from the project directory. Use an absolute path for the host platform or a relative path such as `./db data`. Quote paths with spaces or shell metacharacters. The diff shows the Compose YAML, where a literal dollar sign appears as `$$`. Redis keeps `/data` and PostgreSQL keeps `/var/lib/postgresql/data` as their container targets. RDT writes the Compose files and leaves existing data and host directories alone.
 
+## Add several presets together
+
+List preset IDs before the flags. A dry run prints one diff covering the Compose file and all companion files. If any preset renders a secret parameter, the preview redacts the generated contents. Apply writes the batch under the project lock and rolls back newly created files if it fails before publishing Compose.
+
+```sh
+rdt add redis postgres --dry-run
+rdt add redis postgres
+rdt --json add redis postgres -f compose.yaml --dry-run
+```
+
+Batch commands use each preset's default parameters. Use `--preset-dir` to select one local catalog for the batch, and `--base` with `-f` to write to an override. The `--show-launch-command` flag works for the batch. Flags that configure an individual preset, such as `--set`, `--params-stdin`, `--network`, or `--data-volume`, require a single preset.
+
+RDT checks for conflicting service names, resource keys, and companion paths before writing. It compares fixed TCP and UDP host port bindings within the batch and against literal bindings it can resolve from the selected Compose files.
+
 ## Start the Compose project
 
 Ask for launch commands when applying an addition.

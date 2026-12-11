@@ -67,17 +67,20 @@ func validateFragment(fragment []byte) (*yaml.Node, error) {
 var bom = []byte{0xef, 0xbb, 0xbf}
 
 func mergeCompose(original, fragment []byte, base *composeSnapshot, newDataVolume string) ([]byte, []composeEdit, error) {
+	incoming, err := validateFragment(fragment)
+	if err != nil {
+		return nil, nil, err
+	}
+	return mergeComposeMapping(original, fragment, incoming, base, newDataVolume)
+}
+
+func mergeComposeMapping(original, fragment []byte, incoming *yaml.Node, base *composeSnapshot, newDataVolume string) ([]byte, []composeEdit, error) {
 	if bytes.HasPrefix(original, bom) {
-		merged, edits, err := mergeCompose(original[len(bom):], fragment, base, newDataVolume)
+		merged, edits, err := mergeComposeMapping(original[len(bom):], fragment, incoming, base, newDataVolume)
 		for i := range edits {
 			edits[i].offset += len(bom)
 		}
 		return append(bom, merged...), edits, err
-	}
-
-	incoming, err := validateFragment(fragment)
-	if err != nil {
-		return nil, nil, err
 	}
 
 	current, err := parseMapping(original)

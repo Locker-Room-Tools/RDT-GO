@@ -19,6 +19,7 @@ const usage = `Usage:
   rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--dry-run] [--show-launch-command]
                    [--healthcheck-interval <duration>] [--healthcheck-timeout <duration>] [--healthcheck-start-period <duration>] [--healthcheck-start-interval <duration>] [--healthcheck-retries <count>]
                    [--depends-on <service>[=<condition>]]...
+  rdt add <preset> <preset>... [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--dry-run] [--show-launch-command]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
@@ -202,7 +203,13 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return nil
 	})
 
-	if err := flags.Parse(args[2:]); err != nil {
+	flagStart := 2
+	if command == "add" {
+		for flagStart < len(args) && !strings.HasPrefix(args[flagStart], "-") {
+			flagStart++
+		}
+	}
+	if err := flags.Parse(args[flagStart:]); err != nil {
 		if argumentErr != nil {
 			return nil, argumentErr
 		}
@@ -213,6 +220,22 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	}
 	if flags.NArg() != 0 {
 		return nil, invalidArguments("unexpected positional arguments. " + usage)
+	}
+	batch := flagStart > 2
+	if batch {
+		var unsupported string
+		flags.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "preset-dir", "f", "base", "dry-run", "show-launch-command":
+			default:
+				if unsupported == "" {
+					unsupported = f.Name
+				}
+			}
+		})
+		if unsupported != "" {
+			return nil, invalidArguments("--" + unsupported + " requires a single preset")
+		}
 	}
 
 	if listNetworks && showLaunchCommand {
@@ -253,7 +276,17 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		return validationResult{Preset: args[1], Valid: true}, nil
 	}
 
-	change, err := add.Run(paths, args[1], *presetDir, overrides, options, dryRun)
+	var change add.ChangeResult
+	var err error
+	if batch {
+		requests := make([]add.PresetRequest, 0, flagStart-1)
+		for _, id := range args[1:flagStart] {
+			requests = append(requests, add.PresetRequest{ID: id})
+		}
+		change, err = add.RunBatch(paths, *presetDir, requests, dryRun)
+	} else {
+		change, err = add.Run(paths, args[1], *presetDir, overrides, options, dryRun)
+	}
 	if showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {
 		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil
 	}

@@ -65,7 +65,7 @@ func remove(paths ComposeFiles, name string, dryRun bool, confirm func(RemoveRes
 			return confirm(preview)
 		}
 	}
-	result.ChangeResult, err = finishProjectChange(project, paths.Output, merged, nil, Options{}, dryRun, false, diff.String(), cleanupRecord{}, approve)
+	result.ChangeResult, err = finishProjectChange(project, paths.Output, merged, nil, Options{}, dryRun, false, diff.String(), approve)
 	return result, err
 }
 

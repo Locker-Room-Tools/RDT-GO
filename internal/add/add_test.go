@@ -239,8 +239,11 @@ func TestApplyRollsBackWhenComposeCreationFails(t *testing.T) {
 	writeFixture(t, compose, "another writer's content\n")
 	files := []preset.File{{Path: "custom/one.conf", Data: []byte("first")}, {Path: "two.conf", Data: []byte("second")}}
 
-	record := cleanupRecord{Compose: []string{"compose.yaml"}, Services: []string{"app"}, Files: []ownedFile{{Path: files[0].Path}}}
-	if applied, err := apply(root, composeSnapshot{name: "compose.yaml"}, nil, []byte("replacement"), files, false, record); applied || !errors.Is(err, os.ErrExist) {
+	records := []cleanupRecord{
+		{Compose: []string{"compose.yaml"}, Services: []string{"app"}, Files: []ownedFile{{Path: files[0].Path}}},
+		{Compose: []string{"compose.yaml"}, Services: []string{"other"}, Files: []ownedFile{{Path: files[1].Path}}},
+	}
+	if applied, err := apply(root, composeSnapshot{name: "compose.yaml"}, nil, []byte("replacement"), files, false, records...); applied || !errors.Is(err, os.ErrExist) {
 		t.Fatalf("want failed Compose write, got %v", err)
 	}
 
