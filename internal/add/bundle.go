@@ -127,6 +127,16 @@ func RunBundle(paths ComposeFiles, presetDir string, requests []PresetRequest, d
 	return runBatch(paths, presetDir, requests, dryRun, true)
 }
 
+// ValidateBundle checks a bundle in isolation without opening a Compose project.
+func ValidateBundle(presetDir string, requests []PresetRequest) error {
+	if len(requests) == 0 {
+		return &Failure{Kind: InputFailure, Err: errors.New("supply at least one preset")}
+	}
+	var project composeProject
+	_, err := project.planBatch(presetDir, requests, Options{}, true)
+	return err
+}
+
 func (project composeProject) checkBundleReferences(merged []byte) error {
 	model, err := project.model(merged)
 	if err != nil {
