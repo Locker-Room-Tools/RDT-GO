@@ -15,7 +15,7 @@ import (
 	"rdt/internal/preset"
 )
 
-func runPresetDiscovery(args []string, jsonMode bool) (commandResult, error) {
+func runPresetDiscovery(args []string) (commandResult, error) {
 	command, args := args[0], args[1:]
 
 	var id string
@@ -41,21 +41,18 @@ func runPresetDiscovery(args []string, jsonMode bool) (commandResult, error) {
 	}
 
 	if command == "list" {
-		if details && jsonMode {
-			return nil, invalidArguments("--details uses text output")
-		}
 		ids, err := preset.List(*dir)
 		if err != nil {
 			return nil, &add.Failure{Kind: add.CatalogFailure, Err: err}
 		}
+		result := presetListResult{Presets: ids}
 		if details {
-			rows := make(presetDetailsResult, 0, len(ids))
+			result.Details = make(presetDetailsResult, 0, len(ids))
 			for _, id := range ids {
-				rows = append(rows, preset.DescribeMetadata(id, *dir))
+				result.Details = append(result.Details, preset.DescribeMetadata(id, *dir))
 			}
-			return rows, nil
 		}
-		return presetListResult{Presets: ids}, nil
+		return result, nil
 	}
 	if id == "" {
 		return nil, invalidArguments("preset show requires a preset ID. " + usage)
@@ -69,10 +66,14 @@ func runPresetDiscovery(args []string, jsonMode bool) (commandResult, error) {
 }
 
 type presetListResult struct {
-	Presets []string `json:"presets"`
+	Presets []string            `json:"presets"`
+	Details presetDetailsResult `json:"details,omitzero"`
 }
 
 func (r presetListResult) writeText(out io.Writer) error {
+	if r.Details != nil {
+		return r.Details.writeText(out)
+	}
 	if len(r.Presets) == 0 {
 		return nil
 	}

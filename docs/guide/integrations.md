@@ -16,6 +16,10 @@ rdt --json preset show nginx-proxy
 rdt --json preset validate postgres --set port=5433
 rdt --json add nginx-proxy -f compose.yaml --set config_dir=./proxy --dry-run
 rdt --json compose override app --base compose.yaml -f compose.dev.yaml --clear-ports
+rdt --json compose diagnose -f compose.yaml -f compose.dev.yaml
+rdt --json compose cleanup-preview -f compose.yaml -f compose.dev.yaml
+rdt --json compose env -f compose.yaml
+rdt --json compose env -f compose.yaml --write-example
 ```
 
 Supply preset overrides to `add` or `preset validate` through stdin with `--params-stdin`.
@@ -35,10 +39,13 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 
 | Command | Result fields |
 | --- | --- |
-| `preset list` | `presets` is an alphabetical array of IDs. |
+| `preset list` | `presets` is an alphabetical array of IDs. With `--details`, `details` contains one object per preset in the same order, with string fields `id`, `category`, `image`, `ports`, and `healthcheck`. Metadata that cannot be shown is `unavailable`. |
 | `preset show` | `preset` and `parameters`. Each parameter has `name`, `type`, `required`, `secret`, and `has_default`. Public declared defaults have a typed `default`. Public integer bounds appear as `min` and `max` when declared. |
 | `preset validate` | `preset` and `valid: true`. |
 | `compose check` | `valid` is true on success and false on a failed check. Missing-variable errors add a sorted `missing_variables` array. |
+| `compose diagnose` | `checks` contain `name`, `status` (`passed`, `failed`, or `skipped`), `message`, and optional `findings`. Check names are `docker_daemon`, `compose_model`, `published_ports`, `host_ports`, and `bind_mounts`. |
+| `compose cleanup-preview` | `files` lists sorted project-relative candidate paths. `environment` lists candidate entries with `file` and `name`, sorted by file then name. Both arrays may be empty. The preview leaves the project unchanged. |
+| `compose env` | `required` is a sorted array of required interpolation variable names from the supplied Compose files. With `--write-example` or `--generate`, `file` is `.env.example` or `.env` respectively. Nonempty `added` and `skipped` arrays report variable names without their values. |
 | `add`, `compose override` | `status` is `planned` or `applied`. `project_dir` is the cleaned parent of the provided output path. A relative path uses the command's working directory. Each entry in `files` has a project-relative `path` and an `action` of `create` or `update`. A plan also includes the redacted `diff`. |
 | `remove` | The usual mutation fields plus `service`, `scope` (`compose` or `override`), `service_present` in the resulting supplied model, and a sorted `dependents` array. |
 | `--help` | `usage` contains the CLI help text. |
@@ -56,7 +63,12 @@ Failures have `ok: false` and an `error` with a stable `code` and a human-readab
 | `invalid_compose` | Compose rejected the model or an input file is unavailable. |
 | `missing_variables` | Compose reports unresolved interpolation variables. |
 | `compose_check_failed` | The check timed out or Compose could not run. |
+| `diagnostics_failed` | At least one `compose diagnose` check failed. The response includes all checks under `result.checks`, including skipped checks. |
 | `operation_error` | An uncategorized command failure. |
+
+If `compose diagnose` cannot resolve a model, it marks `published_ports`, `host_ports`, and `bind_mounts` as `skipped`. A run with only `passed` and `skipped` checks exits 0. Invalid arguments return `invalid_arguments` without checks.
+
+`compose cleanup-preview` omits `result` on failure. `compose env` omits `result` when input is rejected or the write fails before committing. If the write commits and the project lock cannot be removed, the `apply_error` response includes the environment update under `result`.
 
 Use `--dry-run` to preview a mutation without writing. Its diff redacts existing text on changed lines and hides rendered values for secret-bearing presets. JSON responses use the same redaction rules as text output.
 
@@ -136,3 +148,16 @@ The server prints its loopback endpoint. Omitting `--listen` selects an availabl
 Generate client bindings from the [v1 Protobuf contract](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/api/rdt/v1/rdt.proto). It provides `ListPresets`, `DescribePreset`, `ValidatePreset`, `PreviewAdd`, and `PreviewRemove`. These methods use the same read-only catalog, validation, and Compose preview operations as the CLI. Compose arguments are file names in the configured project directory. Supply both `compose_file` and `base_file` to preview an override.
 
 Parameter keys come from the selected preset manifest. The Protobuf `oneof` carries a string, boolean, or signed 64-bit integer. The manifest checks each value. The [C# example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/experiments/grpc-dotnet/README.md) runs preset discovery and preview with generated client bindings.
+
+## Shared preview contract
+
+`make preview-smoke` exercises the compiled CLI, MCP, and gRPC binaries with the same embedded and custom catalog fixtures. It runs in `make check` and needs no Docker installation.
+
+| Behavior | CLI JSON | MCP | gRPC v1 |
+| --- | --- | --- | --- |
+| Read-only preview | Pass `--dry-run` to `add` or `remove`. Compose paths use the CLI working directory. | Call `add_preview` or `remove_preview` with file names relative to the configured project directory. | Call `PreviewAdd` or `PreviewRemove` with file names relative to the configured project directory. |
+| Success result | The v1 envelope wraps the result. Previews include `status` and `project_dir`. | Structured content contains the result, with a matching text representation. Previews include `status` and `project_dir`. | Typed replies include the preview diff and file actions. Removal also includes scope, service presence, and dependents. |
+| Invalid preset parameter | `preset_error`, exit status 1 | Tool result with `isError` and diagnostic text | `INVALID_ARGUMENT` |
+| Project conflict, such as a missing removal entry | `project_error`, exit status 1 | Tool result with `isError` and diagnostic text | `FAILED_PRECONDITION` |
+
+CLI and MCP use JSON scalar types for parameter values. gRPC carries the same values through the Protobuf `oneof`. All three report whether a secret parameter has a default and omit the secret value.

@@ -102,6 +102,21 @@ rdt compose override app --base compose.yaml -f compose.prod.yaml \
   --image nginx:stable-alpine --replace --dry-run
 ```
 
+## Preview image tag updates
+
+```sh
+rdt compose image-updates -f compose.yaml
+rdt --json compose image-updates -f compose.yaml
+```
+
+The check reads literal image references from one Compose file and retrieves tag metadata. It leaves environment variables, includes, and external service definitions unresolved. Each proposal includes an `rdt compose override --dry-run` command that previews the diff for a separate `.image-updates.yaml` override path.
+
+Automatic lookups cover a local allowlist of 25 public Docker Official Images, including NGINX, PostgreSQL, Redis, MySQL, and MariaDB. Direct anonymous HTTPS requests send only those public repository names to Docker Hub. The command reports a reason when it skips an unsupported registry or repository, a digest pin, or an ambiguous tag such as `latest`, a major-only tag, a prerelease, or a variant suffix. It compares numeric tags at the same precision (`major.minor` or `major.minor.patch`), preserves an optional `v` prefix, and stays within the current major version.
+
+The check reads up to three pages per repository and 18 pages in total, with a 12-second network deadline. A bounded search can miss tags. If Docker Hub rate limits the check, RDT stops making requests and reports the affected lookups. JSON reports a status and any applicable reason for each service.
+
+Review the suggested diff and the upstream release notes before applying an override. For stateful services, verify compatibility with the data on disk and plan for any migration, backup, and rollback.
+
 ## Add a preset interactively
 
 Run `rdt` from your project directory in a terminal to open the preset catalog and see the Compose target. Use the arrow keys to select a preset and press Enter to open it. Press Ctrl+O in the catalog to select a local preset directory. Submit a blank directory to return to the built-in catalog.
@@ -157,6 +172,19 @@ RDT treats unset variable warnings as failures, including warnings from older ge
 
 For a recognized `depends_on` error, RDT explains the problem using the field path `services.<service>.depends_on`. Other invalid configurations can receive a generic error.
 
+## Lint Compose source without Docker
+
+```sh
+rdt compose lint -f compose.yaml
+rdt --json compose lint -f compose.yaml
+```
+
+Lint checks a single standalone Compose file for references to undeclared `depends_on` services, including optional dependencies, as well as dependency cycles, undeclared networks and named volumes, and overlapping fixed TCP or UDP publications. It recognizes the implicit `default` network, anonymous volumes, and bind mounts. An explicit or implicit `latest` image tag and the absence of a Compose healthcheck produce warnings. An image may supply its own healthcheck.
+
+Findings identify the file, line, and column. Port overlaps include the location of the earlier publication. Both output formats omit Compose values and parser messages. Errors produce a nonzero exit status. Warnings, including skipped checks, allow the command to succeed.
+
+When you supply multiple `-f` files, lint checks their YAML syntax and reports that Compose merging was skipped. It reports skipped checks for included projects, override tags, inherited services, reused YAML anchor names, and settings that require interpolation or YAML alias or merge resolution. It skips implicit dependencies such as links and cycle checks on dependencies involving services with profiles. It also skips port overlap checks for services with profiles or custom networking and for published ranges from which Docker chooses a port. Use `rdt compose check` for full project validation and `rdt compose diagnose` for runtime checks.
+
 ## Diagnose readiness before starting Compose
 
 ```sh
@@ -181,6 +209,8 @@ rdt --json remove cache --base compose.yaml -f compose.dev.yaml --dry-run
 `remove` deletes an explicit service entry from the selected Compose file. The base path provides context when the selected file is an override. A service defined in the base can still be present after removing its override entry. With a single file, the reported model covers that file. With a base and an override, it covers those two inputs.
 
 The preview redacts existing text and reports services whose direct `depends_on` declarations still reference the selected service. Apply changes only the selected Compose file. Dependency declarations, generated files, environment files, named volume declarations, containers and data stay in place. The command rejects layouts it cannot safely edit, including top-level Compose includes and service anchors that other entries use.
+
+After a successful removal that leaves the service absent from the supplied model, the text output suggests running [`rdt compose cleanup-preview`](#preview-cleanup-after-removing-a-service) with every project Compose file in merge order to review cleanup candidates.
 
 ## Preview cleanup after removing a service
 

@@ -28,12 +28,15 @@ const usage = `Usage:
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
+  rdt compose lint -f <compose-file> [-f <override-file>]...
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose cleanup-preview -f <compose-file> [-f <override-file>]...
   rdt compose env -f <compose-file> [-f <override-file>]... [--write-example | --generate <variable> ...]
+  rdt compose image-updates -f <compose-file>
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
   rdt update [--check | --yes]
+  rdt completion <bash|zsh|fish|powershell>
   rdt --version
   rdt --json <command> ...`
 
@@ -60,6 +63,12 @@ func run(args []string, input io.Reader, out io.Writer) error {
 	if jsonMode {
 		args = args[1:]
 	}
+	if len(args) > 0 && (args[0] == "completion" || args[0] == "__complete") {
+		if jsonMode {
+			return writeJSONResponse(out, nil, invalidArguments("completion uses shell output"))
+		}
+		return runCompletion(args[0], args[1:], input, out)
+	}
 
 	if len(args) > 0 && args[0] == "wizard" {
 		if jsonMode {
@@ -73,8 +82,9 @@ func run(args []string, input io.Reader, out io.Writer) error {
 		return writeJSONResponse(out, result, err)
 	}
 	if err != nil {
-		if diagnostics, ok := result.(composeDiagnostics); ok {
-			return errors.Join(err, diagnostics.writeText(out))
+		switch result.(type) {
+		case composeDiagnostics, composeLintResult:
+			return errors.Join(err, result.writeText(out))
 		}
 		return err
 	}
@@ -109,7 +119,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	if len(args) > 1 && args[0] == "preset" {
 		switch args[1] {
 		case "list", "show":
-			return runPresetDiscovery(args[1:], jsonMode)
+			return runPresetDiscovery(args[1:])
 		}
 	}
 
