@@ -104,7 +104,7 @@ func writeCleanupRecord(root *os.Root, record cleanupRecord, created *[]string) 
 	if err := createParents(root, cleanupRecordsDir, created); err != nil {
 		return err
 	}
-	if err := writeNew(root, filepath.Join(cleanupRecordsDir, rand.Text()+".json"), data, 0o600, created); err != nil {
+	if err := writeNew(root, filepath.Join(cleanupRecordsDir, rand.Text()+".json"), data, 0o600, created, nil); err != nil {
 		return fmt.Errorf("record cleanup provenance: %w", err)
 	}
 	return nil
