@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"rdt/internal/preset"
+
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -62,6 +64,7 @@ func TestServiceTUIRedis(t *testing.T) {
 }
 
 func TestServiceTUILocalPreset(t *testing.T) {
+	t.Setenv("RDT_VIM_KEYS", "1")
 	dir := t.TempDir()
 	t.Chdir(dir)
 	if err := os.MkdirAll("presets/secret-web", 0o700); err != nil {
@@ -209,6 +212,78 @@ func TestServiceTUICatalogSearch(t *testing.T) {
 	}
 	ui.press(tcell.KeyEscape)
 	ui.waitForExit()
+}
+
+func TestServiceTUIVimNavigation(t *testing.T) {
+	ids, err := preset.List("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, setting string
+		index         int
+	}{
+		{name: "default"},
+		{name: "enabled", setting: "1", index: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("RDT_VIM_KEYS", tt.setting)
+			t.Chdir(t.TempDir())
+			ui := startTUITest(t)
+			ui.waitFor("/ Search")
+			ui.typeText("jjk")
+			ui.press(tcell.KeyEnter)
+			ui.waitFor(ids[tt.index] + " · Parameters")
+
+			ui.press(tcell.KeyEscape)
+			ui.waitFor("/ Search")
+			ui.typeText("/hjkl")
+			ui.waitFor("Search ID: hjkl")
+			ui.press(tcell.KeyEscape, tcell.KeyEscape)
+			ui.waitForExit()
+		})
+	}
+}
+
+func TestServiceTUIVimScrolling(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		app := tview.NewApplication()
+		ui := serviceTUI{app: app, vimKeys: enabled}
+		ui.paths.Output = "compose.yaml"
+		diff := newDiffView("text").ScrollToBeginning()
+		ui.showWithTarget("Preview", "", diff, diff, func() {})
+		press := func(key tcell.Key, ch rune) {
+			focus := app.GetFocus()
+			if event := app.GetInputCapture()(tcell.NewEventKey(key, ch, tcell.ModNone)); event != nil {
+				focus.InputHandler()(event, nil)
+			}
+		}
+		checkScroll := func(view *tview.TextView, key tcell.Key, ch rune, row, column int) {
+			t.Helper()
+			press(key, ch)
+			if r, c := view.GetScrollOffset(); r != row || c != column {
+				t.Fatalf("Vim enabled = %t, key = %v/%q, scroll = (%d, %d), want (%d, %d)", enabled, key, ch, r, c, row, column)
+			}
+		}
+		// Arrow keys work in both modes. tview also receives the mapped keys.
+		checkScroll(diff, tcell.KeyDown, 0, 1, 0)
+		if enabled {
+			checkScroll(diff, tcell.KeyRune, 'j', 2, 0)
+			checkScroll(diff, tcell.KeyRune, 'k', 1, 0)
+		} else {
+			checkScroll(diff, tcell.KeyRune, 'j', 1, 0)
+		}
+
+		press(tcell.KeyF2, 0)
+		path := app.GetFocus().(*tview.TextView).ScrollToBeginning()
+		checkScroll(path, tcell.KeyRight, 0, 0, 1)
+		if enabled {
+			checkScroll(path, tcell.KeyRune, 'l', 0, 2)
+			checkScroll(path, tcell.KeyRune, 'h', 0, 1)
+		} else {
+			checkScroll(path, tcell.KeyRune, 'l', 0, 1)
+		}
+	}
 }
 
 type tuiTestDriver struct {

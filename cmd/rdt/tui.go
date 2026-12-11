@@ -23,6 +23,7 @@ func isTerminal(stream any) bool {
 
 type serviceTUI struct {
 	app          *tview.Application
+	vimKeys      bool
 	paths        add.ComposeFiles
 	status       *tview.TextView
 	loaded       *preset.Loaded
@@ -41,6 +42,7 @@ func (ui *serviceTUI) run(out io.Writer) error {
 		ui.app = tview.NewApplication()
 	}
 	ui.app.EnablePaste(true)
+	ui.vimKeys = os.Getenv("RDT_VIM_KEYS") == "1"
 	path, err := filepath.Abs(defaultComposePath)
 	if err != nil {
 		return err
@@ -75,9 +77,44 @@ func (ui *serviceTUI) show(title, keys string, body, focus tview.Primitive, back
 			back()
 			return nil
 		}
-		return event
+		return ui.navigationKey(event)
 	})
 	return layout
+}
+
+func (ui *serviceTUI) navigationKey(event *tcell.EventKey) *tcell.EventKey {
+	if event.Key() != tcell.KeyRune {
+		return event
+	}
+	var key tcell.Key
+	switch event.Rune() {
+	case 'h':
+		key = tcell.KeyLeft
+	case 'j':
+		key = tcell.KeyDown
+	case 'k':
+		key = tcell.KeyUp
+	case 'l':
+		key = tcell.KeyRight
+	default:
+		return event
+	}
+
+	enabled := ui.vimKeys && event.Modifiers() == tcell.ModNone
+	switch ui.app.GetFocus().(type) {
+	case *tview.List:
+		if !enabled {
+			return event
+		}
+	case *tview.TextView:
+		if !enabled {
+			// tview also handles hjkl directly in text views.
+			return nil
+		}
+	default:
+		return event
+	}
+	return tcell.NewEventKey(key, 0, tcell.ModNone)
 }
 
 func (ui *serviceTUI) showWithTarget(title, keys string, body, focus tview.Primitive, back func()) {
@@ -98,7 +135,7 @@ func (ui *serviceTUI) showWithTarget(title, keys string, body, focus tview.Primi
 			AddItem(tview.NewTextView().SetText("Compose target"), 1, 0, false).
 			AddItem(path, 0, 1, true).
 			AddItem(tview.NewTextView().SetText("↑/↓ Scroll   Esc Back"), 1, 0, false)
-		ui.app.SetRoot(inspection, true).SetInputCapture(nil)
+		ui.app.SetRoot(inspection, true).SetInputCapture(ui.navigationKey)
 		return nil
 	})
 }
