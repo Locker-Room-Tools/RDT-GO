@@ -92,7 +92,7 @@ func Suggestions(paths ComposeFiles, id, param, network string) ([]string, error
 		network = "default"
 	}
 	var results []string
-	var unsupportedKafka bool
+	var unsupportedKafka []string
 	for name, value := range services {
 		service, _ := value.(map[string]any)
 		image, _ := service["image"].(string)
@@ -133,7 +133,7 @@ func Suggestions(paths ComposeFiles, id, param, network string) ([]string, error
 			env, _ := service["environment"].(map[string]any)
 			endpoint = kafkaEndpoint(name, env)
 			if endpoint == "" {
-				unsupportedKafka = true
+				unsupportedKafka = append(unsupportedKafka, name)
 				continue
 			}
 		case "logstash":
@@ -147,10 +147,11 @@ func Suggestions(paths ComposeFiles, id, param, network string) ([]string, error
 		}
 		results = append(results, endpoint)
 	}
-	if unsupportedKafka && len(results) == 0 {
-		return nil, errors.New("cannot determine a unique internal Kafka PLAINTEXT bootstrap address, enter it manually")
-	}
 	slices.Sort(results)
+	if len(unsupportedKafka) > 0 {
+		slices.Sort(unsupportedKafka)
+		return results, fmt.Errorf("cannot determine a unique internal Kafka PLAINTEXT bootstrap address for %s, enter it manually", strings.Join(unsupportedKafka, ", "))
+	}
 	return results, nil
 }
 

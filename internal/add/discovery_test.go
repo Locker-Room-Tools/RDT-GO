@@ -56,6 +56,11 @@ networks: {shared: {}}
 			t.Errorf("unexpected %+v", dep)
 		}
 	}
+	writeFixture(t, paths.Output, "services:\n  ambiguous: {image: apache/kafka:3.9.1}\n")
+	brokers, warning := Suggestions(paths, "kafka-ui", "bootstrap_servers", "")
+	if !slices.Equal(brokers, []string{"events:29092"}) || warning == nil || !strings.Contains(warning.Error(), "ambiguous") {
+		t.Fatalf("mixed brokers: %v %v", brokers, warning)
+	}
 	for _, value := range []string{"INTERNAL://localhost:29092", "CONTROLLER://events:9093", "INTERNAL://events:29092,PLAINTEXT://events:9092", "INTERNAL://events:${PORT}"} {
 		writeFixture(t, paths.Output, "services:\n  events:\n    environment:\n      KAFKA_ADVERTISED_LISTENERS: "+value+"\n")
 		if got, err := Suggestions(paths, "kafka-ui", "bootstrap_servers", ""); err == nil || len(got) > 0 {

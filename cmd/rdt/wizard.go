@@ -173,7 +173,7 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		if discover && !mapPrometheus && !otherOutputSelected(loaded.ID(), p.Name, overrides) {
 			choices, discoveryErr := add.Suggestions(paths, loaded.ID(), p.Name, options.Network)
 			if discoveryErr != nil {
-				if _, err := fmt.Fprintf(out, "%s discovery unavailable (%v). Enter a manual value or keep the preset default.\n", p.Name, discoveryErr); err != nil {
+				if _, err := fmt.Fprintf(out, "%s discovery warning (%v). Enter a manual value or keep the preset default.\n", p.Name, discoveryErr); err != nil {
 					return err
 				}
 			}
