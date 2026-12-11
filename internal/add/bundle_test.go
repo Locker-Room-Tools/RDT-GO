@@ -91,6 +91,10 @@ func TestBundleExamples(t *testing.T) {
 				t.Fatalf("parsed requests = %+v, want %+v", requests, test.manual)
 			}
 
+			if err := ValidateBundle("", requests); err != nil {
+				t.Fatalf("standalone validation failed: %v", err)
+			}
+
 			dir := t.TempDir()
 			paths := ComposeFiles{Output: filepath.Join(dir, "compose.yaml")}
 			manual, err := RunBatch(paths, "", test.manual, true)
@@ -144,6 +148,9 @@ func TestBundlePreflightRejectsInvalidLaterPreset(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if err := ValidateBundle(catalog, requests); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("standalone validation should fail with %q, got %v", test.want, err)
+			}
 			_, err = RunBundle(ComposeFiles{Output: path}, catalog, requests, false)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("want %q error, got %v", test.want, err)
@@ -173,6 +180,9 @@ func TestBundleResolvesDependencyAcrossSelectedFiles(t *testing.T) {
 	requests, err := ParseBundle(strings.NewReader("format_version: 1\npresets: [{id: cache}, {id: app}]"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := ValidateBundle(catalog, requests); err == nil || !strings.Contains(err.Error(), "undefined service") {
+		t.Fatalf("standalone validation should reject a missing dependency: %v", err)
 	}
 	output := filepath.Join(dir, "override.yaml")
 	result, err := RunBundle(ComposeFiles{Base: base, Output: output}, catalog, requests, true)

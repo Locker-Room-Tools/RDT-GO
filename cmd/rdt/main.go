@@ -21,6 +21,7 @@ const usage = `Usage:
                    [--depends-on <service>[=<condition>]]...
   rdt add <preset> <preset>... [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
   rdt add --bundle <file> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
+  rdt bundle validate <file> [--preset-dir <dir>]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
@@ -96,6 +97,10 @@ func run(args []string, input io.Reader, out io.Writer) error {
 func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (commandResult, error) {
 	if len(args) == 1 && args[0] == "--version" {
 		return versionResult{Version: version.Value}, nil
+	}
+
+	if len(args) > 0 && args[0] == "bundle" {
+		return runBundleCommand(args[1:])
 	}
 
 	if len(args) > 0 && args[0] == "compose" {
