@@ -24,7 +24,8 @@ func ParseBundle(input io.Reader) ([]PresetRequest, error) {
 
 	root, err := parseMapping(data)
 	if err != nil {
-		return nil, fmt.Errorf("invalid bundle: %w", err)
+		// YAML parser errors can quote user-provided values.
+		return nil, errors.New("invalid bundle YAML")
 	}
 	if root == nil || root.Tag != "!!map" {
 		return nil, errors.New("bundle needs a YAML mapping")
