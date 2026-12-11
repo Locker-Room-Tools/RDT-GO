@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 const starterManifest = `format_version: 1
@@ -62,16 +63,15 @@ type starterFile struct {
 }
 
 func createStarter(root *os.Root, id string, files []starterFile) (err error) {
+	switch runtime.GOOS {
+	case "linux", "android", "darwin", "ios", "windows":
+	default:
+		return errors.ErrUnsupported
+	}
 	stageName := ".rdt-preset-" + rand.Text()
 	if err := root.Mkdir(stageName, 0o700); err != nil {
 		return err
 	}
-	defer func() {
-		cleanupErr := root.Remove(stageName)
-		if err != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
-			err = errors.Join(err, cleanupErr)
-		}
-	}()
 	info, err := root.Lstat(stageName)
 	if err != nil {
 		return err
@@ -81,12 +81,18 @@ func createStarter(root *os.Root, id string, files []starterFile) (err error) {
 	}
 	stage, err := root.OpenRoot(stageName)
 	if err != nil {
-		return err
+		return errors.Join(err, cleanupStarterStage(root, stageName, info))
 	}
 	defer stage.Close()
 	if opened, err := stage.Stat("."); err != nil || !os.SameFile(info, opened) {
 		return errors.New("preset staging directory changed while opening it")
 	}
+	defer func() {
+		cleanupErr := cleanupStarterStage(root, stageName, info)
+		if err != nil {
+			err = errors.Join(err, cleanupErr)
+		}
+	}()
 
 	// The completed directory is renamed out of this private staging directory.
 	// Its source and destination parent directories stay anchored by open handles.
@@ -118,6 +124,29 @@ func createStarter(root *os.Root, id string, files []starterFile) (err error) {
 		}
 	}
 	return publishStarter(stage, pending, root, id)
+}
+
+func cleanupStarterStage(root *os.Root, name string, expected os.FileInfo) error {
+	parent, err := root.Open(".")
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	current, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !current.IsDir() || !os.SameFile(expected, current) {
+		return nil
+	}
+	err = removeStarterDirectory(parent, name, expected)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func publishStarter(source *os.Root, name string, catalog *os.Root, id string) error {

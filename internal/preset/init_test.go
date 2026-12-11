@@ -127,3 +127,57 @@ func TestCreateStarterRollsBackAfterFileCreation(t *testing.T) {
 		t.Fatalf("retry after rollback: %v", err)
 	}
 }
+
+func TestCreateStarterCleanupPreservesSubstitutedStage(t *testing.T) {
+	for _, replacement := range []string{"file", "directory"} {
+		t.Run(replacement, func(t *testing.T) {
+			root, err := os.OpenRoot(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			const name = ".rdt-preset-stage"
+			if err := root.Mkdir(name, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			original, err := root.Lstat(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := root.Rename(name, "moved-stage"); err != nil {
+				t.Fatal(err)
+			}
+			if replacement == "file" {
+				err = root.WriteFile(name, []byte("keep"), 0o600)
+			} else {
+				err = root.Mkdir(name, 0o700)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cleanupStarterStage(root, name, original); err != nil {
+				t.Fatal(err)
+			}
+			current, err := root.Lstat(name)
+			if err != nil || current.IsDir() != (replacement == "directory") || os.SameFile(current, original) {
+				t.Fatalf("replacement stage changed: %v, %v", current, err)
+			}
+			if moved, err := root.Lstat("moved-stage"); err != nil || !os.SameFile(moved, original) {
+				t.Fatalf("moved stage changed: %v, %v", moved, err)
+			}
+			if replacement == "file" {
+				parent, err := root.Open(".")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer parent.Close()
+				if err := removeStarterDirectory(parent, name, original); err == nil {
+					t.Fatal("directory removal accepted a substituted file")
+				}
+				if data, err := root.ReadFile(name); err != nil || string(data) != "keep" {
+					t.Fatalf("replacement file changed: %q, %v", data, err)
+				}
+			}
+		})
+	}
+}
