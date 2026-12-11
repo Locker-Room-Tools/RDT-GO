@@ -6,24 +6,30 @@ presets=$2
 workspace=$(mktemp -d)
 trap 'rm -rf "$workspace"' EXIT
 
-env -i PATH= "$rdt" --version | grep -Eq '^rdt (dev|v[0-9]+\.[0-9]+\.[0-9]+)$'
-env -i PATH= "$rdt" --json --version | grep -Eq '"schema_version":1,"ok":true,"result":\{"version":"(dev|v[0-9]+\.[0-9]+\.[0-9]+)"\}'
+export XDG_STATE_HOME="$workspace/state"
+
+rdt_clean() {
+    env -i PATH= XDG_STATE_HOME="$XDG_STATE_HOME" "$rdt" "$@"
+}
+
+rdt_clean --version | grep -Eq '^rdt (dev|v[0-9]+\.[0-9]+\.[0-9]+)$'
+rdt_clean --json --version | grep -Eq '"schema_version":1,"ok":true,"result":\{"version":"(dev|v[0-9]+\.[0-9]+\.[0-9]+)"\}'
 
 mkdir "$workspace/catalog"
-env -i PATH= "$rdt" preset list > "$workspace/builtin-ids"
-env -i PATH= "$rdt" --json preset list > "$workspace/catalog.json" 2> "$workspace/json-stderr"
+rdt_clean preset list > "$workspace/builtin-ids"
+rdt_clean --json preset list > "$workspace/catalog.json" 2> "$workspace/json-stderr"
 grep -Fq '"schema_version":1,"ok":true,"result":{"presets":[' "$workspace/catalog.json"
 test ! -s "$workspace/json-stderr"
 
 status=0
-env -i PATH= "$rdt" --json add redis --unknown > "$workspace/invalid-arguments.json" \
+rdt_clean --json add redis --unknown > "$workspace/invalid-arguments.json" \
     2> "$workspace/json-stderr" || status=$?
 test "$status" -eq 2
 grep -Fq '"ok":false,"error":{"code":"invalid_arguments"' "$workspace/invalid-arguments.json"
 test ! -s "$workspace/json-stderr"
 
 status=0
-env -i PATH= "$rdt" --json preset validate redis --set port=70000 > "$workspace/invalid-preset.json" \
+rdt_clean --json preset validate redis --set port=70000 > "$workspace/invalid-preset.json" \
     2> "$workspace/json-stderr" || status=$?
 test "$status" -eq 1
 grep -Fq '"ok":false,"error":{"code":"preset_error"' "$workspace/invalid-preset.json"
@@ -33,16 +39,16 @@ for manifest in "$(dirname "$0")"/../internal/preset/builtin/*/preset.yaml; do
     id=${directory##*/}
     printf '%s\n' "$id" >> "$workspace/expected-ids"
     mkdir "$workspace/catalog/$id"
-    env -i PATH= "$rdt" preset show "$id" > /dev/null
-    env -i PATH= "$rdt" preset validate "$id"
-    env -i PATH= "$rdt" add "$id" -f "$workspace/catalog/$id/compose.yaml"
+    rdt_clean preset show "$id" > /dev/null
+    rdt_clean preset validate "$id"
+    rdt_clean add "$id" -f "$workspace/catalog/$id/compose.yaml"
 done
 LC_ALL=C sort "$workspace/expected-ids" > "$workspace/sorted-ids"
 cmp "$workspace/sorted-ids" "$workspace/builtin-ids"
 
-env -i PATH= "$rdt" preset list --preset-dir "$presets" > "$workspace/local-ids"
+rdt_clean preset list --preset-dir "$presets" > "$workspace/local-ids"
 grep -Fxq 'example-web' "$workspace/local-ids"
-env -i PATH= "$rdt" preset show example-web --preset-dir "$presets" > "$workspace/show"
+rdt_clean preset show example-web --preset-dir "$presets" > "$workspace/show"
 grep -Eq '^port +integer +false +false +8080 +1 +65535$' "$workspace/show"
 
 # Preset IDs retained from the original catalog.
@@ -53,10 +59,10 @@ for id in nginx-proxy nginx-static nginx-spa apache-static apache-php traefik po
 done
 for manifest in "$presets"/*/preset.yaml; do
     directory=${manifest%/preset.yaml}
-    env -i PATH= "$rdt" preset validate "${directory##*/}" --preset-dir "$presets"
+    rdt_clean preset validate "${directory##*/}" --preset-dir "$presets"
 done
 
-env -i PATH= "$rdt" add example-web --preset-dir "$presets" -f "$workspace/example.yaml" \
+rdt_clean add example-web --preset-dir "$presets" -f "$workspace/example.yaml" \
     --set image=nginx:stable-alpine --set port=8181 --set config_dir=./example-config
 test -s "$workspace/example-config/default.conf"
 grep -Fq './example-config/default.conf' "$workspace/example.yaml"
@@ -64,7 +70,7 @@ grep -Fq './example-config/default.conf' "$workspace/example.yaml"
 mkdir "$workspace/wizard-project"
 wizard_project="$workspace/wizard-project"
 printf '%s\n' './wizard-config' '' 8188 n | \
-    env -i PATH= "$rdt" wizard example-web --preset-dir "$presets" -f "$wizard_project/compose.yaml" \
+    rdt_clean wizard example-web --preset-dir "$presets" -f "$wizard_project/compose.yaml" \
         > "$wizard_project/wizard.out"
 grep -Fq '+++ b/wizard-config/default.conf' "$wizard_project/wizard.out"
 grep -Fq '8188:80' "$wizard_project/wizard.out"
@@ -75,7 +81,7 @@ test ! -e "$wizard_project/wizard-config"
 printf '%s\n' '# keep this base' 'services: {app: {image: "alpine:3"}}' > "$wizard_project/base.yaml"
 cp "$wizard_project/base.yaml" "$wizard_project/original.yaml"
 printf '%s\n' './wizard-config' '' 8188 yes | \
-    env -i PATH= "$rdt" wizard example-web --preset-dir "$presets" -f "$wizard_project/compose.yaml" \
+    rdt_clean wizard example-web --preset-dir "$presets" -f "$wizard_project/compose.yaml" \
         --base "$wizard_project/base.yaml" > "$wizard_project/wizard.out"
 cmp "$wizard_project/base.yaml" "$wizard_project/original.yaml"
 grep -Fq 'Applied the Compose plan.' "$wizard_project/wizard.out"
@@ -86,7 +92,7 @@ grep -Fq '8188:80' "$wizard_project/compose.yaml"
 mkdir "$workspace/stdin-project"
 stdin_project="$workspace/stdin-project"
 printf '%s\n' '{"port":8187,"config_dir":"./stdin-config"}' | \
-    env -i PATH= "$rdt" --json add example-web --preset-dir "$presets" -f "$stdin_project/compose.yaml" \
+    rdt_clean --json add example-web --preset-dir "$presets" -f "$stdin_project/compose.yaml" \
         --params-stdin --dry-run > "$stdin_project/plan.json" 2> "$stdin_project/rdt.err"
 grep -Fq '"status":"planned"' "$stdin_project/plan.json"
 grep -Fq '8187:80' "$stdin_project/plan.json"
@@ -95,19 +101,19 @@ test ! -e "$stdin_project/stdin-config"
 test ! -s "$stdin_project/rdt.err"
 
 printf '%s\n' '{"port":8187,"config_dir":"./stdin-config"}' | \
-    env -i PATH= "$rdt" --json add example-web --preset-dir "$presets" -f "$stdin_project/compose.yaml" \
+    rdt_clean --json add example-web --preset-dir "$presets" -f "$stdin_project/compose.yaml" \
         --params-stdin > "$stdin_project/applied.json"
 grep -Fq '"status":"applied"' "$stdin_project/applied.json"
 test -s "$stdin_project/stdin-config/default.conf"
 grep -Fq './stdin-config/default.conf' "$stdin_project/compose.yaml"
 
-printf '%s\n' '{"port":6380,"publish":true}' | env -i PATH= "$rdt" --json preset validate redis --params-stdin \
+printf '%s\n' '{"port":6380,"publish":true}' | rdt_clean --json preset validate redis --params-stdin \
     > "$stdin_project/validated.json"
 grep -Fxq '{"schema_version":1,"ok":true,"result":{"preset":"redis","valid":true}}' "$stdin_project/validated.json"
 
 status=0
 printf '%s\n' '{} {"image":"synthetic-stdin-private-token"}' | \
-    env -i PATH= "$rdt" --json add redis -f "$stdin_project/rejected.yaml" --params-stdin \
+    rdt_clean --json add redis -f "$stdin_project/rejected.yaml" --params-stdin \
         > "$stdin_project/rejected.json" 2> "$stdin_project/rdt.err" || status=$?
 test "$status" -eq 2
 grep -Fq '"code":"invalid_arguments"' "$stdin_project/rejected.json"
@@ -118,25 +124,25 @@ if grep -Fq 'synthetic-stdin-private-token' "$stdin_project/rejected.json"; then
     exit 1
 fi
 
-env -i PATH= "$rdt" add postgres -f "$workspace/postgres.yaml"
+rdt_clean add postgres -f "$workspace/postgres.yaml"
 grep -Fq '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}' "$workspace/postgres.yaml"
 status=0
-env -i PATH= "$rdt" --json compose check -f "$workspace/postgres.yaml" \
+rdt_clean --json compose check -f "$workspace/postgres.yaml" \
     > "$workspace/compose-unavailable.json" 2> "$workspace/compose-check.err" || status=$?
 test "$status" -eq 1
 grep -Fq '"code":"compose_unavailable"' "$workspace/compose-unavailable.json"
 test ! -s "$workspace/compose-check.err"
 
-env -i PATH= "$rdt" add nginx-proxy -f "$workspace/nginx.yaml" --set config_dir=./custom --dry-run > "$workspace/preview"
+rdt_clean add nginx-proxy -f "$workspace/nginx.yaml" --set config_dir=./custom --dry-run > "$workspace/preview"
 grep -Fq '+++ b/custom/nginx.conf' "$workspace/preview"
 test ! -e "$workspace/custom"
 test ! -e "$workspace/nginx.yaml"
 
-env -i PATH= "$rdt" add nginx-proxy -f "$workspace/nginx.yaml" --set config_dir=./custom
+rdt_clean add nginx-proxy -f "$workspace/nginx.yaml" --set config_dir=./custom
 test -s "$workspace/custom/nginx.conf"
 grep -Fq './custom/nginx.conf' "$workspace/nginx.yaml"
 
-if env -i PATH= "$rdt" add nginx-proxy -f "$workspace/invalid.yaml" \
+if rdt_clean add nginx-proxy -f "$workspace/invalid.yaml" \
     --set config_dir=./invalid --set port=70000 > "$workspace/invalid.out" 2> "$workspace/invalid.err"; then
     printf '%s\n' 'Expected an out-of-range port to fail.' >&2
     exit 1
@@ -146,42 +152,42 @@ test ! -s "$workspace/invalid.out"
 test ! -e "$workspace/invalid.yaml"
 test ! -e "$workspace/invalid"
 
-env -i PATH= "$rdt" add redis -f "$workspace/redis.yaml"
-env -i PATH= "$rdt" add prometheus -f "$workspace/prometheus.yaml" --set config_dir=./prom-config
+rdt_clean add redis -f "$workspace/redis.yaml"
+rdt_clean add prometheus -f "$workspace/prometheus.yaml" --set config_dir=./prom-config
 test -s "$workspace/prom-config/prometheus.yml"
 grep -Fq './prom-config/prometheus.yml' "$workspace/prometheus.yaml"
 grep -Fq '127.0.0.1:9090:9090' "$workspace/prometheus.yaml"
 
-env -i PATH= "$rdt" add rabbitmq -f "$workspace/rabbitmq.yaml" --set config_dir=./rabbit-default
+rdt_clean add rabbitmq -f "$workspace/rabbitmq.yaml" --set config_dir=./rabbit-default
 test -s "$workspace/rabbit-default/rabbitmq.conf"
 grep -Fq '${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}' "$workspace/rabbitmq.yaml"
-env -i PATH= "$rdt" add rabbitmq -f "$workspace/rabbit-rpc.yaml" \
+rdt_clean add rabbitmq -f "$workspace/rabbit-rpc.yaml" \
     --set config_dir=./rabbit-rpc --set definitions_file=./rpc-definitions.json
 grep -Fq 'definitions.local.path = /etc/rabbitmq/definitions.json' "$workspace/rabbit-rpc/rabbitmq.conf"
 grep -Fq './rpc-definitions.json' "$workspace/rabbit-rpc.yaml"
 test ! -e "$workspace/rpc-definitions.json"
 
-env -i PATH= "$rdt" add caddy -f "$workspace/caddy.yaml" --set upstream=wiremock:8080
+rdt_clean add caddy -f "$workspace/caddy.yaml" --set upstream=wiremock:8080
 grep -Fq '127.0.0.1:8081:80' "$workspace/caddy.yaml"
 grep -Fq './caddy/Caddyfile' "$workspace/caddy.yaml"
 grep -Fq 'reverse_proxy "wiremock:8080"' "$workspace/caddy/Caddyfile"
-env -i PATH= "$rdt" add caddy -f "$workspace/caddy-public.yaml" --set config_dir=./public-caddy \
+rdt_clean add caddy -f "$workspace/caddy-public.yaml" --set config_dir=./public-caddy \
     --set domain=app.example.test
 grep -Fq '443:443' "$workspace/caddy-public.yaml"
 grep -Fq 'app.example.test' "$workspace/public-caddy/Caddyfile"
 
-env -i PATH= "$rdt" add mysql -f "$workspace/mysql.yaml"
+rdt_clean add mysql -f "$workspace/mysql.yaml"
 grep -Fq 'mysql-data:/var/lib/mysql' "$workspace/mysql.yaml"
-env -i PATH= "$rdt" add wiremock -f "$workspace/wiremock.yaml"
+rdt_clean add wiremock -f "$workspace/wiremock.yaml"
 grep -Fq './wiremock/hello.json' "$workspace/wiremock.yaml"
 grep -Fq '/hello' "$workspace/wiremock/hello.json"
-env -i PATH= "$rdt" add nats -f "$workspace/nats.yaml"
+rdt_clean add nats -f "$workspace/nats.yaml"
 grep -Fq '127.0.0.1:8222' "$workspace/nats/nats.conf"
 if grep -Fq 'jetstream {' "$workspace/nats/nats.conf"; then
     printf '%s\n' 'JetStream must be enabled explicitly.' >&2
     exit 1
 fi
-env -i PATH= "$rdt" add nats -f "$workspace/jetstream.yaml" --set config_dir=./jetstream --set jetstream=true
+rdt_clean add nats -f "$workspace/jetstream.yaml" --set config_dir=./jetstream --set jetstream=true
 grep -Fq 'nats-data:/data' "$workspace/jetstream.yaml"
 grep -Fq 'store_dir: "/data"' "$workspace/jetstream/nats.conf"
 
@@ -195,34 +201,34 @@ mkdir "$workspace/project"
 project="$workspace/project"
 printf 'services:\n  app:\n    image: nginx:stable-alpine\n    ports: ["127.0.0.1:8080:80"]\n' > "$project/compose.yaml"
 cp "$project/compose.yaml" "$project/base-before.yaml"
-env -i PATH= "$rdt" add nginx-proxy --base "$project/compose.yaml" -f "$project/compose.dev.yaml" \
+rdt_clean add nginx-proxy --base "$project/compose.yaml" -f "$project/compose.dev.yaml" \
     --set config_dir=./proxy --set upstream=app:80 --dry-run > "$project/override.diff"
 grep -Fq '+++ b/compose.dev.yaml' "$project/override.diff"
 test ! -e "$project/compose.dev.yaml"
 test ! -e "$project/proxy"
-env -i PATH= "$rdt" add nginx-proxy --base "$project/compose.yaml" -f "$project/compose.dev.yaml" \
+rdt_clean add nginx-proxy --base "$project/compose.yaml" -f "$project/compose.dev.yaml" \
     --set config_dir=./proxy --set upstream=app:80
 cmp "$project/base-before.yaml" "$project/compose.yaml"
 test -s "$project/proxy/nginx.conf"
 grep -Fq './proxy/nginx.conf' "$project/compose.dev.yaml"
 
-env -i PATH= "$rdt" compose override app --base "$project/compose.yaml" -f "$project/compose.prod.yaml" \
+rdt_clean compose override app --base "$project/compose.yaml" -f "$project/compose.prod.yaml" \
     --image nginx:alpine --clear-ports --dry-run > "$project/service-override.diff"
 grep -Fq 'ports: !reset []' "$project/service-override.diff"
 test ! -e "$project/compose.prod.yaml"
-env -i PATH= "$rdt" compose override app --base "$project/compose.yaml" -f "$project/compose.prod.yaml" \
+rdt_clean compose override app --base "$project/compose.yaml" -f "$project/compose.prod.yaml" \
     --image nginx:alpine --clear-ports
 cmp "$project/base-before.yaml" "$project/compose.yaml"
 
 mkdir "$workspace/alternate"
 alternate="$workspace/alternate"
-env -i PATH= "$rdt" add nginx-spa -f "$alternate/compose.yaml" --set site_dir=./ui/site --set config_dir=./ui
+rdt_clean add nginx-spa -f "$alternate/compose.yaml" --set site_dir=./ui/site --set config_dir=./ui
 test -s "$alternate/ui/site/index.html"
 grep -Fq './ui/site' "$alternate/compose.yaml"
 grep -Fq './ui/default.conf' "$alternate/compose.yaml"
 grep -Fq 'try_files $uri $uri/ /index.html;' "$alternate/ui/default.conf"
 grep -Fq 'KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092' "$workspace/catalog/kafka/compose.yaml"
-env -i PATH= "$rdt" add kafka -f "$alternate/kafka.yaml" \
+rdt_clean add kafka -f "$alternate/kafka.yaml" \
     --set publish=true --set port=19092 --set internal_port=29092
 grep -Fq '127.0.0.1:19092:9094' "$alternate/kafka.yaml"
 grep -Fq 'KAFKA_LISTENERS: INTERNAL://:29092,CONTROLLER://:9093,EXTERNAL://:9094' "$alternate/kafka.yaml"
@@ -230,13 +236,13 @@ grep -Fq 'INTERNAL://kafka:29092,EXTERNAL://localhost:19092' "$alternate/kafka.y
 grep -Fq -- '--bootstrap-server localhost:29092' "$alternate/kafka.yaml"
 
 printf '%s\n' '{"internal_port":9094}' | \
-    env -i PATH= "$rdt" add kafka -f "$alternate/kafka-unpublished.yaml" --params-stdin
+    rdt_clean add kafka -f "$alternate/kafka-unpublished.yaml" --params-stdin
 grep -Fq 'KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9094' "$alternate/kafka-unpublished.yaml"
 grep -Fq -- '--bootstrap-server localhost:9094' "$alternate/kafka-unpublished.yaml"
 
 for settings in 9093:false 9094:true; do
     status=0
-    env -i PATH= "$rdt" --json add kafka -f "$workspace/kafka-invalid.yaml" \
+    rdt_clean --json add kafka -f "$workspace/kafka-invalid.yaml" \
         --set "internal_port=${settings%:*}" --set "publish=${settings#*:}" \
         > "$workspace/kafka-error.json" || status=$?
     test "$status" -eq 1
@@ -244,12 +250,12 @@ for settings in 9093:false 9094:true; do
     grep -Fq 'parameter \"internal_port\" conflicts with the selected preset settings' "$workspace/kafka-error.json"
     test ! -e "$workspace/kafka-invalid.yaml"
 done
-env -i PATH= "$rdt" add logstash -f "$alternate/logstash.yaml" --set elasticsearch_url=http://elasticsearch:9200
+rdt_clean add logstash -f "$alternate/logstash.yaml" --set elasticsearch_url=http://elasticsearch:9200
 grep -Fq 'elasticsearch {' "$alternate/logstash/logstash.conf"
-env -i PATH= "$rdt" add filebeat -f "$alternate/filebeat.yaml" --set logstash_address=logstash:5044
+rdt_clean add filebeat -f "$alternate/filebeat.yaml" --set logstash_address=logstash:5044
 grep -Fq 'output.logstash:' "$alternate/filebeat/filebeat.yml"
 test -s "$alternate/filebeat/logs/example.log"
-env -i PATH= "$rdt" add filebeat -f "$alternate/filebeat-elastic.yaml" \
+rdt_clean add filebeat -f "$alternate/filebeat-elastic.yaml" \
     --set config_dir=./elastic-beat --set logs_dir=./elastic-logs --set elasticsearch_url=http://elasticsearch:9200
 grep -Fq 'output.elasticsearch:' "$alternate/elastic-beat/filebeat.yml"
 grep -Fq './elastic-logs' "$alternate/filebeat-elastic.yaml"
@@ -272,7 +278,7 @@ YAML
 printf '%s\n' 'existing config' > "$remove_project/existing.conf"
 printf '%s\n' 'CACHE_TOKEN=preserve-this' > "$remove_project/.env"
 cp "$remove_project/compose.yaml" "$remove_project/before.yaml"
-env -i PATH= "$rdt" --json remove cache -f "$remove_project/compose.yaml" --dry-run > "$remove_project/plan.json"
+rdt_clean --json remove cache -f "$remove_project/compose.yaml" --dry-run > "$remove_project/plan.json"
 grep -Fq '"status":"planned"' "$remove_project/plan.json"
 grep -Fq '"service_present":false,"dependents":["app"]' "$remove_project/plan.json"
 grep -Fq -- '-[redacted]' "$remove_project/plan.json"
@@ -281,7 +287,7 @@ if grep -Fq 'synthetic-remove-secret' "$remove_project/plan.json"; then
     exit 1
 fi
 cmp "$remove_project/before.yaml" "$remove_project/compose.yaml"
-env -i PATH= "$rdt" --json remove cache -f "$remove_project/compose.yaml" > "$remove_project/applied.json"
+rdt_clean --json remove cache -f "$remove_project/compose.yaml" > "$remove_project/applied.json"
 grep -Fq '"status":"applied"' "$remove_project/applied.json"
 grep -Fxq '# user-owned comment' "$remove_project/compose.yaml"
 grep -Fxq '  cache-data: {}' "$remove_project/compose.yaml"
@@ -300,10 +306,10 @@ services:
   oneoff:
     image: alpine:3
 YAML
-env -i PATH= "$rdt" --json remove cache --base "$remove_project/before.yaml" -f "$remove_project/override.yaml" \
+rdt_clean --json remove cache --base "$remove_project/before.yaml" -f "$remove_project/override.yaml" \
     > "$remove_project/base-service.json"
 grep -Fq '"scope":"override","service_present":true,"dependents":["app"]' "$remove_project/base-service.json"
-env -i PATH= "$rdt" --json remove oneoff --base "$remove_project/before.yaml" -f "$remove_project/override.yaml" \
+rdt_clean --json remove oneoff --base "$remove_project/before.yaml" -f "$remove_project/override.yaml" \
     > "$remove_project/override-service.json"
 grep -Fq '"scope":"override","service_present":false' "$remove_project/override-service.json"
 if grep -Eq '^  (cache|oneoff):' "$remove_project/override.yaml"; then

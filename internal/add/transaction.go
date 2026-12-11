@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"rdt/internal/history"
 	"rdt/internal/preset"
 )
 
@@ -59,19 +60,32 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, records ...cleanupRecord) (_ bool, err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, records ...cleanupRecord) (applied bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
 
 	var created []string
+	var journal *history.Journal
 	defer func() {
-		if err != nil {
+		if !applied {
+			rolledBack := true
 			for _, name := range slices.Backward(created) {
 				if cleanupErr := root.Remove(name); cleanupErr != nil {
+					rolledBack = false
 					err = errors.Join(err, fmt.Errorf("roll back %s: %w", name, cleanupErr))
 				}
 			}
+			if rolledBack && entry.ID != 0 {
+				if abortErr := journal.Abort(entry.ID); abortErr != nil {
+					err = errors.Join(err, fmt.Errorf("record project rollback in history: %w", abortErr))
+				}
+			}
+		} else if finishErr := journal.Finish(entry.ID, history.Committed); finishErr != nil {
+			err = errors.Join(err, fmt.Errorf("changes applied, but history could not be finalized: %w", finishErr))
+		}
+		if journal != nil {
+			_ = journal.Close()
 		}
 
 		if unlockErr := root.Remove(lockName); unlockErr != nil {
@@ -91,6 +105,32 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	if err := checkArtifacts(root, target.name, files); err != nil {
 		return false, err
 	}
+	if target.info != nil {
+		if err := checkUnchanged(root, target); err != nil {
+			return false, err
+		}
+	}
+	journal, err = history.Open(root, true)
+	if err != nil {
+		return false, fmt.Errorf("open project history: %w", err)
+	}
+	if _, err := journal.Lock(false); err != nil {
+		return false, fmt.Errorf("lock project history: %w", err)
+	}
+	if err := recoverHistory(root, journal); err != nil {
+		return false, fmt.Errorf("recover project history: %w", err)
+	}
+	entry.Before = journal.Fingerprint(target.name, target.data, target.info != nil)
+	entry.After = journal.Fingerprint(target.name, merged, true)
+	if err := journal.Begin(&entry); err != nil {
+		return false, fmt.Errorf("start project history record: %w", err)
+	}
+	bind := func(file *os.File) error {
+		if err := journal.BindPublication(entry, file); err != nil {
+			return fmt.Errorf("record prepared project file in history: %w", err)
+		}
+		return nil
+	}
 
 	mode := os.FileMode(0o644)
 	if secret {
@@ -102,7 +142,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		if err := createParents(root, filepath.Dir(name), &created); err != nil {
 			return false, err
 		}
-		if err := writeNew(root, name, artifact.Data, mode, &created); err != nil {
+		if err := writeNew(root, name, artifact.Data, mode, &created, nil); err != nil {
 			return false, fmt.Errorf("write artifact %q: %w", artifact.Path, err)
 		}
 	}
@@ -114,7 +154,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	}
 
 	if target.info == nil {
-		if err := writeNew(root, target.name, merged, mode, &created); err != nil {
+		if err := writeNew(root, target.name, merged, mode, &created, bind); err != nil {
 			return false, fmt.Errorf("create Compose: %w", err)
 		}
 		return true, nil
@@ -125,7 +165,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	if secret {
 		mode &= 0o600
 	}
-	if err := writeNew(root, staged, merged, mode, &created); err != nil {
+	if err := writeNew(root, staged, merged, mode, &created, bind); err != nil {
 		return false, fmt.Errorf("stage Compose: %w", err)
 	}
 
@@ -178,13 +218,18 @@ func createParents(root *os.Root, dir string, created *[]string) error {
 	return nil
 }
 
-func writeNew(root *os.Root, name string, data []byte, mode os.FileMode, created *[]string) error {
+func writeNew(root *os.Root, name string, data []byte, mode os.FileMode, created *[]string, prepare func(*os.File) error) error {
 	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
 
 	*created = append(*created, name)
+	if prepare != nil {
+		if err := prepare(file); err != nil {
+			return errors.Join(err, file.Close())
+		}
+	}
 	_, err = file.Write(data)
 	if err == nil {
 		err = file.Sync()

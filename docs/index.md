@@ -60,6 +60,7 @@ Preset discovery, previews, and file generation work without Docker. With Docker
 ## Guides
 
 - [Compose workflows](guide/compose.md) covers adding and removing services, editing overrides, and checking Compose files.
+- [Project history](guide/history.md) shows how to inspect and remove the local operation journal.
 - [Preset catalog](guide/presets.md) lists the built-in presets and their service requirements.
 - [Custom presets](guide/preset-authoring.md) explains how to write and validate manifests and templates.
 - [Integrations](guide/integrations.md) covers JSON output, the MCP adapter, and the local gRPC preview server.

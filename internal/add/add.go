@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"rdt/internal/history"
 	"rdt/internal/preset"
 )
 
@@ -142,7 +143,7 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
 	}
-	change, err := finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, confirm, record)
+	change, err := finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, confirm, history.Add, record)
 	if err == nil && change.Status == Applied {
 		change.PostAdd = loaded.PostAdd()
 	}

@@ -22,6 +22,7 @@ import (
 )
 
 func TestPresetsInDocker(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	projectDir := t.TempDir()
 	composePath := filepath.Join(projectDir, "compose.yaml")
 	rdt, err := filepath.Abs("../bin/rdt")
