@@ -29,10 +29,10 @@ func (j *Journal) Lock(try bool) (bool, error) {
 	return err == nil, err
 }
 
-func fileIdentity(file *os.File) (string, error) {
+func fileIdentity(file *os.File) (string, uint64, error) {
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &info); err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return fmt.Sprintf("%x:%x:%x", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
+	return fmt.Sprintf("%x:%x:%x", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), uint64(info.NumberOfLinks), nil
 }

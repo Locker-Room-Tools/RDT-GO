@@ -25,6 +25,7 @@ const usage = `Usage:
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
   rdt history [-f <compose-file>]
+  rdt undo [-f <compose-file>] [--dry-run]
   rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
@@ -107,6 +108,9 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 
 	if len(args) > 0 && args[0] == "history" {
 		return runHistory(args[1:])
+	}
+	if len(args) > 0 && args[0] == "undo" {
+		return runUndo(args[1:])
 	}
 
 	if len(args) > 0 && args[0] == "uninstall" {
