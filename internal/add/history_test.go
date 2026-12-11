@@ -109,6 +109,27 @@ func TestHistoryRecoversTerminatedWrite(t *testing.T) {
 		if err := root.Mkdir(lockName, 0o700); err != nil {
 			t.Fatal(err)
 		}
+		if crash == "undo-published" {
+			entry := history.Entry{Operation: history.Undo, Target: target, FileCount: 1,
+				Before: journal.Fingerprint(target, before, true)}
+			if err := journal.Begin(&entry); err != nil {
+				t.Fatal(err)
+			}
+			file, err := root.Open(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := journal.BindPublication(entry, file); err != nil {
+				t.Fatal(err)
+			}
+			if err := file.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := root.Rename(target, undoStagingPath); err != nil {
+				t.Fatal(err)
+			}
+			os.Exit(23)
+		}
 		entry := history.Entry{
 			Operation: history.Add, Target: target, FileCount: 1,
 			Before: journal.Fingerprint(target, before, true), After: journal.Fingerprint(target, after, true),
@@ -137,7 +158,7 @@ func TestHistoryRecoversTerminatedWrite(t *testing.T) {
 		}
 		os.Exit(23)
 	}
-	for _, stage := range []string{"published", "before-publication", "external-writer"} {
+	for _, stage := range []string{"published", "before-publication", "external-writer", "undo-published"} {
 		t.Run(stage, func(t *testing.T) {
 			project := t.TempDir()
 			writeFixture(t, filepath.Join(project, target), string(before))
@@ -155,7 +176,7 @@ func TestHistoryRecoversTerminatedWrite(t *testing.T) {
 				t.Fatalf("recovered history: %+v, %v", result, err)
 			}
 			want := history.Interrupted
-			if stage == "published" {
+			if stage == "published" || stage == "undo-published" {
 				want = history.Committed
 			}
 			if got := result.Entries[0].Status; got != want {

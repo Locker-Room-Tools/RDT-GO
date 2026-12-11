@@ -112,6 +112,7 @@ func TestCompletionCandidates(t *testing.T) {
 		{"json command", "1", []string{"pre", "--json"}, []string{"preset"}},
 		{"history command", "1", []string{"his", "--json"}, []string{"history"}},
 		{"history flag", "1", []string{"-f", "history"}, []string{"-f"}},
+		{"undo flag", "1", []string{"--dr", "undo"}, []string{"--dry-run"}},
 		{"context flag", "2", []string{"--mem", "add", "redis"}, []string{"--memory"}},
 		{"other context flag", "2", []string{"--mem", "preset", "list"}, nil},
 		{"flag value", "3", []string{"--", "add", "redis", "--network"}, nil},

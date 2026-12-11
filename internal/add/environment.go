@@ -104,7 +104,7 @@ func PrepareEnvironment(files []string, options EnvironmentOptions) (Environment
 			Size:      len(data), Names: result.Added,
 		}}
 	}
-	written, err := apply(root, target, nil, data, nil, generate, historyEntry(history.Environment, target, 1, nil), record)
+	written, err := apply(root, target, nil, data, nil, generate, historyEntry(history.Environment, target, 1, nil), 0, record)
 	if err != nil {
 		if !written {
 			return EnvironmentResult{}, &Failure{Kind: ApplyFailure, Err: err}

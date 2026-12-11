@@ -15,6 +15,7 @@ import (
 )
 
 const lockName = ".rdt-add.lock"
+const undoStagingPath = lockName + "/undo"
 
 func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	planned := map[string]bool{lockName: true, cleanupRecordsDir: true}
@@ -60,13 +61,14 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, records ...cleanupRecord) (applied bool, err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undoID int64, records ...cleanupRecord) (applied bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
 
 	var created []string
 	var journal *history.Journal
+	deleting := undoID != 0 && merged == nil
 	defer func() {
 		if !applied {
 			rolledBack := true
@@ -83,6 +85,10 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			}
 		} else if finishErr := journal.Finish(entry.ID, history.Committed); finishErr != nil {
 			err = errors.Join(err, fmt.Errorf("changes applied, but history could not be finalized: %w", finishErr))
+		} else if deleting {
+			if cleanupErr := root.Remove(undoStagingPath); cleanupErr != nil {
+				err = fmt.Errorf("changes applied, but could not remove staged undo file: %w", cleanupErr)
+			}
 		}
 		if journal != nil {
 			_ = journal.Close()
@@ -110,18 +116,35 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			return false, err
 		}
 	}
-	journal, err = history.Open(root, true)
+	journal, err = history.Open(root, undoID == 0)
 	if err != nil {
 		return false, fmt.Errorf("open project history: %w", err)
 	}
-	if _, err := journal.Lock(false); err != nil {
+	locked, err := journal.Lock(false)
+	if err != nil {
 		return false, fmt.Errorf("lock project history: %w", err)
+	}
+	if !locked {
+		return false, errors.New("project history is missing")
 	}
 	if err := recoverHistory(root, journal); err != nil {
 		return false, fmt.Errorf("recover project history: %w", err)
 	}
+	if undoID != 0 {
+		latest, err := reversibleEntry(journal, target.name)
+		if err != nil {
+			return false, err
+		}
+		matches, err := publicationMatches(root, journal, latest, target)
+		if err != nil {
+			return false, err
+		}
+		if latest.ID != undoID || !matches {
+			return false, errors.New("the project changed while preparing undo")
+		}
+	}
 	entry.Before = journal.Fingerprint(target.name, target.data, target.info != nil)
-	entry.After = journal.Fingerprint(target.name, merged, true)
+	entry.After = journal.Fingerprint(target.name, merged, !deleting)
 	if err := journal.Begin(&entry); err != nil {
 		return false, fmt.Errorf("start project history record: %w", err)
 	}
@@ -130,6 +153,23 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			return fmt.Errorf("record prepared project file in history: %w", err)
 		}
 		return nil
+	}
+
+	if deleting {
+		file, err := root.Open(target.name)
+		if err != nil {
+			return false, err
+		}
+		if err := errors.Join(bind(file), file.Close()); err != nil {
+			return false, err
+		}
+		if err := checkUnchanged(root, target); err != nil {
+			return false, err
+		}
+		if err := root.Rename(target.name, undoStagingPath); err != nil {
+			return false, fmt.Errorf("remove Compose created by RDT: %w", err)
+		}
+		return true, nil
 	}
 
 	mode := os.FileMode(0o644)

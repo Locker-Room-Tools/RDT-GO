@@ -108,7 +108,7 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 		result.Status, result.Diff = "", ""
 	}
 
-	applied, err := apply(project.root, target, project.base, merged, files, secret, entry, records...)
+	applied, err := apply(project.root, target, project.base, merged, files, secret, entry, 0, records...)
 	if applied {
 		result.Status = Applied
 	}

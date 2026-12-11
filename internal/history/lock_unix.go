@@ -27,10 +27,10 @@ func (j *Journal) Lock(try bool) (bool, error) {
 	return err == nil, err
 }
 
-func fileIdentity(file *os.File) (string, error) {
+func fileIdentity(file *os.File) (string, uint64, error) {
 	var stat unix.Stat_t
 	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return fmt.Sprintf("%x:%x", stat.Dev, stat.Ino), nil
+	return fmt.Sprintf("%x:%x", stat.Dev, stat.Ino), uint64(stat.Nlink), nil
 }

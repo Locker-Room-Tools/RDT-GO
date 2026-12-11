@@ -49,6 +49,11 @@ func recoverHistory(root *os.Root, journal *history.Journal) error {
 		}
 		status := history.Interrupted
 		current, err := readCompose(root, entry.Target)
+		if err == nil && current.info == nil && entry.Operation == history.Undo && len(entry.After) == 0 {
+			// A completed deletion moves the authenticated file into the private lock directory.
+			current, err = readCompose(root, undoStagingPath)
+			entry.After = entry.Before
+		}
 		if err != nil && !errors.Is(err, errNonRegularCompose) {
 			return fmt.Errorf("read history target for entry %d: %w", entry.ID, err)
 		}
@@ -69,7 +74,7 @@ func recoverHistory(root *os.Root, journal *history.Journal) error {
 }
 
 func publicationMatches(root *os.Root, journal *history.Journal, entry history.Entry, current composeSnapshot) (bool, error) {
-	if !hmac.Equal(journal.Fingerprint(current.name, current.data, true), entry.After) {
+	if !hmac.Equal(journal.Fingerprint(entry.Target, current.data, true), entry.After) {
 		return false, nil
 	}
 	file, err := root.Open(current.name)

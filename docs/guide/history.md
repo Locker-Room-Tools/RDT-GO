@@ -26,3 +26,17 @@ The state directory is under `$XDG_STATE_HOME/rdt/history` when `XDG_STATE_HOME`
 An active write may appear as pending. If RDT exits during a write, the next history read checks the target. A match for both the intended contents and the prepared file's identity can recover the committed entry. A missing target or a verified mismatch leaves an interrupted entry and the project files available for inspection. If reading the target fails, the entry stays pending so recovery can be retried. See [file writes and recovery](compose.md#file-writes-and-recovery) for handling a stale project lock.
 
 If SQLite cannot start a history entry, RDT stops before applying the edit. A failure during finalization reports that the edit applied and leaves the entry available for recovery.
+
+## Undo the latest addition
+
+```sh
+rdt undo --dry-run
+rdt undo
+rdt --json undo -f ./my-project/compose.yaml --dry-run
+```
+
+Undo uses the latest operation in the current project. Supply `-f` to select a project in another directory or require a specific target file. Preview shows a redacted diff. Running without `--dry-run` applies the inverse and records the undo in history.
+
+RDT can undo a companion-free add or add batch when it created the Compose file or only inserted bytes into an existing file. Undo removes a file created by RDT or restores the previous bytes of an existing file. It checks the current file contents and identity again under the project write lock. It refuses to proceed when the newest entry is unsupported or incomplete, the target has changed, or the file is a symlink or has additional hard links. An undo entry ends the sequence, so repeating the command does not walk back to an older edit.
+
+Runtime containers, volumes, environment entries, and companion files remain subject to the existing manual cleanup workflow. If an undo is interrupted after moving a file, inspect the stale project lock before removing it. The lock can contain the file that was being removed.

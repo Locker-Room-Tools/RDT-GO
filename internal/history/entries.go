@@ -18,6 +18,7 @@ const (
 	Remove      Operation = "remove"
 	Override    Operation = "compose_override"
 	Environment Operation = "compose_env"
+	Undo        Operation = "undo"
 )
 
 type Status string
@@ -112,7 +113,7 @@ func (j *Journal) Begin(e *Entry) error {
 }
 
 func (j *Journal) BindPublication(e Entry, file *os.File) error {
-	proof, err := j.publicationProof(file)
+	proof, _, err := j.publicationProof(file)
 	if err != nil {
 		return err
 	}
@@ -123,18 +124,18 @@ func (j *Journal) BindPublication(e Entry, file *os.File) error {
 }
 
 func (j *Journal) PublicationMatches(e Entry, file *os.File) (bool, error) {
-	proof, err := j.publicationProof(file)
-	return hmac.Equal(e.publication, proof) && len(proof) != 0, err
+	proof, links, err := j.publicationProof(file)
+	return err == nil && links == 1 && hmac.Equal(e.publication, proof), err
 }
 
-func (j *Journal) publicationProof(file *os.File) ([]byte, error) {
-	identity, err := fileIdentity(file)
+func (j *Journal) publicationProof(file *os.File) ([]byte, uint64, error) {
+	identity, links, err := fileIdentity(file)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	mac := hmac.New(sha256.New, j.key)
 	mac.Write([]byte("publication\x00" + identity))
-	return mac.Sum(nil), nil
+	return mac.Sum(nil), links, nil
 }
 
 // Finish marks successful publication or a crash whose result cannot be proven.
