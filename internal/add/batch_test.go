@@ -159,6 +159,99 @@ func TestBatchFixedPublishedPortConflicts(t *testing.T) {
 	}
 }
 
+func TestBatchKeepsYAMLAliasesLocal(t *testing.T) {
+	const simpleFirst = "services: {first: {image: alpine, labels: {owner: first}}}\nvolumes: {first: {}}\n"
+	for _, test := range []struct {
+		name, first, second string
+	}{
+		{
+			"anchor before reordered section",
+			simpleFirst,
+			"volumes: {second: {labels: &opts {owner: second}}}\nservices: {second: {image: alpine, labels: *opts}}\n",
+		},
+		{
+			"same anchor name and YAML merge",
+			"services: {first: {image: alpine, environment: &opts {owner: first}, labels: *opts}}\n",
+			"services: {second: {image: alpine, environment: &opts {owner: second, extra: inherited}, labels: {<<: *opts, extra: overridden}}}\n",
+		},
+		{
+			"anchor on a section combined with another preset",
+			simpleFirst,
+			"volumes: &opts {second: {}}\nservices: {second: {image: alpine, labels: {owner: second}, x-template: *opts}}\n",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir, catalog := t.TempDir(), t.TempDir()
+			for id, source := range map[string]string{"first": test.first, "second": test.second} {
+				writeBatchPreset(t, catalog, id, id, "", "", id+".txt", id)
+				writeFixture(t, filepath.Join(catalog, id, "service.tmpl"), source)
+			}
+			path := filepath.Join(dir, "compose.yaml")
+			writeFixture(t, path, "services: {existing: {image: alpine, labels: &opts {owner: existing}}}\n")
+			if _, err := RunBatch(ComposeFiles{Output: path}, catalog, []PresetRequest{{ID: "first"}, {ID: "second"}}, false); err != nil {
+				t.Fatal(err)
+			}
+			root, err := parseMapping([]byte(readFixture(t, path)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var compose struct {
+				Services map[string]struct {
+					Labels   map[string]string
+					Template map[string]any `yaml:"x-template"`
+				}
+			}
+			if err := root.Decode(&compose); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"existing", "first", "second"} {
+				if got := compose.Services[name].Labels["owner"]; got != name {
+					t.Errorf("service %s owner = %q", name, got)
+				}
+			}
+			if test.name == "same anchor name and YAML merge" && compose.Services["second"].Labels["extra"] != "overridden" {
+				t.Errorf("YAML merge lost explicit label priority: %+v", compose.Services["second"].Labels)
+			}
+			if test.name == "anchor on a section combined with another preset" {
+				if got := compose.Services["second"].Template; len(got) != 1 || got["second"] == nil {
+					t.Errorf("section alias picked up another preset's volume: %+v", got)
+				}
+			}
+		})
+	}
+}
+
+func TestBatchRejectsUnsafeYAMLAliasExpansion(t *testing.T) {
+	for _, test := range []struct{ name, definitions, want string }{
+		{"cycle", "    x-cycle: &loop [*loop]\n", "cyclic alias"},
+		{"nested expansion limit", "", "alias expansion exceeds the batch limit"},
+		{"text limit", "    x-text: &text " + strings.Repeat("x", 256<<10) + "\n    x-copy: *text\n", "alias expansion exceeds the batch limit"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir, catalog := t.TempDir(), t.TempDir()
+			definitions := test.definitions
+			if definitions == "" {
+				var source strings.Builder
+				source.WriteString("    x-a0: &a0 [one, two]\n")
+				for i := 1; i < 16; i++ {
+					fmt.Fprintf(&source, "    x-a%d: &a%d [*a%d, *a%d]\n", i, i, i-1, i-1)
+				}
+				definitions = source.String()
+			}
+			writeBatchPreset(t, catalog, "first", "first", "", "", "first.txt", "first")
+			writeBatchPreset(t, catalog, "second", "second", definitions, "", "second.txt", "second")
+			path := filepath.Join(dir, "compose.yaml")
+			if _, err := RunBatch(ComposeFiles{Output: path}, catalog, []PresetRequest{{ID: "first"}, {ID: "second"}}, false); err == nil ||
+				!strings.Contains(err.Error(), test.want) {
+				t.Fatalf("want error %q, got %v", test.want, err)
+			}
+			for _, name := range []string{"compose.yaml", "first.txt", "second.txt", lockName, cleanupRecordsDir} {
+				requireMissing(t, filepath.Join(dir, name))
+			}
+		})
+	}
+}
+
 func writeBatchPreset(t *testing.T, catalog, id, service, compose, params, artifact, contents string) {
 	t.Helper()
 	dir := filepath.Join(catalog, id)

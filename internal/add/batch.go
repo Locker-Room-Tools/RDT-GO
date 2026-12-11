@@ -29,6 +29,7 @@ func RunBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 
 	combined := &yaml.Node{Kind: yaml.MappingNode}
 	sections := make(map[string]*yaml.Node)
+	aliases := batchAliasBudget{nodes: 10_000, bytes: 1 << 20}
 	var files []preset.File
 	var records []cleanupRecord
 	var postAdd []string
@@ -46,6 +47,10 @@ func RunBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 		}
 		secret = secret || result.HasSecrets
 		incoming, err := validateFragment(result.Compose)
+		if err != nil {
+			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
+		}
+		incoming, err = aliases.expand(incoming)
 		if err != nil {
 			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
 		}
@@ -98,8 +103,8 @@ func appendBatchFragment(combined *yaml.Node, sections map[string]*yaml.Node, in
 		if err := checkEntryConflicts(key.Value, section, entries); err != nil {
 			return fmt.Errorf("preset batch: %w", err)
 		}
-		if entries.Anchor != "" || entries.Tag != section.Tag {
-			return fmt.Errorf("cannot combine a preset section %q with an anchor or a different YAML tag", key.Value)
+		if entries.Tag != section.Tag {
+			return fmt.Errorf("cannot combine preset sections %q with different YAML tags", key.Value)
 		}
 		section.Content = append(section.Content, entries.Content...)
 		return nil
