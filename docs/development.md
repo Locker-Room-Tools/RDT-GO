@@ -10,7 +10,9 @@ Record architectural decisions in [`docs/adrs/`](adrs/), keep QA reports in [`do
 
 ## Publish a release
 
-Add release notes at `docs/releases/vMAJOR.MINOR.PATCH.md` through a pull request into `dev`. Open the release pull request from this repository's `dev` branch into `main` and use a merge commit to preserve the shared history. After it merges, open the [Release workflow](https://github.com/Locker-Room-Tools/RDT-GO/actions/workflows/release.yml), select **Run workflow**, choose `main`, and enter the version. The GitHub CLI can start the same workflow.
+Add release notes at `docs/releases/vMAJOR.MINOR.PATCH.md` through a pull request into `dev`. Open the release pull request from this repository's `dev` branch into `main`. Add a `Closes #<issue-number>` line to the release pull request description for each issue resolved by the release. GitHub interprets closing keywords in pull request descriptions only when the pull request targets the default branch.
+
+Use a merge commit to preserve the shared history. After the pull request merges, open the [Release workflow](https://github.com/Locker-Room-Tools/RDT-GO/actions/workflows/release.yml), select **Run workflow**, choose `main`, and enter the version. The GitHub CLI can start the same workflow.
 
 ```sh
 gh workflow run release.yml --ref main -f version=v0.1.0
@@ -28,7 +30,9 @@ The script creates archives for Linux, macOS and Windows on amd64 and arm64. Arc
 
 ## Repository branch rules
 
-GitHub uses `dev` as the default branch, so new pull requests and Dependabot security updates target it by default. GitHub Pages publishes from `/docs` on `main`.
+GitHub uses `main` as the default branch. Set the base branch to `dev` for development pull requests. In the GitHub CLI, use `gh pr create --base dev`. GitHub Pages publishes from `/docs` on `main`.
+
+Once the [Dependabot configuration](../.github/dependabot.yml) reaches `main`, Dependabot version updates target `dev`. Dependabot security updates target `main` because it is the default branch. The branch policy requires changes to go through `dev` before reaching `main`.
 
 Both branches require pull requests and block force pushes and branch deletion. The ruleset for `main` also requires the `PR branch policy` check from GitHub Actions. With loose required checks, the next release PR can merge from `dev` even when `main` has a newer release merge commit.
 

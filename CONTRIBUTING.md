@@ -16,6 +16,6 @@ With Docker Compose installed, run `RDT_REQUIRE_COMPOSE=1 make check` to require
 
 ## Open a pull request
 
-Create your working branch from the latest upstream `dev`, in the repository or in your fork. Open your pull request against `dev` in this repository. Maintainers use `main` for [releases](docs/development.md#publish-a-release).
+Create your working branch from the latest upstream `dev`, in the repository or in your fork. Set the pull request base to `dev` in this repository. In the GitHub CLI, use `gh pr create --base dev`. Maintainers use `main` for [releases](docs/development.md#publish-a-release).
 
 Describe what changed, why it was needed, and how you verified it. Update the [user guides](docs/guide/) when a change affects how people use RDT.
