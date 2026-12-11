@@ -2,6 +2,8 @@ package add
 
 import (
 	"crypto/hmac"
+	"errors"
+	"fmt"
 	"os"
 
 	"rdt/internal/history"
@@ -47,8 +49,17 @@ func recoverHistory(root *os.Root, journal *history.Journal) error {
 		}
 		status := history.Interrupted
 		current, err := readCompose(root, entry.Target)
-		if err == nil && current.info != nil && publicationMatches(root, journal, entry, current) {
-			status = history.Committed
+		if err != nil && !errors.Is(err, errNonRegularCompose) {
+			return fmt.Errorf("read history target for entry %d: %w", entry.ID, err)
+		}
+		if current.info != nil {
+			matches, err := publicationMatches(root, journal, entry, current)
+			if err != nil {
+				return fmt.Errorf("verify history target for entry %d: %w", entry.ID, err)
+			}
+			if matches {
+				status = history.Committed
+			}
 		}
 		if err := journal.Finish(entry.ID, status); err != nil {
 			return err
@@ -57,21 +68,23 @@ func recoverHistory(root *os.Root, journal *history.Journal) error {
 	return nil
 }
 
-func publicationMatches(root *os.Root, journal *history.Journal, entry history.Entry, current composeSnapshot) bool {
+func publicationMatches(root *os.Root, journal *history.Journal, entry history.Entry, current composeSnapshot) (bool, error) {
 	if !hmac.Equal(journal.Fingerprint(current.name, current.data, true), entry.After) {
-		return false
+		return false, nil
 	}
 	file, err := root.Open(current.name)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || !os.SameFile(info, current.info) {
-		return false
+	if err != nil {
+		return false, err
 	}
-	matches, err := journal.PublicationMatches(entry, file)
-	return err == nil && matches
+	if !os.SameFile(info, current.info) {
+		return false, errors.New("the history target changed during verification")
+	}
+	return journal.PublicationMatches(entry, file)
 }
 
 func historyEntry(operation history.Operation, target composeSnapshot, files int, edits []composeEdit) history.Entry {

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -198,6 +200,23 @@ func TestHistoryFinalizationFailureKeepsAppliedStatus(t *testing.T) {
 	}
 	if _, err := db.Exec("DROP TRIGGER fail_finish"); err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(paths.Output, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.ReadFile(paths.Output); errors.Is(err, os.ErrPermission) {
+			if _, err := History(project); !errors.Is(err, os.ErrPermission) {
+				t.Fatalf("want recoverable history read error, got %v", err)
+			}
+			var status string
+			if err := db.QueryRow("SELECT status FROM operations").Scan(&status); err != nil || status != string(history.Pending) {
+				t.Fatalf("transient read changed pending status to %q: %v", status, err)
+			}
+		}
+		if err := os.Chmod(paths.Output, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	result, err := History(project)
 	if err != nil || len(result.Entries) != 1 || result.Entries[0].Status != history.Committed {

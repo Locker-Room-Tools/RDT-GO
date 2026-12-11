@@ -23,6 +23,6 @@ The state directory is under `$XDG_STATE_HOME/rdt/history` when `XDG_STATE_HOME`
 
 ## Interrupted writes
 
-An active write may appear as pending. If RDT exits during a write, the next history read checks the target. A match for both the intended contents and the prepared file's identity can recover the committed entry. Otherwise the history records the operation as interrupted and leaves project files for inspection. See [file writes and recovery](compose.md#file-writes-and-recovery) for handling a stale project lock.
+An active write may appear as pending. If RDT exits during a write, the next history read checks the target. A match for both the intended contents and the prepared file's identity can recover the committed entry. A missing target or a verified mismatch leaves an interrupted entry and the project files available for inspection. If reading the target fails, the entry stays pending so recovery can be retried. See [file writes and recovery](compose.md#file-writes-and-recovery) for handling a stale project lock.
 
 If SQLite cannot start a history entry, RDT stops before applying the edit. A failure during finalization reports that the edit applied and leaves the entry available for recovery.

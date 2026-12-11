@@ -219,6 +219,8 @@ type composeSnapshot struct {
 	info os.FileInfo
 }
 
+var errNonRegularCompose = errors.New("expected a regular file at the Compose path")
+
 func readCompose(root *os.Root, name string) (composeSnapshot, error) {
 	snapshot := composeSnapshot{name: name}
 	info, err := root.Lstat(name)
@@ -229,7 +231,7 @@ func readCompose(root *os.Root, name string) (composeSnapshot, error) {
 		return snapshot, fmt.Errorf("inspect Compose: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return snapshot, errors.New("expected a regular file at the Compose path")
+		return snapshot, errNonRegularCompose
 	}
 
 	data, err := root.ReadFile(name)
