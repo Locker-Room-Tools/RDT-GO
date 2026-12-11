@@ -8,28 +8,20 @@ import (
 
 	"rdt/internal/history"
 	"rdt/internal/preset"
+	"rdt/internal/projecterror"
 )
 
-// FailureKind identifies the operation stage that failed.
-type FailureKind string
+type FailureKind = projecterror.Kind
 
 const (
-	InputFailure   FailureKind = "invalid_arguments"
+	InputFailure               = projecterror.InvalidArguments
 	CatalogFailure FailureKind = "catalog_error"
 	PresetFailure  FailureKind = "preset_error"
 	ProjectFailure FailureKind = "project_error"
 	ApplyFailure   FailureKind = "apply_error"
 )
 
-// Failure preserves the original message and cause for callers.
-type Failure struct {
-	Kind FailureKind
-	Err  error
-}
-
-func (f *Failure) Error() string { return f.Err.Error() }
-
-func (f *Failure) Unwrap() error { return f.Err }
+type Failure = projecterror.Error
 
 // ChangeStatus identifies a plan or a committed project update.
 type ChangeStatus string

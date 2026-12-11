@@ -8,7 +8,8 @@ import (
 	"io"
 	"time"
 
-	"rdt/internal/add"
+	"rdt/internal/diagnostics"
+	"rdt/internal/projecterror"
 )
 
 func runComposeCheck(args []string) (commandResult, error) {
@@ -41,16 +42,16 @@ func runComposeCheck(args []string) (commandResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	result, err := add.CheckCompose(ctx, files, envFile)
-	var failure *add.Failure
-	if errors.As(err, &failure) && failure.Kind == add.InputFailure {
+	result, err := diagnostics.CheckCompose(ctx, files, envFile)
+	var failure *projecterror.Error
+	if errors.As(err, &failure) && failure.Kind == projecterror.InvalidArguments {
 		return nil, err
 	}
 	return composeCheckResult{result}, err
 }
 
 type composeCheckResult struct {
-	add.CheckResult
+	diagnostics.CheckResult
 }
 
 func (composeCheckResult) writeText(out io.Writer) error {

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	"rdt/internal/diagnostics"
 	"rdt/internal/preset"
 )
 
@@ -52,25 +53,25 @@ type PortConflict struct {
 func (c *PortConflict) Error() string { return fmt.Sprintf("%s %s.", c.Mapping, c.reason) }
 
 type portPlanner struct {
-	project    map[publishedEndpoint][]publishedPort
+	project    map[diagnostics.PublishedEndpoint][]diagnostics.PublishedPort
 	canModel   bool
 	hostKnown  bool
 	dockerHost string
-	probe      func(context.Context, publishedPort) error
+	probe      func(context.Context, diagnostics.PublishedPort) error
 	checked    []portCheck
 	mappings   []PortMapping
 	warnings   []string
 }
 
 type portCheck struct {
-	port     publishedPort
+	port     diagnostics.PublishedPort
 	verified bool
 }
 
 func (project composeProject) planPorts() *portPlanner {
 	planner := &portPlanner{
-		project: make(map[publishedEndpoint][]publishedPort),
-		probe:   probePublishedPort,
+		project: make(map[diagnostics.PublishedEndpoint][]diagnostics.PublishedPort),
+		probe:   diagnostics.ProbePublishedPort,
 	}
 	data := project.target.data
 	if root, err := parseMapping(data); root == nil && err == nil {
@@ -88,8 +89,8 @@ func (project composeProject) planPorts() *portPlanner {
 
 func (p *portPlanner) reserve(ports []configuredPort) {
 	for _, entry := range ports {
-		port := entry.publishedPort
-		p.project[port.endpoint] = append(p.project[port.endpoint], port)
+		port := entry.PublishedPort
+		p.project[port.Endpoint] = append(p.project[port.Endpoint], port)
 	}
 }
 
@@ -99,15 +100,15 @@ func (p *portPlanner) warn(message string) {
 	}
 }
 
-func (p *portPlanner) conflict(port publishedPort) (reason string, probeErr error) {
-	for _, prior := range p.project[port.endpoint] {
-		if hostsOverlap(port.host, prior.host) {
-			return "conflicts with " + prior.location, nil
+func (p *portPlanner) conflict(port diagnostics.PublishedPort) (reason string, probeErr error) {
+	for _, prior := range p.project[port.Endpoint] {
+		if diagnostics.HostsOverlap(port.Host, prior.Host) {
+			return "conflicts with " + prior.Location, nil
 		}
 	}
 	if p.dockerHost != "" {
 		err := p.probe(context.Background(), port)
-		if addressInUse(err) {
+		if diagnostics.AddressInUse(err) {
 			return "is occupied on this machine", nil
 		}
 		return "", err
@@ -115,20 +116,20 @@ func (p *portPlanner) conflict(port publishedPort) (reason string, probeErr erro
 	return "", nil
 }
 
-func (p *portPlanner) alternate(port publishedPort, minPort, maxPort uint16) uint16 {
+func (p *portPlanner) alternate(port diagnostics.PublishedPort, minPort, maxPort uint16) uint16 {
 	if p.dockerHost == "" || !p.canModel {
 		return 0
 	}
-	start := int(port.endpoint.port)
+	start := int(port.Endpoint.Port)
 	// shortcut: search 100 nearby ports in each direction, expand if dense reservations are common.
 	for offset := 1; offset <= 100; offset++ {
 		for _, candidate := range [2]int{start + offset, start - offset} {
 			if candidate < int(minPort) || candidate > int(maxPort) {
 				continue
 			}
-			port.endpoint.port = uint16(candidate)
+			port.Endpoint.Port = uint16(candidate)
 			if reason, err := p.conflict(port); reason == "" && err == nil {
-				return port.endpoint.port
+				return port.Endpoint.Port
 			}
 		}
 	}
@@ -186,13 +187,13 @@ func (p *portPlanner) selectPort(loaded *preset.Loaded, overrides map[string]any
 		return result, nil
 	}
 	minPort, maxPort := uint16(minimum), uint16(maximum)
-	original := port.endpoint.port
-	mapping := PortMapping{Service: port.service, Protocol: port.endpoint.protocol, Published: original, Target: port.target}
-	if port.host.IsValid() {
-		mapping.Host = port.host.String()
+	original := port.Endpoint.Port
+	mapping := PortMapping{Service: port.service, Protocol: port.Endpoint.Protocol, Published: original, Target: port.target}
+	if port.Host.IsValid() {
+		mapping.Host = port.Host.String()
 	}
 	if choice != nil {
-		port.endpoint.port, mapping.Published = *choice, *choice
+		port.Endpoint.Port, mapping.Published = *choice, *choice
 	}
 	if mapping.Published == 0 && !canDisable {
 		return result, errors.New("publication cannot be disabled for this preset")
@@ -202,31 +203,31 @@ func (p *portPlanner) selectPort(loaded *preset.Loaded, overrides map[string]any
 			return result, fmt.Errorf("enter a host port between %d and %d", minPort, maxPort)
 		}
 		if !p.hostKnown {
-			p.dockerHost = localDockerEndpoint(context.Background(), "docker")
+			p.dockerHost = diagnostics.LocalDockerEndpoint(context.Background(), "docker")
 			p.hostKnown = true
 		}
 		if !p.canModel {
 			p.warn("Project port checks skipped because the selected Compose files could not be modeled.")
 		}
-		reason, probeErr := p.conflict(port.publishedPort)
+		reason, probeErr := p.conflict(port.PublishedPort)
 		if reason != "" {
 			conflict := &PortConflict{Mapping: mapping, Min: minPort, Max: maxPort, CanDisable: canDisable, reason: reason}
 			if _, explicit := overrides["port"]; auto && (explicit || choice != nil) {
 				return result, fmt.Errorf("%w Free the explicit port or supply a different one", conflict)
 			}
-			conflict.Alternate = p.alternate(port.publishedPort, minPort, maxPort)
+			conflict.Alternate = p.alternate(port.PublishedPort, minPort, maxPort)
 			if !auto {
 				return result, conflict
 			}
 			if conflict.Alternate == 0 {
 				return result, fmt.Errorf("%w No available alternate host port could be verified", conflict)
 			}
-			port.endpoint.port, mapping.Published = conflict.Alternate, conflict.Alternate
+			port.Endpoint.Port, mapping.Published = conflict.Alternate, conflict.Alternate
 		}
 		if p.dockerHost == "" {
 			p.warn("Host port probes skipped because the Docker context is remote or could not be confirmed as local.")
 		} else {
-			p.checked = append(p.checked, portCheck{port: port.publishedPort, verified: probeErr == nil})
+			p.checked = append(p.checked, portCheck{port: port.PublishedPort, verified: probeErr == nil})
 			if probeErr != nil {
 				p.warn(fmt.Sprintf("Could not probe %s on this machine.", mapping))
 			}
@@ -254,14 +255,14 @@ func (p *portPlanner) recheck() error {
 	if !p.hostKnown {
 		return nil
 	}
-	if localDockerEndpoint(context.Background(), "docker") != p.dockerHost {
+	if diagnostics.LocalDockerEndpoint(context.Background(), "docker") != p.dockerHost {
 		return errors.New("the Docker endpoint changed after planning; build a new preview")
 	}
 	for _, check := range p.checked {
 		port := check.port
 		err := p.probe(context.Background(), port)
-		if addressInUse(err) || check.verified && err != nil {
-			return fmt.Errorf("could not verify that host port %d/%s for %s is still available; build a new preview", port.endpoint.port, port.endpoint.protocol, port.location)
+		if diagnostics.AddressInUse(err) || check.verified && err != nil {
+			return fmt.Errorf("could not verify that host port %d/%s for %s is still available; build a new preview", port.Endpoint.Port, port.Endpoint.Protocol, port.Location)
 		}
 	}
 	return nil
