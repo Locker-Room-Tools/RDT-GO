@@ -17,6 +17,7 @@ type diagnosticPort struct {
 	Published string `json:"published"`
 	HostIP    string `json:"host_ip"`
 	Protocol  string `json:"protocol"`
+	Target    uint32 `json:"target"`
 }
 
 type publishedEndpoint struct {
