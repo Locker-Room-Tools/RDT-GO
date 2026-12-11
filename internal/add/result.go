@@ -41,13 +41,15 @@ const (
 
 // ChangeResult describes the files affected by an operation.
 type ChangeResult struct {
-	Status     ChangeStatus `json:"status"`
-	ProjectDir string       `json:"project_dir"`
-	Files      []FileChange `json:"files"`
-	Diff       string       `json:"diff,omitempty"`
-	Network    string       `json:"network,omitempty"`
-	DataMount  *DataMount   `json:"data_mount,omitempty"`
-	PostAdd    string       `json:"-"`
+	Status       ChangeStatus  `json:"status"`
+	ProjectDir   string        `json:"project_dir"`
+	Files        []FileChange  `json:"files"`
+	Diff         string        `json:"diff,omitempty"`
+	Network      string        `json:"network,omitempty"`
+	DataMount    *DataMount    `json:"data_mount,omitempty"`
+	Ports        []PortMapping `json:"ports,omitempty"`
+	PortWarnings []string      `json:"port_warnings,omitempty"`
+	PostAdd      string        `json:"-"`
 }
 
 // FileChange identifies an affected file relative to the project directory.
@@ -83,6 +85,10 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 	if options.Mount.Kind != "" {
 		result.DataMount = &options.Mount
 	}
+	if options.portPlan != nil {
+		result.Ports = options.portPlan.mappings
+		result.PortWarnings = options.portPlan.warnings
+	}
 	result.Files = append(result.Files, FileChange{Path: target.name, Action: action})
 	for _, file := range files {
 		result.Files = append(result.Files, FileChange{Path: file.Path, Action: "create"})
@@ -108,6 +114,11 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 		result.Status, result.Diff = "", ""
 	}
 
+	if options.portPlan != nil {
+		if err := options.portPlan.recheck(); err != nil {
+			return result, &Failure{Kind: ApplyFailure, Err: err}
+		}
+	}
 	applied, err := apply(project.root, target, project.base, merged, files, secret, entry, 0, records...)
 	if applied {
 		result.Status = Applied

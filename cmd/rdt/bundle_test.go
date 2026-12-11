@@ -40,3 +40,28 @@ func TestAddBundleJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestAddBundleAutoPortRespectsParameters(t *testing.T) {
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "unix:///rdt-test.sock")
+	t.Chdir(t.TempDir())
+	const compose = "services: {existing: {image: alpine, ports: ['5432:80']}}\n"
+	writeTUIFile(t, "compose.yaml", compose)
+	const bundle = "format_version: 1\npresets: [{id: postgres"
+	writeTUIFile(t, "bundle.yaml", bundle+"}]\n")
+	args := []string{"add", "--bundle", "bundle.yaml", "--dry-run"}
+	var out bytes.Buffer
+	if err := run(args, nil, &out); err == nil || !strings.Contains(err.Error(), "fixed published port 5432/tcp") {
+		t.Fatalf("default bundle should reject the conflicting publication, got %v\n%s", err, &out)
+	}
+	out.Reset()
+	args = append(args, "--auto-port")
+	if err := run(args, nil, &out); err != nil || !strings.Contains(out.String(), "previous host port 5432") {
+		t.Fatalf("auto-port bundle did not preview a different mapping: %v\n%s", err, &out)
+	}
+	writeTUIFile(t, "bundle.yaml", bundle+", params: {port: 5432}}]\n")
+	if err := run(args, nil, &out); err == nil || !strings.Contains(err.Error(), "explicit port") {
+		t.Fatalf("bundle port should remain explicit, got %v\n%s", err, &out)
+	}
+	checkTUIFile(t, "compose.yaml", compose)
+}

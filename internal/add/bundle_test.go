@@ -10,6 +10,7 @@ import (
 
 func TestParseBundleRejectsInvalidInput(t *testing.T) {
 	const prefix = "format_version: 1\npresets:\n  - id: redis\n"
+	const canary = "ExampleSecret123"
 	for _, test := range []struct {
 		name, input, want string
 	}{
@@ -21,18 +22,23 @@ func TestParseBundleRejectsInvalidInput(t *testing.T) {
 		{"no ID", prefix + "  - params: {}", "id must be a non-empty string"},
 		{"numeric ID", prefix + "  - id: 8", "id must be a non-empty string"},
 		{"repeated ID", prefix + "  - id: redis", "repeats a preset ID"},
-		{"duplicate key", prefix + "    id: postgres", "duplicate YAML key"},
-		{"multiple documents", prefix + "---\n" + prefix, "multiple YAML documents"},
+		{"duplicate key", prefix + "    id: postgres", "invalid bundle YAML"},
+		{"multiple documents", prefix + "---\n" + prefix, "invalid bundle YAML"},
 		{"nonmapping params", prefix + "    params: null", "params must be a mapping"},
 		{"nonscalar param", prefix + "    params: {port: [5432]}", "needs a string key"},
 		{"too large integer", prefix + "    params: {port: 9223372036854775808}", "needs a string key"},
 		{"alias", prefix + "  - id: &id postgres\n  - id: *id", "id must be a non-empty string"},
+		{"undefined alias", prefix + "    params: {token: *" + canary + "}", "invalid bundle YAML"},
+		{"duplicate key with secret", prefix + "    params: {" + canary + ": true, " + canary + ": false}", "invalid bundle YAML"},
 		{"too large document", prefix + strings.Repeat(" ", maxBundleBytes), "exceeds 64 KiB"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			requests, err := ParseBundle(strings.NewReader(test.input))
 			if err == nil || !strings.Contains(err.Error(), test.want) || requests != nil {
 				t.Fatalf("want %q error and no requests, got %v, %v", test.want, requests, err)
+			}
+			if strings.Contains(err.Error(), canary) {
+				t.Fatal("bundle error exposed the supplied secret")
 			}
 		})
 	}

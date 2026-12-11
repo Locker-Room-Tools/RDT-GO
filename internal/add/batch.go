@@ -3,6 +3,7 @@ package add
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -15,6 +16,7 @@ import (
 type PresetRequest struct {
 	ID        string
 	Overrides map[string]any
+	AutoPort  bool
 }
 
 // RunBatch plans or applies ordered preset requests as one project update.
@@ -32,6 +34,10 @@ func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 	}
 	defer project.root.Close()
 
+	var options Options
+	if slices.ContainsFunc(requests, func(request PresetRequest) bool { return request.AutoPort }) {
+		options.portPlan = project.planPorts()
+	}
 	combined := &yaml.Node{Kind: yaml.MappingNode}
 	sections := make(map[string]*yaml.Node)
 	aliases := batchAliasBudget{nodes: 10_000, bytes: 1 << 20}
@@ -46,6 +52,9 @@ func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 		}
 		result, err := loaded.Render(request.Overrides)
 		guidance := loaded.PostAdd()
+		if err == nil && request.AutoPort {
+			result, err = options.portPlan.selectPort(loaded, request.Overrides, result, true, nil)
+		}
 		loaded.Close()
 		if err != nil {
 			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: err}
@@ -58,6 +67,14 @@ func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 		incoming, err = aliases.expand(incoming)
 		if err != nil {
 			return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
+		}
+		if options.portPlan != nil {
+			var model map[string]any
+			if err := incoming.Decode(&model); err != nil {
+				return ChangeResult{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, secret)}
+			}
+			services, _ := model["services"].(map[string]any)
+			options.portPlan.reserve(configuredPorts(services))
 		}
 		if err := appendBatchFragment(combined, sections, incoming); err != nil {
 			return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, secret)}
@@ -95,7 +112,7 @@ func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
 
-	change, err := finishChange(project, paths.Output, merged, edits, files, Options{}, dryRun, secret, nil, history.Batch, records...)
+	change, err := finishChange(project, paths.Output, merged, edits, files, options, dryRun, secret, nil, history.Batch, records...)
 	if err == nil && change.Status == Applied {
 		change.PostAdd = strings.Join(postAdd, "\n\n")
 	}

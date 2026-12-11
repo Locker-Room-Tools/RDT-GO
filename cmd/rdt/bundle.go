@@ -24,6 +24,7 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 	paths := add.ComposeFiles{Output: defaultComposePath}
 	flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
 	flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
+	autoPort := flags.Bool("auto-port", false, "choose available replacements for conflicting default host ports")
 	dryRun := flags.Bool("dry-run", false, "show the proposed diff")
 	showLaunchCommand := flags.Bool("show-launch-command", false, "print Docker Compose startup commands after applying")
 	if err := flags.Parse(args); err != nil {
@@ -47,6 +48,9 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 	requests, err := add.ParseBundle(file)
 	if err != nil {
 		return nil, invalidArguments(err.Error())
+	}
+	for i := range requests {
+		requests[i].AutoPort = *autoPort
 	}
 	change, err := add.RunBundle(paths, *presetDir, requests, *dryRun)
 	if *showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {

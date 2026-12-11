@@ -556,7 +556,15 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.O
 	var plan add.ChangeResult
 	select {
 	case result := <-done:
-		ui.status.SetText(result.err.Error())
+		var conflict *add.PortConflict
+		if errors.As(result.err, &conflict) {
+			ui.choosePort(id, conflict, func(port uint16) {
+				options.PortChoice = &port
+				ui.preview(id, overrides, options, showForm, showCatalog)
+			}, showForm)
+		} else if result.err != nil {
+			ui.status.SetText(result.err.Error())
+		}
 		return
 	case plan = <-plans:
 		ui.confirm = func(apply bool) tuiResult {
@@ -565,7 +573,7 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.O
 		}
 	}
 
-	preview := plan.Diff
+	preview := portReport(plan) + plan.Diff
 	if plan.DataMount != nil {
 		preview = dataMountLabel(*plan.DataMount) + "\n" + preview
 	}
@@ -587,7 +595,11 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.O
 		}
 		returnToCatalog := func() {
 			showCatalog()
-			ui.status.SetText("Applied " + id + ".")
+			message := "Applied " + id + "."
+			if slices.ContainsFunc(result.change.Ports, func(port add.PortMapping) bool { return port.Previous != 0 }) {
+				message += " " + strings.TrimSpace(portReport(result.change))
+			}
+			ui.status.SetText(message)
 		}
 		if result.change.PostAdd != "" {
 			steps := tview.NewTextView().SetText(result.change.PostAdd)

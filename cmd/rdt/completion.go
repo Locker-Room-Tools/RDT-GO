@@ -66,8 +66,11 @@ type completionContext struct {
 }
 
 // A trailing "=" marks a flag that consumes a value.
+const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --dry-run --show-launch-command"
+
 var completionContexts = map[string]completionContext{
-	"add":                     {"<preset>", "--preset-dir= -f= --base= --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --dry-run --show-launch-command --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},
+	"add":                     {"<preset>", batchCompletionFlags + " --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},
+	"add batch":               {"", batchCompletionFlags},
 	"wizard":                  {"<preset>", "--preset-dir= -f= --base="},
 	"remove":                  {"<service>", "-f= --base= --dry-run"},
 	"history":                 {"", "-f="},
@@ -120,6 +123,28 @@ func completionCandidates(before, after []string, prefix string) []string {
 
 	command, args := before[0], before[1:]
 	switch command {
+	case "add":
+		if len(args) != 0 {
+			name, path, inline := strings.Cut(args[0], "=")
+			if name == "--bundle" {
+				if inline && path == "" || !inline && len(args) < 2 {
+					return nil
+				}
+				args = args[1:]
+				if !inline {
+					args = args[1:]
+				}
+				command = "add batch"
+			} else {
+				count := 0
+				for count < len(args) && !strings.HasPrefix(args[count], "-") {
+					count++
+				}
+				if count > 1 {
+					command, args = "add batch", args[count:]
+				}
+			}
+		}
 	case "preset", "compose":
 		if len(args) == 0 {
 			if command == "preset" {
@@ -142,6 +167,9 @@ func completionCandidates(before, after []string, prefix string) []string {
 			choices := []string{"--help", "-h"}
 			switch context.positional {
 			case "<preset>":
+				if command == "add" {
+					choices = append(choices, "--bundle")
+				}
 				if !strings.HasPrefix(prefix, "-") {
 					dir, _ := scanCompletionFlags(strings.Fields(context.flags), after)
 					ids, _ := preset.List(dir)
