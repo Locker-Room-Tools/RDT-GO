@@ -20,7 +20,7 @@ func (lint *composeLinter) checkPorts(fields map[string]*yaml.Node, service stri
 	if node == nil {
 		return
 	}
-	if profiles := fields["profiles"]; profiles != nil && (profiles.Kind != yaml.SequenceNode || len(profiles.Content) > 0) {
+	if lintHasProfiles(fields["profiles"]) {
 		lint.skip(node, "Port overlap checks were skipped for a service with profiles.")
 		return
 	}

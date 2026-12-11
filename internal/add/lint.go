@@ -57,13 +57,18 @@ func LintCompose(files []string) ([]LintFinding, error) {
 		findings = append(findings, lint.findings...)
 	}
 	if slices.ContainsFunc(findings, func(f LintFinding) bool { return f.Severity == "error" }) {
-		return findings, &Failure{Kind: ProjectFailure, Err: errors.New("Compose lint found errors")}
+		return findings, &Failure{Kind: ProjectFailure, Err: errors.New("compose lint found errors")}
 	}
 	return findings, nil
 }
 
 func (lint *composeLinter) checkDocument(data []byte, multipleFiles, firstFile bool) {
 	root, err := parseMapping(data)
+	var anchor *duplicateYAMLAnchor
+	if errors.As(err, &anchor) {
+		lint.skip(anchor.node, "Compose checks were skipped because a YAML anchor name is reused.")
+		return
+	}
 	if err != nil || root == nil {
 		location := &yaml.Node{Line: 1, Column: 1}
 		if err != nil {
@@ -149,6 +154,10 @@ func lintString(node *yaml.Node) bool {
 	return node != nil && node.Kind == yaml.ScalarNode && node.Tag == "!!str" && !strings.Contains(node.Value, "$")
 }
 
+func lintHasProfiles(node *yaml.Node) bool {
+	return node != nil && (node.Kind != yaml.SequenceNode || len(node.Content) > 0)
+}
+
 func (lint *composeLinter) checkServices(fields map[string]*yaml.Node, root *yaml.Node) {
 	services := fields["services"]
 	if services == nil {
@@ -168,6 +177,7 @@ func (lint *composeLinter) checkServices(fields map[string]*yaml.Node, root *yam
 	}
 	volumes := lint.mapping(fields["volumes"], "Volume declarations cannot be read statically.")
 	dependencies := make(map[string][]*yaml.Node, len(known))
+	profiled := map[string]bool{}
 
 	for service := range slices.Chunk(services.Content, 2) {
 		name, node := service[0], service[1]
@@ -184,13 +194,14 @@ func (lint *composeLinter) checkServices(fields map[string]*yaml.Node, root *yam
 			continue
 		}
 		dependencies[name.Value] = lint.checkDependencies(serviceFields["depends_on"], known)
+		profiled[name.Value] = lintHasProfiles(serviceFields["profiles"])
 		lint.checkImplicitDependencies(serviceFields)
 		lint.checkNetworks(serviceFields["networks"], networks)
 		lint.checkVolumes(serviceFields["volumes"], volumes)
 		lint.checkPorts(serviceFields, name.Value)
 		lint.checkAdvisories(name, serviceFields)
 	}
-	lint.checkCycles(services, dependencies)
+	lint.checkCycles(services, dependencies, profiled)
 }
 
 func (lint *composeLinter) checkImplicitDependencies(fields map[string]*yaml.Node) {
@@ -211,19 +222,19 @@ func (lint *composeLinter) checkDependencies(node *yaml.Node, known map[string]*
 		return nil
 	}
 	var edges []*yaml.Node
-	add := func(name *yaml.Node, required bool) {
+	add := func(name *yaml.Node) {
 		if !lintString(name) || name.Value == "" {
 			lint.skip(name, "A depends_on service reference cannot be read statically.")
 		} else if _, exists := known[name.Value]; exists {
 			edges = append(edges, name)
-		} else if required {
-			lint.add(name, "error", "missing_dependency", "A required depends_on service is not declared.")
+		} else {
+			lint.add(name, "error", "missing_dependency", "A depends_on service is not declared.")
 		}
 	}
 	switch node.Kind {
 	case yaml.SequenceNode:
 		for _, name := range node.Content {
-			add(name, true)
+			add(name)
 		}
 	case yaml.MappingNode:
 		for entry := range slices.Chunk(node.Content, 2) {
@@ -231,14 +242,11 @@ func (lint *composeLinter) checkDependencies(node *yaml.Node, known map[string]*
 			if options == nil {
 				continue
 			}
-			required := true
-			if value := options["required"]; value != nil {
-				if value.Tag != "!!bool" || value.Decode(&required) != nil {
-					lint.skip(value, "A depends_on required value cannot be read statically.")
-					continue
-				}
+			if value := options["required"]; value != nil && value.Tag != "!!bool" {
+				lint.skip(value, "A depends_on required value cannot be read statically.")
+				continue
 			}
-			add(entry[0], required)
+			add(entry[0])
 		}
 	default:
 		lint.skip(node, "The depends_on field cannot be read statically.")
@@ -246,7 +254,7 @@ func (lint *composeLinter) checkDependencies(node *yaml.Node, known map[string]*
 	return edges
 }
 
-func (lint *composeLinter) checkCycles(services *yaml.Node, dependencies map[string][]*yaml.Node) {
+func (lint *composeLinter) checkCycles(services *yaml.Node, dependencies map[string][]*yaml.Node, profiled map[string]bool) {
 	visited := map[string]bool{}
 	active := map[string]bool{}
 	var visit func(string)
@@ -256,7 +264,9 @@ func (lint *composeLinter) checkCycles(services *yaml.Node, dependencies map[str
 		}
 		visited[service], active[service] = true, true
 		for _, edge := range dependencies[service] {
-			if active[edge.Value] {
+			if profiled[service] || profiled[edge.Value] {
+				lint.skip(edge, "Dependency cycle checks were skipped for an edge involving a service with profiles.")
+			} else if active[edge.Value] {
 				lint.add(edge, "error", "dependency_cycle", "This depends_on entry closes a dependency cycle.")
 			} else {
 				visit(edge.Value)

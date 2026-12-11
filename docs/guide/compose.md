@@ -150,11 +150,11 @@ rdt compose lint -f compose.yaml
 rdt --json compose lint -f compose.yaml
 ```
 
-Lint checks a single standalone Compose file for missing required `depends_on` services, dependency cycles, undeclared networks and named volumes, and overlapping fixed TCP or UDP publications. It recognizes the implicit `default` network, anonymous volumes, and bind mounts. An explicit or implicit `latest` image tag and the absence of a Compose healthcheck produce warnings. An image may supply its own healthcheck.
+Lint checks a single standalone Compose file for references to undeclared `depends_on` services, including optional dependencies, as well as dependency cycles, undeclared networks and named volumes, and overlapping fixed TCP or UDP publications. It recognizes the implicit `default` network, anonymous volumes, and bind mounts. An explicit or implicit `latest` image tag and the absence of a Compose healthcheck produce warnings. An image may supply its own healthcheck.
 
 Findings identify the file, line, and column. Port overlaps include the location of the earlier publication. Both output formats omit Compose values and parser messages. Errors produce a nonzero exit status. Warnings, including skipped checks, allow the command to succeed.
 
-When you supply multiple `-f` files, lint checks their YAML syntax and reports that Compose merging was skipped. It reports skipped checks for included projects, override tags, inherited services, and settings that require interpolation or YAML alias or merge resolution. It skips implicit dependencies such as links, and skips port overlap checks for services with profiles or custom networking and for published ranges from which Docker chooses a port. Use `rdt compose check` for full project validation and `rdt compose diagnose` for runtime checks.
+When you supply multiple `-f` files, lint checks their YAML syntax and reports that Compose merging was skipped. It reports skipped checks for included projects, override tags, inherited services, reused YAML anchor names, and settings that require interpolation or YAML alias or merge resolution. It skips implicit dependencies such as links and cycle checks on dependencies involving services with profiles. It also skips port overlap checks for services with profiles or custom networking and for published ranges from which Docker chooses a port. Use `rdt compose check` for full project validation and `rdt compose diagnose` for runtime checks.
 
 ## Diagnose readiness before starting Compose
 

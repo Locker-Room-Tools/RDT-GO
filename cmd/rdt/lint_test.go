@@ -19,7 +19,6 @@ func TestComposeLintCleanWithoutDocker(t *testing.T) {
     healthcheck: {test: ["CMD", "true"]}
     depends_on:
       worker: {condition: service_started}
-      optional: {condition: service_started, required: false}
     networks: [default, shared]
     volumes:
       - store:/var/lib/app
@@ -61,6 +60,7 @@ func TestComposeLintFindingsWithoutDocker(t *testing.T) {
     healthcheck: {test: ["CMD", "true"]}
     depends_on:
       secret-app: {condition: service_started}
+      secret-optional: {condition: service_started, required: false}
     ports:
       - {host_ip: "127.0.0.1", published: "19081", target: 8080}
 `)
@@ -84,7 +84,8 @@ func TestComposeLintFindingsWithoutDocker(t *testing.T) {
 		{"undeclared_network", "error", 5},
 		{"undeclared_volume", "error", 7},
 		{"dependency_cycle", "error", 14},
-		{"overlapping_port", "error", 16},
+		{"missing_dependency", "error", 15},
+		{"overlapping_port", "error", 17},
 	}
 	if len(result.Findings) != len(want) {
 		t.Fatalf("unexpected findings: %s", response.Result)
@@ -158,6 +159,32 @@ func TestComposeLintReportsUnsupportedInputs(t *testing.T) {
 			want: []string{"unsupported", "unsupported", "unsupported", "unsupported", "unsupported", "unsupported", "unsupported"},
 		},
 		{
+			name: "reused YAML anchors",
+			source: `x-first: &secret-anchor {A: one}
+x-second: &secret-anchor {A: two}
+services:
+  app: {image: app:2, environment: *secret-anchor}
+`,
+			want: []string{"unsupported"},
+		},
+		{
+			name: "profile-dependent cycle",
+			source: `services:
+  app:
+    image: app:2
+    healthcheck: {test: "true"}
+    depends_on:
+      db: {condition: service_started, required: false}
+  db:
+    image: db:2
+    healthcheck: {test: "true"}
+    profiles: [database]
+    depends_on:
+      app: {condition: service_started, required: false}
+`,
+			want: []string{"unsupported", "unsupported"},
+		},
+		{
 			name: "implicit and unresolved dependencies",
 			source: `x-dependency: &dependency other
 services:
@@ -194,7 +221,7 @@ services:
 				}
 				codes = append(codes, finding.Code)
 			}
-			if !reflect.DeepEqual(codes, tc.want) || strings.Contains(string(response.Result), "secret-image") {
+			if !reflect.DeepEqual(codes, tc.want) || strings.Contains(string(response.Result), "secret-") {
 				t.Fatalf("unexpected warnings: %s", response.Result)
 			}
 		})
