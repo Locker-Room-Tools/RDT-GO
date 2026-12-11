@@ -12,6 +12,8 @@ import (
 	"github.com/compose-spec/compose-go/v2/format"
 	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v3"
+
+	"rdt/internal/diagnostics"
 )
 
 type LintLocation struct {
@@ -31,7 +33,7 @@ type LintFinding struct {
 type composeLinter struct {
 	file     string
 	findings []LintFinding
-	ports    map[publishedEndpoint][]lintPort
+	ports    map[diagnostics.PublishedEndpoint][]lintPort
 }
 
 var composeLintYAMLLine = regexp.MustCompile(`^yaml: line ([0-9]+):|^duplicate YAML key .* at line ([0-9]+)$`)
@@ -43,8 +45,8 @@ func LintCompose(files []string) ([]LintFinding, error) {
 		return findings, &Failure{Kind: InputFailure, Err: errors.New("compose lint requires an explicit -f path")}
 	}
 	for i, file := range files {
-		lint := composeLinter{file: file, ports: make(map[publishedEndpoint][]lintPort)}
-		if !isRegularFile(file) {
+		lint := composeLinter{file: file, ports: make(map[diagnostics.PublishedEndpoint][]lintPort)}
+		if !diagnostics.IsRegularFile(file) {
 			lint.add(nil, "error", "read_error", "Expected a readable regular Compose file.")
 		} else if data, err := os.ReadFile(file); err != nil {
 			lint.add(nil, "error", "read_error", "Could not read the Compose file.")

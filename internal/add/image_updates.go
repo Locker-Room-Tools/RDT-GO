@@ -19,6 +19,8 @@ import (
 
 	"github.com/distribution/reference"
 	"go.yaml.in/yaml/v3"
+
+	"rdt/internal/projecterror"
 )
 
 const (
@@ -58,7 +60,7 @@ func CheckImageUpdates(ctx context.Context, path string) ([]ImageUpdate, error) 
 func checkImageUpdates(ctx context.Context, path string, transport http.RoundTripper) ([]ImageUpdate, error) {
 	services, err := imageUpdateServices(path)
 	if err != nil {
-		return nil, &Failure{Kind: ComposeInvalid, Err: err}
+		return nil, &Failure{Kind: projecterror.InvalidCompose, Err: err}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)

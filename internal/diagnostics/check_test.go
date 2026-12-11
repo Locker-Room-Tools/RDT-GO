@@ -1,4 +1,4 @@
-package add
+package diagnostics
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"rdt/internal/projecterror"
 )
 
 func TestMissingComposeVariables(t *testing.T) {
@@ -83,17 +85,17 @@ esac
 	files := []string{"base.yaml", "override.yaml"}
 	for _, test := range []struct {
 		outcome string
-		code    FailureKind
+		code    projecterror.Kind
 		missing []string
 		message string
 	}{
 		{outcome: "valid"},
 		{outcome: "warning", code: VariablesMissing, missing: []string{"UNSET"}, message: "missing Compose variables: UNSET"},
 		{outcome: "required", code: VariablesMissing, missing: []string{"TOKEN"}, message: "missing Compose variables: TOKEN"},
-		{outcome: "invalid_depends_on", code: ComposeInvalid, message: "services.<service>.depends_on must be a list or mapping"},
-		{outcome: "undefined_dependency", code: ComposeInvalid, message: "services.<service>.depends_on references an undefined service"},
-		{outcome: "empty_dependency", code: ComposeInvalid, message: "services.<service>.depends_on references an undefined service"},
-		{outcome: "invalid", code: ComposeInvalid, message: "Docker Compose rejected the project configuration"},
+		{outcome: "invalid_depends_on", code: projecterror.InvalidCompose, message: "services.<service>.depends_on must be a list or mapping"},
+		{outcome: "undefined_dependency", code: projecterror.InvalidCompose, message: "services.<service>.depends_on references an undefined service"},
+		{outcome: "empty_dependency", code: projecterror.InvalidCompose, message: "services.<service>.depends_on references an undefined service"},
+		{outcome: "invalid", code: projecterror.InvalidCompose, message: "Docker Compose rejected the project configuration"},
 		{outcome: "unavailable", code: ComposeUnavailable, message: "Docker Compose CLI is unavailable"},
 	} {
 		t.Run(test.outcome, func(t *testing.T) {
@@ -109,7 +111,7 @@ esac
 				return
 			}
 
-			var failure *Failure
+			var failure *projecterror.Error
 			if !errors.As(err, &failure) || failure.Kind != test.code || err.Error() != test.message {
 				t.Errorf("expected %q error with message %q, got %v", test.code, test.message, err)
 			}
@@ -119,7 +121,7 @@ esac
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err := CheckCompose(ctx, files, "project.env")
-	var failure *Failure
+	var failure *projecterror.Error
 	if !errors.As(err, &failure) || failure.Kind != ComposeCheckFailed {
 		t.Fatalf("expected check failure on cancellation, got %v", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"rdt/internal/diagnostics"
 	"rdt/internal/preset"
 )
 
@@ -137,7 +138,7 @@ func TestPortProbeSkippedAndNoCandidate(t *testing.T) {
 	t.Run("probe unavailable", func(t *testing.T) {
 		planner := &portPlanner{
 			canModel: true, hostKnown: true, dockerHost: "unix:///rdt-test.sock",
-			probe: func(context.Context, publishedPort) error { return syscall.EADDRNOTAVAIL },
+			probe: func(context.Context, diagnostics.PublishedPort) error { return syscall.EADDRNOTAVAIL },
 		}
 		if _, err := planner.selectPort(loaded, nil, fragment, true, nil); err != nil ||
 			len(planner.warnings) != 1 || !strings.Contains(planner.warnings[0], "Could not probe") {
@@ -147,7 +148,7 @@ func TestPortProbeSkippedAndNoCandidate(t *testing.T) {
 	t.Run("all alternates occupied", func(t *testing.T) {
 		planner := &portPlanner{
 			canModel: true, hostKnown: true, dockerHost: "unix:///rdt-test.sock",
-			probe: func(context.Context, publishedPort) error { return syscall.EADDRINUSE },
+			probe: func(context.Context, diagnostics.PublishedPort) error { return syscall.EADDRINUSE },
 		}
 		if _, err := planner.selectPort(loaded, nil, fragment, true, nil); err == nil ||
 			!strings.Contains(err.Error(), "No available alternate") {

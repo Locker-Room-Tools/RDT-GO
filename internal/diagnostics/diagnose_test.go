@@ -1,4 +1,4 @@
-package add
+package diagnostics
 
 import (
 	"encoding/json"
@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"rdt/internal/projecterror"
 )
 
 func TestDiagnoseComposeWithUnavailableDaemon(t *testing.T) {
@@ -31,7 +33,7 @@ func TestDiagnoseComposeWithUnavailableDaemon(t *testing.T) {
 	t.Setenv("RDT_TEST_DAEMON", "down")
 
 	checks, err := DiagnoseCompose(t.Context(), []string{"base.yaml", "override.yaml"}, "project.env")
-	var failure *Failure
+	var failure *projecterror.Error
 	if !errors.As(err, &failure) || failure.Kind != DiagnosticFailure {
 		t.Fatalf("expected a diagnostic failure, got %v", err)
 	}
@@ -130,13 +132,13 @@ func TestDiagnoseHostPortsDetectsUDPListener(t *testing.T) {
 	}
 	t.Cleanup(func() { listener.Close() })
 	port := strconv.Itoa(listener.LocalAddr().(*net.UDPAddr).Port)
-	entry, ok := fixedPublishedPort(diagnosticPort{Published: port, HostIP: "127.0.0.1", Protocol: "udp"}, "udp")
+	entry, ok := ParseFixedPublishedPort(port, "127.0.0.1", "udp", "udp")
 	if !ok {
 		t.Fatal("expected a fixed UDP port")
 	}
 	t.Setenv("DOCKER_CONTEXT", "")
 	t.Setenv("DOCKER_HOST", "unix:///var/run/docker.sock")
-	report := diagnoseHostPorts(t.Context(), "", []publishedPort{entry})
+	report := diagnoseHostPorts(t.Context(), "", []PublishedPort{entry})
 	if report.Status != DiagnosticFailed {
 		t.Fatalf("expected the occupied UDP port to be found: %+v", report)
 	}
@@ -190,5 +192,12 @@ func assertDiagnosticStatuses(t *testing.T, checks []DiagnosticCheck, want ...Di
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("diagnostic statuses = %v, want %v. Checks: %+v", got, want, checks)
+	}
+}
+
+func writeFixture(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

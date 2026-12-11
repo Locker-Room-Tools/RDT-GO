@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"rdt/internal/add"
+	"rdt/internal/diagnostics"
 	"rdt/internal/preset"
 )
 
@@ -48,7 +49,7 @@ type inspectOutput struct {
 }
 
 type diagnoseOutput struct {
-	Checks []add.DiagnosticCheck `json:"checks"`
+	Checks []diagnostics.DiagnosticCheck `json:"checks"`
 }
 
 type catalogOutput struct {
@@ -121,11 +122,11 @@ func newServer(config settings) *mcp.Server {
 			if err != nil {
 				return diagnoseOutput{}, err
 			}
-			daemon := add.DiagnosticCheck{Name: "docker_daemon", Status: add.DiagnosticSkipped, Message: "Docker probe was not requested."}
+			daemon := diagnostics.DiagnosticCheck{Name: "docker_daemon", Status: diagnostics.DiagnosticSkipped, Message: "Docker probe was not requested."}
 			if input.DockerProbe {
-				daemon = add.ProbeProjectDockerDaemon(ctx)
+				daemon = diagnostics.ProbeProjectDockerDaemon(ctx)
 			}
-			return diagnoseOutput{Checks: []add.DiagnosticCheck{checkDependencies(services), daemon}}, nil
+			return diagnoseOutput{Checks: []diagnostics.DiagnosticCheck{checkDependencies(services), daemon}}, nil
 		})
 	registerTool(server, "cleanup_preview", "List unused RDT-generated project files and environment variable names without deleting them.",
 		func(_ context.Context, input composeInput) (add.CleanupPreview, error) {
@@ -158,12 +159,12 @@ func (input composeInput) inspect(projectDir string) ([]add.ComposeService, erro
 	return add.InspectCompose(paths)
 }
 
-func checkDependencies(services []add.ComposeService) add.DiagnosticCheck {
+func checkDependencies(services []add.ComposeService) diagnostics.DiagnosticCheck {
 	names := make(map[string]bool, len(services))
 	for _, service := range services {
 		names[service.Name] = true
 	}
-	check := add.DiagnosticCheck{Name: "declared_dependencies", Status: add.DiagnosticPassed, Message: "All direct dependencies have service declarations."}
+	check := diagnostics.DiagnosticCheck{Name: "declared_dependencies", Status: diagnostics.DiagnosticPassed, Message: "All direct dependencies have service declarations."}
 	for _, service := range services {
 		for _, dependency := range service.DependsOn {
 			if !names[dependency] {
@@ -172,7 +173,7 @@ func checkDependencies(services []add.ComposeService) add.DiagnosticCheck {
 		}
 	}
 	if len(check.Findings) != 0 {
-		check.Status, check.Message = add.DiagnosticFailed, "Some direct dependencies lack service declarations."
+		check.Status, check.Message = diagnostics.DiagnosticFailed, "Some direct dependencies lack service declarations."
 	}
 	return check
 }

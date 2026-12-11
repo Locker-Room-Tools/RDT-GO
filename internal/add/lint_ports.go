@@ -6,10 +6,12 @@ import (
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v3"
+
+	"rdt/internal/diagnostics"
 )
 
 type lintPort struct {
-	publishedPort
+	diagnostics.PublishedPort
 	service string
 	target  uint32
 	node    *yaml.Node
@@ -43,22 +45,22 @@ func (lint *composeLinter) checkPorts(fields map[string]*yaml.Node, service stri
 			if config.Published == "" || config.Published == "0" {
 				continue
 			}
-			port, ok := fixedPublishedPort(diagnosticPort{Published: config.Published, HostIP: config.HostIP, Protocol: config.Protocol}, "")
+			port, ok := diagnostics.ParseFixedPublishedPort(config.Published, config.HostIP, config.Protocol, "")
 			if !ok || config.Target == 0 || config.Target > 65535 {
 				lint.skip(entry, "Port overlap checks require a fixed TCP or UDP publication with a literal host address.")
 				continue
 			}
 
-			for _, prior := range lint.ports[port.endpoint] {
-				if service == prior.service && config.Target == prior.target && port.host == prior.host {
+			for _, prior := range lint.ports[port.Endpoint] {
+				if service == prior.service && config.Target == prior.target && port.Host == prior.Host {
 					// Compose deduplicates entries with identical binding and target keys.
 					continue
 				}
-				if prior.node != entry && conflict == nil && hostsOverlap(port.host, prior.host) {
+				if prior.node != entry && conflict == nil && diagnostics.HostsOverlap(port.Host, prior.Host) {
 					conflict = prior.node
 				}
 			}
-			lint.ports[port.endpoint] = append(lint.ports[port.endpoint], lintPort{port, service, config.Target, entry})
+			lint.ports[port.Endpoint] = append(lint.ports[port.Endpoint], lintPort{port, service, config.Target, entry})
 		}
 		if conflict != nil {
 			location := lint.location(conflict)
