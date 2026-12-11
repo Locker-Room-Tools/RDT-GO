@@ -67,6 +67,16 @@ func TestPreviewCleanupTracksCommittedProjectOutputs(t *testing.T) {
 		{".env.example", "FILEBEAT_ELASTICSEARCH_USER"},
 	}, selected...)
 
+	originalOverlay := readFixture(t, overlay)
+	writeFixture(t, overlay, `services:
+  app:
+    environment: {include: enabled, path: filebeat/filebeat.yml}
+`)
+	if got, err := PreviewProjectCleanup(paths); err != nil || len(got.Files) != 0 {
+		t.Fatalf("cleanup should preserve a file referenced as metadata: %+v, %v", got, err)
+	}
+	writeFixture(t, overlay, originalOverlay)
+
 	artifact := filepath.Join(dir, "filebeat", "filebeat.yml")
 	original := readFixture(t, artifact)
 	writeFixture(t, artifact, original+"# user edit\n")

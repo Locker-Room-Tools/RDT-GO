@@ -177,7 +177,7 @@ func collectCleanupReferences(root *os.Root, names []string, scoped bool) (clean
 			refs.services[name] = true
 		}
 		if mapping != nil {
-			if err := refs.walk(mapping, "", make(map[cleanupVisit]bool)); err != nil {
+			if err := refs.walk(mapping); err != nil {
 				return refs, nil, err
 			}
 		}
@@ -186,14 +186,68 @@ func collectCleanupReferences(root *os.Root, names []string, scoped bool) (clean
 }
 
 type cleanupVisit struct {
-	node  *yaml.Node
-	field string
+	node    *yaml.Node
+	field   string
+	section cleanupSection
+}
+
+type cleanupSection uint8
+
+const (
+	cleanupLegacy cleanupSection = iota
+	cleanupRoot
+	cleanupServiceNames
+	cleanupService
+	cleanupResourceNames
+	cleanupOptions
+	cleanupData
+)
+
+func (section cleanupSection) child(key *yaml.Node) cleanupSection {
+	if key.Tag == "!!merge" {
+		return section
+	}
+	switch section {
+	case cleanupRoot:
+		switch key.Value {
+		case "services":
+			return cleanupServiceNames
+		case "configs", "networks", "secrets", "volumes":
+			return cleanupResourceNames
+		default:
+			return cleanupData
+		}
+	case cleanupServiceNames:
+		return cleanupService
+	case cleanupResourceNames:
+		return cleanupOptions
+	case cleanupService, cleanupOptions:
+		switch key.Value {
+		case "annotations", "args", "depends_on", "dockerfile_inline", "environment", "extra_hosts",
+			"labels", "options", "storage_opt", "sysctls", "ulimits":
+			return cleanupData
+		}
+		if strings.HasPrefix(key.Value, "x-") {
+			return cleanupData
+		}
+		return cleanupOptions
+	default:
+		return section
+	}
 }
 
 // shortcut: preserve references from every supplied layer. Resolve dynamic paths
 // and external Compose references before supporting previews for those projects.
-func (refs cleanupReferences) walk(node *yaml.Node, field string, visited map[cleanupVisit]bool) error {
-	visit := cleanupVisit{node, field}
+func (refs cleanupReferences) walk(node *yaml.Node) error {
+	section := cleanupLegacy
+	if refs.scope != nil {
+		section = cleanupRoot
+	}
+	return refs.visit(node, "", section, make(map[cleanupVisit]bool))
+}
+
+func (refs cleanupReferences) visit(node *yaml.Node, field string, section cleanupSection, visited map[cleanupVisit]bool) error {
+	visit := cleanupVisit{node, field, section}
 	if visited[visit] {
 		return nil
 	}
@@ -205,44 +259,52 @@ func (refs cleanupReferences) walk(node *yaml.Node, field string, visited map[cl
 			if refs.scope != nil && key.Kind != yaml.ScalarNode {
 				return errUnsafeComposeReference
 			}
-			if key.Value == "include" || key.Value == "extends" {
-				if refs.scope != nil {
-					return errUnsafeComposeReference
-				}
+			if (section == cleanupRoot && key.Value == "include") || (section == cleanupService && key.Value == "extends") {
+				return errUnsafeComposeReference
+			}
+			if section == cleanupLegacy && (key.Value == "include" || key.Value == "extends") {
 				return errors.New("cleanup preview cannot verify Compose include or extends references")
 			}
-			if key.Value == "build" && dereference(value).Kind == yaml.MappingNode {
-				context, err := lookup(dereference(value), "context")
-				if err != nil {
-					return errors.New("cannot verify the Compose build context")
+			childField, childSection := field, section.child(key)
+			if field == "additional_contexts" && refs.scope != nil {
+				// Additional context names can use the same words as Compose fields.
+				childSection = section
+			} else if section == cleanupLegacy || section == cleanupService || section == cleanupOptions {
+				if key.Value == "build" && dereference(value).Kind == yaml.MappingNode {
+					context, err := lookup(dereference(value), "context")
+					if err != nil {
+						return errors.New("cannot verify the Compose build context")
+					}
+					if context == nil || dereference(context).Value == "" {
+						refs.addPath(".")
+					}
 				}
-				if context == nil || dereference(context).Value == "" {
-					refs.addPath(".")
+				switch key.Value {
+				case "additional_contexts", "build", "context", "device", "devices", "dockerfile", "env_file",
+					"credential_spec", "file", "label_file", "path", "source", "volumes":
+					childField = key.Value
+				case "format", "read_only", "required", "target", "type":
+					if refs.scope != nil {
+						childField = ""
+					}
 				}
 			}
-			childField := field
-			switch key.Value {
-			case "additional_contexts", "build", "context", "device", "devices", "dockerfile", "env_file",
-				"credential_spec", "file", "label_file", "path", "source", "volumes":
-				childField = key.Value
-			case "args", "dockerfile_inline", "format", "read_only", "required", "target", "type":
-				if refs.scope != nil {
-					childField = ""
-				}
+			if childSection == cleanupData {
+				childField = ""
 			}
 			refs.addWords(key.Value)
-			if err := refs.walk(value, childField, visited); err != nil {
+			if err := refs.visit(value, childField, childSection, visited); err != nil {
 				return err
 			}
 		}
 	case yaml.SequenceNode:
 		for _, child := range node.Content {
-			if err := refs.walk(child, field, visited); err != nil {
+			if err := refs.visit(child, field, section, visited); err != nil {
 				return err
 			}
 		}
 	case yaml.AliasNode:
-		return refs.walk(node.Alias, field, visited)
+		return refs.visit(node.Alias, field, section, visited)
 	case yaml.ScalarNode:
 		value := node.Value
 		refs.addWords(value)

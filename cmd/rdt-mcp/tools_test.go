@@ -70,6 +70,34 @@ services:
 		"unsafe.yaml":     "include: [{path: ../" + token + ".yaml}]\n",
 		"malformed.yaml":  "services: [\n" + token,
 		"unsafe-env.yaml": "services: {app: {env_file: /" + token + "}}\n",
+		"metadata.yaml": `x-environment: &environment {include: enabled, path: /usr/bin}
+services:
+  include:
+    image: alpine
+    environment: {<<: *environment}
+    labels: {extends: example, file: /usr/share/example}
+    depends_on: {extends: {condition: service_started}}
+  extends: {image: alpine}
+volumes:
+  path: {labels: {source: /example}}
+`,
+		"unsafe-extends.yaml": `services:
+  include:
+    environment: {include: enabled, path: /usr/bin}
+    extends: {service: example, file: ../outside.yaml}
+`,
+		"unsafe-inherited-env.yaml": `x-example: &example {env_file: [{path: ../outside.env}]}
+services:
+  include:
+    <<: *example
+    environment: {include: enabled, path: /usr/bin}
+`,
+		"unsafe-context.yaml": `services:
+  app:
+    build:
+      args: {path: /usr/bin}
+      additional_contexts: {args: ../context}
+`,
 	}
 	for name, fixture := range fixtures {
 		writeFixture(t, filepath.Join(project, name), fixture)
@@ -173,6 +201,9 @@ services:
 			alsoContains: []string{`"name":"declared_dependencies","status":"passed"`, "Docker CLI is unavailable"},
 		},
 		{name: "cleanup empty", tool: "cleanup_preview", args: "{}", contains: `"environment":[],"files":[]`},
+		{name: "inspect metadata and named services", tool: "compose_inspect", args: `{"compose_file":"metadata.yaml"}`, contains: `{"depends_on":["extends"],"name":"include"}`},
+		{name: "diagnose metadata and named services", tool: "compose_diagnose", args: `{"compose_file":"metadata.yaml"}`, contains: `"name":"declared_dependencies","status":"passed"`},
+		{name: "cleanup metadata and named services", tool: "cleanup_preview", args: `{"compose_file":"metadata.yaml"}`, contains: `"environment":[],"files":[]`},
 		{name: "inspect missing file", tool: "compose_inspect", args: `{"compose_file":"missing.yaml"}`, contains: "expected readable regular Compose files", isError: true},
 		{name: "inspect malformed file", tool: "compose_inspect", args: `{"compose_file":"malformed.yaml"}`, contains: "cannot parse the supplied Compose mappings", isError: true},
 		{name: "inspect outside project", tool: "compose_inspect", args: `{"compose_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
@@ -262,7 +293,10 @@ services:
 			}
 			return result
 		}
-		for _, name := range []string{"unsafe.yaml", "unsafe-env.yaml", "malformed.yaml", "../outside.yaml"} {
+		for _, name := range []string{
+			"unsafe.yaml", "unsafe-env.yaml", "unsafe-extends.yaml", "unsafe-inherited-env.yaml",
+			"unsafe-context.yaml", "malformed.yaml", "../outside.yaml",
+		} {
 			if result := probe(`{"docker_probe":true,"compose_file":"` + name + `"}`); !result.IsError {
 				t.Errorf("diagnose accepted %s: %v", name, result)
 			}

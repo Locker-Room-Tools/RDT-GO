@@ -42,7 +42,7 @@ func InspectCompose(paths ComposeFiles) ([]ComposeService, error) {
 		}
 		if mapping != nil {
 			refs := cleanupReferences{scope: project.root}
-			if err := refs.walk(mapping, "", make(map[cleanupVisit]bool)); err != nil {
+			if err := refs.walk(mapping); err != nil {
 				return nil, errUnsafeComposeReference
 			}
 		}
