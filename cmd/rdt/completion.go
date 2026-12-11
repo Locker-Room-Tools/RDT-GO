@@ -83,6 +83,26 @@ var completionContexts = map[string]completionContext{
 	"completion":              {completionShells, ""},
 }
 
+func composeSubcommands(help string) []string {
+	var commands []string
+	for line := range strings.Lines(help) {
+		synopsis, ok := strings.CutPrefix(line, "  rdt compose ")
+		if ok {
+			name, _, _ := strings.Cut(strings.TrimSpace(synopsis), " ")
+			commands = append(commands, name)
+		}
+	}
+	return commands
+}
+
+func completionContextFor(command, help string) (completionContext, bool) {
+	context, ok := completionContexts[command]
+	if !ok && strings.HasPrefix(command, "compose ") && strings.Contains(help, "\n  rdt "+command+" -f ") {
+		return completionContext{flags: "-f="}, true
+	}
+	return context, ok
+}
+
 func completionCandidates(before, after []string, prefix string) []string {
 	jsonMode := len(before) > 0 && before[0] == "--json"
 	if jsonMode {
@@ -103,7 +123,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 			if command == "preset" {
 				return strings.Fields("list show validate --help -h")
 			}
-			return strings.Fields("check diagnose cleanup-preview env override --help -h")
+			return append(composeSubcommands(usage), "--help", "-h")
 		}
 		command, args = command+" "+args[0], args[1:]
 	case "wizard", "completion":
@@ -111,7 +131,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 			return nil
 		}
 	}
-	context, ok := completionContexts[command]
+	context, ok := completionContextFor(command, usage)
 	if !ok {
 		return nil
 	}
