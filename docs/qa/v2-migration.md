@@ -1,6 +1,8 @@
 # RDT Go v1.5.0 to v2 migration rehearsal
 
-The macOS ARM64 rehearsal used Go 1.27.5, Docker Compose 5.0.0-desktop.1, and local `CGO_ENABLED=0` CLI builds. The live migration used the `v1.5.0` tag and a combined v2 candidate build.
+The macOS ARM64 rehearsal used Go 1.27.5 and Docker Compose 5.0.0-desktop.1. We built the old CLI from the `v1.5.0` tag and repeated the migration with the CLI from the locally packaged v2.0.0 candidate. Both builds used `CGO_ENABLED=0`.
+
+The writable state requirement and the new meaning of extra positional arguments to `rdt add` can break v1 automation. These changes justify a major version even though CLI JSON and the gRPC contract stay at v1.
 
 ## Upgrade an existing project
 
@@ -33,6 +35,17 @@ Use a persistent private state directory for regular use. A dry run can succeed 
 The diagnostics regression checks compared stdout, stderr and exit status before and after the extraction using v2 candidate builds. Lint and diagnose matched across 16 runs using valid Compose, malformed YAML, an unresolved variable and overlapping ports with a missing bind mount, each in text and JSON. `compose check` matched across eight runs using valid Compose, malformed YAML, an unresolved required variable and unavailable Docker, each in text and JSON.
 
 For scripts, keep preset IDs together before flags. Batch IDs use defaults, and per-preset CLI options require a single ID. Move per-preset settings to `params` in a versioned YAML bundle. MCP's existing tools remain available alongside the new read-only tools. The gRPC v1 contract stays the same. [Batch usage](../guide/compose.md#add-several-presets-together) · [Integration contracts](../guide/integrations.md)
+
+## Archive checks
+
+We ran `sh scripts/package-release.sh v2.0.0` with a fresh output directory and verified all six SHA-256 checksums. Each archive included the three executables for its target architecture, release notes, the v1 Protobuf file, the license and third-party notices including SQLite.
+
+| Archive | Runtime checks |
+| --- | --- |
+| macOS ARM64 | All three version strings, catalog smoke tests, migration and undo, MCP and gRPC tests, and cross-interface preview comparisons. |
+| macOS AMD64 | All three version strings and undo checks on Apple silicon, including a byte-identical file replacement. |
+| Linux ARM64 and AMD64 | All three version strings, batch preview without state creation, apply, history and byte-for-byte undo in isolated containers on an ARM64 Docker host. |
+| Windows ARM64 and x86-64 | Archive contents, executable architecture and checksums only. The Windows executables were not run in this rehearsal. |
 
 ## Roll back
 
