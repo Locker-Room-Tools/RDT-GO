@@ -75,6 +75,7 @@ var completionContexts = map[string]completionContext{
 	"remove":                  {"<service>", "-f= --base= --dry-run"},
 	"history":                 {"", "-f="},
 	"undo":                    {"", "-f= --dry-run"},
+	"doctor":                  {"", "-f="},
 	"uninstall":               {"rdt rdt-mcp rdt-grpc all", "--bin-dir="},
 	"preset list":             {"", "--details --preset-dir="},
 	"preset show":             {"<preset>", "--preset-dir="},
@@ -114,7 +115,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 		before = before[1:]
 	}
 	if len(before) == 0 {
-		commands := "add remove history undo uninstall preset compose update --version --help -h"
+		commands := "add remove history undo doctor uninstall preset compose update --version --help -h"
 		if !jsonMode {
 			commands += " wizard completion --json"
 		}
