@@ -90,6 +90,8 @@ rdt compose override app --base compose.yaml -f compose.prod.yaml \
 
 Run `rdt` from your project directory in a terminal to open the preset catalog and see the path to `compose.yaml`. Use the arrow keys to select a preset and press Enter to open it. Press Ctrl+O in the catalog to select a local preset directory. Submit a blank directory to return to the built-in catalog.
 
+Set `RDT_VIM_KEYS=1` before running `rdt` to use `h`, `j`, `k`, and `l` like the arrow keys in lists and scrollable views. In search and form fields, these keys enter text as usual.
+
 Use Tab and Shift+Tab to move between form controls and Space to toggle a checkbox. Open **Compose files** to choose a write target. Leave **Write to** blank to use `compose.yaml`. For a base and override, enter an existing **Base** and an explicit override in **Write to**. Both files must be in the same directory. RDT uses the base to check for conflicts and writes Compose changes to the override.
 
 Select **Preview** to review the changes. The form and preview show the absolute path of the Compose write target. Esc returns to the filled form for edits. Focus **Apply** with Tab and press Enter to write the files. After a successful apply, the catalog shows the result and keeps the selected Compose files for the next preset. If the apply fails before committing Compose, the form keeps your input so you can build a fresh preview. If Compose was written and a cleanup error occurred, review the project before building another preview.
