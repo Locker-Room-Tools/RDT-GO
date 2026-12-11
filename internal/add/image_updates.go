@@ -35,7 +35,7 @@ var (
 		redis traefik ubuntu zookeeper
 	`)
 	stableImageTag  = regexp.MustCompile(`^(v?)(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8}))?$`)
-	errHubRateLimit = errors.New("Docker Hub rate limited the check")
+	errHubRateLimit = errors.New("check reached the Docker Hub rate limit")
 )
 
 // ImageUpdate describes the tag check for one Compose service.
@@ -188,7 +188,7 @@ func fetchImageTags(ctx context.Context, client *http.Client, image string, rema
 		(*remaining)--
 		resp, err := client.Do(req)
 		if err != nil {
-			return imageTagListing{err: errors.New("Docker Hub request failed or timed out")}
+			return imageTagListing{err: errors.New("request to Docker Hub failed or timed out")}
 		}
 		tags, next, err := readImageTagPage(resp)
 		if err != nil {
@@ -210,11 +210,11 @@ func readImageTagPage(resp *http.Response) ([]string, bool, error) {
 	case http.StatusTooManyRequests:
 		return nil, false, errHubRateLimit
 	default:
-		return nil, false, fmt.Errorf("Docker Hub returned HTTP %d", resp.StatusCode)
+		return nil, false, fmt.Errorf("tag request to Docker Hub returned HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, imageTagBodySize+1))
 	if err != nil || len(data) > imageTagBodySize {
-		return nil, false, errors.New("Docker Hub tag response was unreadable or exceeded the size limit")
+		return nil, false, errors.New("could not read the Docker Hub tag response within the size limit")
 	}
 	var page struct {
 		Next    string `json:"next"`

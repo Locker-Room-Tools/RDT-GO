@@ -113,7 +113,7 @@ func TestCheckImageUpdatesRateLimit(t *testing.T) {
 		t.Fatalf("expected one request and two results, got %d, %+v, %v", calls, results, err)
 	}
 	for _, row := range results {
-		if row.Status != "lookup_failed" || row.Reason != errHubRateLimit.Error() || row.ProposedTag != "" {
+		if row.Status != "lookup_failed" || row.Reason != "check reached the Docker Hub rate limit" || row.ProposedTag != "" {
 			t.Errorf("unexpected rate limit result: %+v", row)
 		}
 	}
@@ -128,8 +128,8 @@ func TestCheckImageUpdatesBounds(t *testing.T) {
 		wantStatus string
 		wantReason string
 	}{
-		{"redirect", http.StatusFound, "", 1, "lookup_failed", "HTTP 302"},
-		{"large response", http.StatusOK, strings.Repeat(" ", imageTagBodySize+1), 1, "lookup_failed", "size limit"},
+		{"redirect", http.StatusFound, "", 1, "lookup_failed", "tag request to Docker Hub returned HTTP 302"},
+		{"large response", http.StatusOK, strings.Repeat(" ", imageTagBodySize+1), 1, "lookup_failed", "could not read the Docker Hub tag response within the size limit"},
 		{"page limit", http.StatusOK, `{"next":"https://untrusted.invalid","results":[]}`, imageTagPages, "no_update_found", "bounded pages"},
 	}
 	for _, test := range tests {
