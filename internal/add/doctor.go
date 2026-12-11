@@ -48,8 +48,7 @@ func Doctor(path string) DoctorResult {
 		project.Status, project.Guidance = "unavailable", "Check project directory permissions."
 	} else {
 		project.Permissions = modePermissions(info)
-		mode := info.Mode().Perm()
-		if runtime.GOOS != "windows" && (mode&0o444 == 0 || mode&0o222 == 0 || mode&0o111 == 0) {
+		if !doctorDirectoryAccessible(root, info.Mode().Perm()) {
 			project.Status, project.Guidance = "restricted", "Check that your account can read, write, and search the project directory."
 		}
 	}

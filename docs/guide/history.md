@@ -60,7 +60,7 @@ rdt doctor
 rdt --json doctor -f ./my-project/compose.yaml
 ```
 
-Doctor defaults to `compose.yaml` in the current directory. It reports the selected project and Compose paths, Unix mode bits, project lock indicators, the history state directory, and any pending or interrupted operation IDs. A project with a Compose file and no journal can be healthy. Doctor leaves existing project files and journal records untouched. Use `rdt compose diagnose` for Compose configuration diagnostics.
+Doctor defaults to `compose.yaml` in the current directory. It reports the selected project and Compose paths, Unix mode bits, project lock indicators, the history state directory, and any pending or interrupted operation IDs. On Linux and macOS, it checks whether the running account has read, write, and search access to the project directory. A project with a Compose file and no journal can be healthy. Doctor leaves existing project files and journal records untouched. Use `rdt compose diagnose` for Compose configuration diagnostics.
 
 The JSON result has a `status` of `healthy` or `needs_attention`, with `checks` and `operations` arrays. Each check identifies its subject and status and includes a path, mode bits, or guidance when available. The process exits with status 0 for a healthy project and 1 for a project that needs attention. Invalid arguments exit with status 2 in JSON mode and 1 in text mode.
 

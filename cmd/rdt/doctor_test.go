@@ -64,6 +64,34 @@ func TestDoctorCommand(t *testing.T) {
 	}
 }
 
+func TestDoctorProjectEffectiveAccess(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("requires Darwin or Linux directory permissions")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("privileged users can bypass directory mode bits")
+	}
+
+	dir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	target := filepath.Join(dir, "compose.yaml")
+	writeTUIFile(t, target, "services: {app: {image: alpine}}\n")
+	if err := os.Chmod(dir, 0o507); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+
+	response, err := callJSON(t, "doctor", "-f", target)
+	if err == nil || !strings.Contains(string(response.Result), `"check":"project","status":"restricted"`) ||
+		!strings.Contains(string(response.Result), `"permissions":"0507"`) {
+		t.Fatalf("want restricted project with mode 0507, got %s, %v", response.Result, err)
+	}
+}
+
 func TestDoctorReportsRecoveryWithoutChanges(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
