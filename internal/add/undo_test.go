@@ -120,8 +120,19 @@ func TestUndoRejectsEditedReplacedAndLinkedFiles(t *testing.T) {
 					t.Skipf("hardlinks unavailable: %v", err)
 				}
 			}
-			if _, err := Undo(path, false); err == nil {
-				t.Fatal("unsafe undo succeeded")
+			shown, err := HistoryShow(project, 1)
+			if err != nil || shown.UndoEligible || !shown.Entry.Reversible {
+				t.Fatalf("history show did not report the recorded inverse as ineligible: %+v, %v", shown, err)
+			}
+			want := "was replaced, or has additional hard links"
+			if change == "symlink" {
+				want = "expected a regular file"
+			}
+			if !strings.Contains(shown.UndoReason, want) {
+				t.Errorf("undo explanation = %q, want %q", shown.UndoReason, want)
+			}
+			if _, err := Undo(path, false); err == nil || !strings.Contains(err.Error(), shown.UndoReason) {
+				t.Fatalf("undo did not report the same refusal: %v", err)
 			}
 			onDisk, err := os.ReadFile(path)
 			if err != nil || !bytes.Equal(onDisk, data) {
@@ -294,6 +305,10 @@ func TestUndoRefusesMissingUnsupportedAndInterruptedHistory(t *testing.T) {
 	}
 	if err := j.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if shown, err := HistoryShow(project, entry.ID); err != nil || shown.UndoEligible ||
+		shown.Entry.Status != history.Pending || !strings.Contains(shown.UndoReason, "is pending") {
+		t.Fatalf("history show did not explain pending undo: %+v, %v", shown, err)
 	}
 	if _, err := Undo(path, true); err == nil || !strings.Contains(err.Error(), "pending") {
 		t.Fatalf("pending undo was accepted: %v", err)
