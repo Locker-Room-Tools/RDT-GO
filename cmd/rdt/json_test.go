@@ -72,6 +72,10 @@ func TestJSONCatalogAndValidation(t *testing.T) {
 	if err != nil || string(response.Result) != `{"presets":[]}` {
 		t.Fatalf("expected an empty array, got %s (%v)", response.Result, err)
 	}
+	response, err = callJSON(t, "preset", "list", "--details", "--preset-dir", catalog)
+	if err != nil || string(response.Result) != `{"presets":[],"details":[]}` {
+		t.Fatalf("expected empty arrays, got %s (%v)", response.Result, err)
+	}
 
 	dir := filepath.Join(catalog, "private")
 	writeJSONFixture(t, filepath.Join(dir, "preset.yaml"), `format_version: 1
@@ -87,6 +91,24 @@ parameters:
     environment:
       TOKEN: {{ quote .Params.token }}
 `)
+	writeJSONFixture(t, filepath.Join(catalog, "frontend", "preset.yaml"), `format_version: 1
+id: frontend
+category: web
+compose: compose.tmpl
+`)
+	writeJSONFixture(t, filepath.Join(catalog, "frontend", "compose.tmpl"), `services:
+  frontend:
+    image: nginx:alpine
+    ports: ['127.0.0.1:8080:80']
+`)
+	response, err = callJSON(t, "preset", "list", "--details", "--preset-dir", catalog)
+	const wantDetails = `{"presets":["frontend","private"],"details":[` +
+		`{"id":"frontend","category":"web","image":"nginx:alpine","ports":"127.0.0.1:8080:80","healthcheck":"no"},` +
+		`{"id":"private","category":"unavailable","image":"unavailable","ports":"unavailable","healthcheck":"unavailable"}]}`
+	if err != nil || string(response.Result) != wantDetails {
+		t.Fatalf("unexpected catalog details: %s (%v)", response.Result, err)
+	}
+
 	response, err = callJSON(t, "preset", "show", "private", "--preset-dir", catalog)
 	info := decodeResult[presetDescriptionResult](t, response, err)
 	if info.Preset != "private" || len(info.Parameters) != 2 || info.Parameters[0].Default != false {
