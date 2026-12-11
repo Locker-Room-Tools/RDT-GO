@@ -1,7 +1,13 @@
 _rdt_complete() {
+    local LC_ALL=C
     local -a arguments
     local i cursor=0 word joined candidate
+    local before_prefix=$((COMP_POINT - ${#2} - 1))
     COMPREPLY=()
+    # Readline reports the value fragment separately when "=" is a word break.
+    if ((before_prefix >= 0)) && [[ ${COMP_LINE:before_prefix:1} == '=' ]]; then
+        return
+    fi
     for ((i = 1; i < ${#COMP_WORDS[@]}; i++)); do
         word=${COMP_WORDS[i]}
         if ((i == COMP_CWORD)) && [[ -n $2 || -z $word ]]; then

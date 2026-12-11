@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,6 +32,33 @@ func TestCompletionScripts(t *testing.T) {
 		if err := run(args, strings.NewReader(""), &output); err == nil || output.Len() != 0 {
 			t.Errorf("%v = %q, %v, want an error and empty output", args, output.String(), err)
 		}
+	}
+}
+
+func TestBashCompletionInlineValue(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("Bash is unavailable")
+	}
+	cmd := exec.Command(bash, "--noprofile", "--norc", "-c", `
+		source completions/bash
+		command() { printf '%s\n' --dry-run; }
+		check() {
+			COMP_LINE=$1
+			COMP_POINT=${#COMP_LINE}
+			COMP_CWORD=$2
+			COMP_WORDS=(rdt add redis "${@:4}")
+			_rdt_complete rdt "$3"
+			printf '<%s>\n' "${COMPREPLY[@]}"
+		}
+		check 'rdt add redis --network=' 3 '' --network=
+		check 'rdt add redis --network=' 5 '' --network =
+		check 'rdt add redis --network=--d' 3 --d --network=--d
+		check 'rdt add redis --network=host ' 4 '' --network=host ''
+	`)
+	output, err := cmd.CombinedOutput()
+	if err != nil || string(output) != "<>\n<>\n<>\n<--dry-run>\n" {
+		t.Fatalf("Bash completion output = %q, %v", output, err)
 	}
 }
 
