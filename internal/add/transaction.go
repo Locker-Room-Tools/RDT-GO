@@ -59,7 +59,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, record cleanupRecord) (_ bool, err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, records ...cleanupRecord) (_ bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
@@ -107,8 +107,10 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		}
 	}
 
-	if err := writeCleanupRecord(root, record, &created); err != nil {
-		return false, err
+	for _, record := range records {
+		if err := writeCleanupRecord(root, record, &created); err != nil {
+			return false, err
+		}
 	}
 
 	if target.info == nil {

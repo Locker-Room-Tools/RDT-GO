@@ -103,3 +103,35 @@ func TestRunRemoveWithoutPrompt(t *testing.T) {
 	}
 	checkTUIFile(t, "compose.yaml", remaining)
 }
+
+func TestRemoveCleanupPreviewHint(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeTUIFile(t, "compose.yaml", "services:\n  app: {image: alpine}\n")
+	writeTUIFile(t, "compose dev.yaml", "services:\n  app: {image: busybox}\n  cache: {image: redis:8}\n")
+
+	const hint = "For manual cleanup review, run rdt compose cleanup-preview with one -f per project Compose file, in merge order."
+	for _, test := range []struct {
+		name    string
+		service string
+		flags   []string
+		hint    bool
+		fail    bool
+	}{
+		{name: "dry run", service: "cache", flags: []string{"--dry-run"}},
+		{name: "service remains in base", service: "app"},
+		{name: "missing service", service: "missing", fail: true},
+		{name: "service absent after apply", service: "cache", hint: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			args := append([]string{"remove", test.service, "--base", "compose.yaml", "-f", "compose dev.yaml"}, test.flags...)
+			var out bytes.Buffer
+			if err := run(args, nil, &out); (err != nil) != test.fail {
+				t.Fatalf("remove failed = %t, want %t (error: %v)", err != nil, test.fail, err)
+			}
+			if got := out.String(); strings.Contains(got, "rdt compose cleanup-preview") != test.hint ||
+				test.hint && !strings.Contains(got, hint) {
+				t.Fatalf("unexpected cleanup guidance: %q", got)
+			}
+		})
+	}
+}

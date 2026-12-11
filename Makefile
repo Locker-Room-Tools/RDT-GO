@@ -3,9 +3,9 @@ STATICCHECK_VERSION := v0.8.2
 GOVULNCHECK_VERSION := v1.10.0
 MIN_COVERAGE := 80
 
-.PHONY: check format lint test vuln build build-mcp build-grpc smoke mcp-smoke grpc-smoke runtime-test
+.PHONY: check format lint test vuln build build-mcp build-grpc smoke mcp-smoke grpc-smoke preview-smoke runtime-test
 
-check: format lint test vuln smoke mcp-smoke grpc-smoke
+check: format lint test vuln smoke mcp-smoke grpc-smoke preview-smoke
 
 format:
 	@files=$$(gofmt -l cmd internal integration); test -z "$$files" || { printf 'Run gofmt on these files:\n%s\n' "$$files"; exit 1; }
@@ -43,6 +43,9 @@ mcp-smoke: build-mcp
 
 grpc-smoke: build-grpc
 	RDT_GRPC_TEST_BIN="$(CURDIR)/bin/rdt-grpc" $(GO) test -count=1 -run ^TestGRPC$$ -v ./cmd/rdt-grpc
+
+preview-smoke: build build-mcp build-grpc
+	RDT_PREVIEW_TEST_BIN_DIR="$(CURDIR)/bin" $(GO) test -count=1 -run '^TestPreviewContract' -v ./cmd/rdt-grpc
 
 runtime-test: build
 	$(GO) test -tags=integration -count=1 -v ./integration

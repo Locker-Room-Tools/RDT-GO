@@ -45,7 +45,7 @@ func DiagnoseCompose(ctx context.Context, files []string, envFile string) ([]Dia
 		return nil, &Failure{Kind: InputFailure, Err: errors.New("compose diagnose requires one or more non-empty -f paths")}
 	}
 	docker, _ := exec.LookPath("docker")
-	daemon := diagnoseDaemon(ctx, docker)
+	daemon := diagnoseDaemon(ctx, docker, "")
 	model, modelCheck := loadDiagnosticModel(ctx, docker, files, envFile)
 	checks := []DiagnosticCheck{daemon, modelCheck}
 	if modelCheck.Status != DiagnosticPassed {
@@ -64,14 +64,21 @@ func DiagnoseCompose(ctx context.Context, files []string, envFile string) ([]Dia
 	return checks, nil
 }
 
-func diagnoseDaemon(ctx context.Context, docker string) DiagnosticCheck {
+func diagnoseDaemon(ctx context.Context, docker, host string) DiagnosticCheck {
 	check := DiagnosticCheck{Name: "docker_daemon", Status: DiagnosticFailed, Message: "Docker CLI is unavailable."}
 	if docker == "" {
 		return check
 	}
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probe, docker, "info", "--format", "{{.ServerVersion}}")
+	args := []string{"info", "--format", "{{.ServerVersion}}"}
+	if host != "" {
+		args = append([]string{"--host", host}, args...)
+	}
+	cmd := exec.CommandContext(probe, docker, args...)
+	if host != "" {
+		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=")
+	}
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
 		check.Message = "Docker did not reach the daemon."
@@ -79,6 +86,23 @@ func diagnoseDaemon(ctx context.Context, docker string) DiagnosticCheck {
 	}
 	check.Status, check.Message = DiagnosticPassed, "Docker daemon is reachable."
 	return check
+}
+
+// ProbeProjectDockerDaemon checks a local Docker endpoint without loading Compose.
+func ProbeProjectDockerDaemon(ctx context.Context) DiagnosticCheck {
+	check := DiagnosticCheck{Name: "docker_daemon", Status: DiagnosticSkipped, Message: "Docker CLI is unavailable."}
+	docker, err := exec.LookPath("docker")
+	if err != nil {
+		return check
+	}
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	host := localDockerEndpoint(probe, docker)
+	if host == "" {
+		check.Message = "A local Docker endpoint could not be verified."
+		return check
+	}
+	return diagnoseDaemon(probe, docker, host)
 }
 
 func loadDiagnosticModel(ctx context.Context, docker string, files []string, envFile string) (map[string]diagnosticService, DiagnosticCheck) {
@@ -135,7 +159,7 @@ func diagnoseBindMounts(services map[string]diagnosticService) DiagnosticCheck {
 	return check
 }
 
-func isLocalDockerEndpoint(ctx context.Context, docker string) bool {
+func localDockerEndpoint(ctx context.Context, docker string) string {
 	host := ""
 	if os.Getenv("DOCKER_CONTEXT") == "" {
 		host = os.Getenv("DOCKER_HOST")
@@ -148,9 +172,12 @@ func isLocalDockerEndpoint(ctx context.Context, docker string) bool {
 		cmd.Stderr = io.Discard
 		data, err := cmd.Output()
 		if err != nil {
-			return false
+			return ""
 		}
 		host = strings.TrimSpace(string(data))
 	}
-	return strings.HasPrefix(host, "unix://") || strings.HasPrefix(host, "npipe:////./")
+	if strings.HasPrefix(host, "unix://") || strings.HasPrefix(host, "npipe:////./") {
+		return host
+	}
+	return ""
 }

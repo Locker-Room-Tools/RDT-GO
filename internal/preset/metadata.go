@@ -9,11 +9,11 @@ import (
 
 // Metadata describes the default settings shown in the preset catalog.
 type Metadata struct {
-	ID          string
-	Category    string
-	Image       string
-	Ports       string
-	Healthcheck string
+	ID          string `json:"id"`
+	Category    string `json:"category"`
+	Image       string `json:"image"`
+	Ports       string `json:"ports"`
+	Healthcheck string `json:"healthcheck"`
 }
 
 const unavailable = "unavailable"
