@@ -168,6 +168,8 @@ rdt --json remove cache --base compose.yaml -f compose.dev.yaml --dry-run
 
 The preview redacts existing text and reports services whose direct `depends_on` declarations still reference the selected service. Apply changes only the selected Compose file. Dependency declarations, generated files, environment files, named volume declarations, containers and data stay in place. The command rejects layouts it cannot safely edit, including top-level Compose includes and service anchors that other entries use.
 
+After a successful removal that leaves the service absent from the supplied model, the text output suggests running [`rdt compose cleanup-preview`](#preview-cleanup-after-removing-a-service) with every project Compose file in merge order to review cleanup candidates.
+
 ## Preview cleanup after removing a service
 
 ```sh
