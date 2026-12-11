@@ -44,6 +44,17 @@ docker compose -f compose.yaml -f compose.dev.yaml config --quiet
 
 Compose files using top-level `include` need a separate workflow because they can introduce service and resource names from other files.
 
+## Wait for existing services at startup
+
+Repeat `--depends-on` to select services from the supplied Compose files. A bare service name waits for the service to start. Add `=service_healthy` to wait for an enabled healthcheck declared in Compose.
+
+```sh
+rdt add redis --base compose.yaml -f compose.dev.yaml \
+  --depends-on broker --depends-on db=service_healthy --dry-run
+```
+
+The preview shows the added service's `depends_on` entries. The dependency services keep their existing definitions. Use literal dependency names in Compose files without `include` or `extends`.
+
 ## Override an existing service
 
 For a service named `app` in the base file:

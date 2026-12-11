@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"strings"
 
 	"rdt/internal/add"
@@ -17,6 +18,7 @@ const usage = `Usage:
   rdt
   rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--dry-run]
                    [--healthcheck-interval <duration>] [--healthcheck-timeout <duration>] [--healthcheck-start-period <duration>] [--healthcheck-start-interval <duration>] [--healthcheck-retries <count>]
+                   [--depends-on <service>[=<condition>]]...
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
@@ -160,6 +162,16 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 				return nil
 			})
 		}
+		flags.Func("depends-on", "wait for service_started (default) or service_healthy", func(value string) error {
+			service, condition, explicit := strings.Cut(value, "=")
+			if !explicit {
+				condition = "service_started"
+			}
+			options.Dependencies = append(options.Dependencies, add.StartupDependency{
+				Service: service, Condition: condition,
+			})
+			return nil
+		})
 		setMount := func(kind add.MountKind) func(string) error {
 			return func(source string) error {
 				if options.Mount.Kind != "" && options.Mount.Kind != kind {
@@ -210,7 +222,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		}
 	}
 	if listNetworks {
-		if options != (add.Options{}) || dryRun || *paramsStdin || len(overrides) != 0 {
+		if !reflect.ValueOf(options).IsZero() || dryRun || *paramsStdin || len(overrides) != 0 {
 			return nil, invalidArguments("--list-networks only reads the selected Compose files")
 		}
 		networks, err := add.DeclaredNetworks(paths)
