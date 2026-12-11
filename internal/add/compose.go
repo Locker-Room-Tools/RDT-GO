@@ -258,6 +258,14 @@ func checkEntryConflicts(section string, existing, incoming *yaml.Node) error {
 	})
 }
 
+type duplicateYAMLAnchor struct {
+	node *yaml.Node
+}
+
+func (err *duplicateYAMLAnchor) Error() string {
+	return fmt.Sprintf("duplicate YAML anchor %q", err.node.Anchor)
+}
+
 func parseMapping(data []byte) (*yaml.Node, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
@@ -279,7 +287,7 @@ func parseMapping(data []byte) (*yaml.Node, error) {
 	check = func(node *yaml.Node) error {
 		if node.Anchor != "" {
 			if anchors[node.Anchor] {
-				return fmt.Errorf("duplicate YAML anchor %q", node.Anchor)
+				return &duplicateYAMLAnchor{node: node}
 			}
 			anchors[node.Anchor] = true
 		}
