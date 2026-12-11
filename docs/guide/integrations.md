@@ -104,3 +104,16 @@ The server prints its loopback endpoint. Omitting `--listen` selects an availabl
 Generate client bindings from the [v1 Protobuf contract](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/api/rdt/v1/rdt.proto). It provides `ListPresets`, `DescribePreset`, `ValidatePreset`, `PreviewAdd`, and `PreviewRemove`. These methods use the same read-only catalog, validation, and Compose preview operations as the CLI. Compose arguments are file names in the configured project directory. Supply both `compose_file` and `base_file` to preview an override.
 
 Parameter keys come from the selected preset manifest. The Protobuf `oneof` carries a string, boolean, or signed 64-bit integer. The manifest checks each value. The [C# example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/experiments/grpc-dotnet/README.md) runs preset discovery and preview with generated client bindings.
+
+## Shared preview contract
+
+`make preview-smoke` exercises the compiled CLI, MCP, and gRPC binaries with the same embedded and custom catalog fixtures. It runs in `make check` and needs no Docker installation.
+
+| Behavior | CLI JSON | MCP | gRPC v1 |
+| --- | --- | --- | --- |
+| Read-only preview | Pass `--dry-run` to `add` or `remove`. Compose paths use the CLI working directory. | Call `add_preview` or `remove_preview` with file names relative to the configured project directory. | Call `PreviewAdd` or `PreviewRemove` with file names relative to the configured project directory. |
+| Success result | The v1 envelope wraps the result. Previews include `status` and `project_dir`. | Structured content contains the result, with a matching text representation. Previews include `status` and `project_dir`. | Typed replies include the preview diff and file actions. Removal also includes scope, service presence, and dependents. |
+| Invalid preset parameter | `preset_error`, exit status 1 | Tool result with `isError` and diagnostic text | `INVALID_ARGUMENT` |
+| Project conflict, such as a missing removal entry | `project_error`, exit status 1 | Tool result with `isError` and diagnostic text | `FAILED_PRECONDITION` |
+
+CLI and MCP use JSON scalar types for parameter values. gRPC carries the same values through the Protobuf `oneof`. All three report whether a secret parameter has a default and omit the secret value.

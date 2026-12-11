@@ -49,7 +49,7 @@ parameters:
 	write(t, filepath.Join(project, "base.yaml"), base)
 	write(t, filepath.Join(project, "compose.dev.yaml"), overlay)
 
-	client := grpcClient(t, project, catalog)
+	client := grpcClient(t, project, catalog, os.Stderr)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
@@ -147,7 +147,7 @@ func TestGRPCFlags(t *testing.T) {
 	}
 }
 
-func grpcClient(t *testing.T, project, catalog string) rpc.RdtPreviewClient {
+func grpcClient(t *testing.T, project, catalog string, stderr io.Writer) rpc.RdtPreviewClient {
 	t.Helper()
 	var address string
 	if binary := os.Getenv("RDT_GRPC_TEST_BIN"); binary != "" {
@@ -155,7 +155,7 @@ func grpcClient(t *testing.T, project, catalog string) rpc.RdtPreviewClient {
 		t.Cleanup(cancel)
 		cmd := exec.CommandContext(ctx, binary, "--project-dir", project, "--preset-dir", catalog)
 		cmd.Env = append(os.Environ(), "PATH=")
-		cmd.Stderr = os.Stderr
+		cmd.Stderr = stderr
 		out, err := cmd.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)
