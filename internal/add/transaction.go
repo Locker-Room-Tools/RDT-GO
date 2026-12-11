@@ -60,16 +60,19 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, records ...cleanupRecord) (applied bool, err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undoID int64, records ...cleanupRecord) (applied bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
 
 	var created []string
 	var journal *history.Journal
+	var latest history.Entry
+	var keptUndoFile bool
+	deleting := undoID != 0 && merged == nil
 	defer func() {
 		if !applied {
-			rolledBack := true
+			rolledBack := !keptUndoFile
 			for _, name := range slices.Backward(created) {
 				if cleanupErr := root.Remove(name); cleanupErr != nil {
 					rolledBack = false
@@ -80,9 +83,21 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 				if abortErr := journal.Abort(entry.ID); abortErr != nil {
 					err = errors.Join(err, fmt.Errorf("record project rollback in history: %w", abortErr))
 				}
+			} else if keptUndoFile && entry.ID != 0 {
+				if finishErr := journal.Finish(entry.ID, history.Interrupted); finishErr != nil {
+					err = errors.Join(err, fmt.Errorf("record interrupted undo in history: %w", finishErr))
+				}
 			}
 		} else if finishErr := journal.Finish(entry.ID, history.Committed); finishErr != nil {
 			err = errors.Join(err, fmt.Errorf("changes applied, but history could not be finalized: %w", finishErr))
+		} else if keptUndoFile {
+			original := target
+			original.name = undoStagingPath
+			if cleanupErr := checkUnchanged(root, original); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("changes applied, but the moved file requires inspection at %q: %w", filepath.Join(root.Name(), undoStagingPath), cleanupErr))
+			} else if cleanupErr := root.Remove(undoStagingPath); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("changes applied, but could not remove moved file %q: %w", filepath.Join(root.Name(), undoStagingPath), cleanupErr))
+			}
 		}
 		if journal != nil {
 			_ = journal.Close()
@@ -110,18 +125,35 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			return false, err
 		}
 	}
-	journal, err = history.Open(root, true)
+	journal, err = history.Open(root, undoID == 0)
 	if err != nil {
 		return false, fmt.Errorf("open project history: %w", err)
 	}
-	if _, err := journal.Lock(false); err != nil {
+	locked, err := journal.Lock(false)
+	if err != nil {
 		return false, fmt.Errorf("lock project history: %w", err)
+	}
+	if !locked {
+		return false, errors.New("project history is missing")
 	}
 	if err := recoverHistory(root, journal); err != nil {
 		return false, fmt.Errorf("recover project history: %w", err)
 	}
+	if undoID != 0 {
+		latest, err = reversibleEntry(journal, target.name)
+		if err != nil {
+			return false, err
+		}
+		matches, err := publicationMatches(root, journal, latest, target, true)
+		if err != nil {
+			return false, err
+		}
+		if latest.ID != undoID || !matches {
+			return false, errors.New("the project changed while preparing undo")
+		}
+	}
 	entry.Before = journal.Fingerprint(target.name, target.data, target.info != nil)
-	entry.After = journal.Fingerprint(target.name, merged, true)
+	entry.After = journal.Fingerprint(target.name, merged, !deleting)
 	if err := journal.Begin(&entry); err != nil {
 		return false, fmt.Errorf("start project history record: %w", err)
 	}
@@ -130,6 +162,11 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			return fmt.Errorf("record prepared project file in history: %w", err)
 		}
 		return nil
+	}
+
+	if undoID != 0 {
+		applied, keptUndoFile, err = publishUndo(root, target, merged, journal, latest, bind, &created)
+		return applied, err
 	}
 
 	mode := os.FileMode(0o644)
