@@ -66,6 +66,16 @@ func TestJSONCatalogAndValidation(t *testing.T) {
 	if !slices.Contains(list.Presets, "postgres") || !slices.IsSorted(list.Presets) {
 		t.Fatalf("unexpected catalog: %v", list.Presets)
 	}
+	response, err = callJSON(t, "preset", "list", "--details")
+	detailed := decodeResult[presetListResult](t, response, err)
+	if !slices.Equal(detailed.Presets, list.Presets) || len(detailed.Details) != len(list.Presets) {
+		t.Fatalf("unexpected embedded catalog details: %s", response.Result)
+	}
+	for i, id := range list.Presets {
+		if got := detailed.Details[i].ID; got != id {
+			t.Fatalf("embedded catalog detail %d has ID %q, want %q", i, got, id)
+		}
+	}
 
 	catalog := t.TempDir()
 	response, err = callJSON(t, "preset", "list", "--preset-dir", catalog)
