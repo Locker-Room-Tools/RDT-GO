@@ -107,3 +107,21 @@ rdt add traefik --set upstream=nginx-spa:80 --set port=8080
 docker compose up -d --wait
 curl http://127.0.0.1:8080/a/client/route
 ```
+
+## Serve a site over HTTPS with Traefik
+
+Set `host` to route requests by hostname. Set `https=true` to add an HTTPS listener for that host, and `redirect_http=true` to redirect HTTP traffic to it.
+
+```sh
+rdt add nginx-spa --set publish=false --set server_name=site.example.test
+rdt add traefik --set upstream=nginx-spa:80 --set host=site.example.test \
+  --set https=true --set redirect_http=true --set port=8080 --set https_port=8443
+docker compose up -d --wait
+curl -k --resolve site.example.test:8443:127.0.0.1 https://site.example.test:8443/a/client/route
+```
+
+With HTTPS enabled, Traefik serves its generated certificate until a certificate for the hostname is available. The example uses curl's `-k` for that local certificate.
+
+Set `acme_email` with `https=true` to obtain and renew Let's Encrypt certificates through HTTP-01. Point the domain at the deployment and make Traefik's HTTP listener reachable on public port 80. For a direct deployment, use the standard ports and `publish_public=true` to publish them on all interfaces. The `traefik-acme` volume stores certificates and account data across container restarts. [Traefik ACME setup](https://doc.traefik.io/traefik/v3.8/reference/install-configuration/tls/certificate-resolvers/acme/)
+
+To enable the dashboard, set `dashboard_host` with `https=true` and place an htpasswd file named `dashboard-users` in `config_dir` before starting Compose. The dashboard is served at `https://<dashboard_host>/dashboard/` and both it and `/api` require Basic Auth. Use a separate hostname for the dashboard if the app uses those paths. When ACME is enabled, point the dashboard hostname at Traefik as well.
