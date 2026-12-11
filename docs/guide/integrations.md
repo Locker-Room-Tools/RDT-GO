@@ -95,6 +95,7 @@ The project directory defaults to the process working directory. Add `--preset-d
 | `preset_show` | `preset` | Manifest parameter types, constraints and non-secret defaults |
 | `preset_validate` | `preset`, optional `params` | Validation and rendering in memory |
 | `add_preview` | `preset`, optional `params`, `compose_file` and `base_file` | Planned file changes and a redacted diff |
+| `stack_preview` | `bundle` YAML text, optional `compose_file` and `base_file` | Planned file changes and a redacted diff for the ordered bundle |
 | `remove_preview` | `service`, optional `compose_file` and `base_file` | Redacted removal diff, direct dependents and service presence after removal |
 | `compose_inspect` | Optional `compose_file` and `base_file` | Sorted service names and direct `depends_on` relationships |
 | `compose_diagnose` | Optional `compose_file`, `base_file` and `docker_probe` | Dependency declaration check and optional local Docker reachability check |
@@ -103,6 +104,44 @@ The project directory defaults to the process working directory. Add `--preset-d
 Pass overrides as a JSON object in `params`, for example `{"preset":"redis","params":{"port":6380,"publish":true}}`. The manifest validates field names, types and bounds. JSON parameter objects are limited to 64 KiB.
 
 Pass Compose file names relative to the configured project directory. Launch the server with the subproject directory to preview a nested Compose project. The default `compose_file` is `compose.yaml`. For an override preview, supply both `base_file` and `compose_file`. All tools are read-only. Preset validation and preview redaction follow the CLI rules. Keep actual credentials in environment variables referenced by Compose. MCP clients can log submitted tool arguments.
+
+### Preview a stack
+
+Create an empty project directory and configure `rdt-mcp` to use it with
+`--project-dir`. Call `stack_preview` with these arguments.
+
+```json
+{
+  "compose_file": "compose.yaml",
+  "bundle": "format_version: 1\npresets:\n  - id: redis\n    params: {publish: true, port: 16379}\n  - id: postgres\n    params: {port: 15432}\n"
+}
+```
+
+The result has `status: planned`. It lists `compose.yaml` as a file to create,
+with Redis before Postgres in the diff. The tool leaves the project directory
+unchanged and does not start Docker services.
+
+To reproduce the plan from the CLI, save the following as `bundle.yaml` in the
+project directory.
+
+```yaml
+format_version: 1
+presets:
+  - id: redis
+    params: {publish: true, port: 16379}
+  - id: postgres
+    params: {port: 15432}
+```
+
+```sh
+rdt --json add --bundle bundle.yaml -f compose.yaml --dry-run
+```
+
+Pass the YAML text itself in `bundle`. The tool accepts up to 64 KiB of YAML,
+and uses the same order, validation, and redaction as the CLI.
+[Bundle format and customization](bundles.md)
+
+### Inspect and clean up Compose projects
 
 For example, call `remove_preview` with `{"service":"cache","base_file":"compose.yaml","compose_file":"compose.dev.yaml"}`. The diff covers the override entry. Check `service_present` before concluding the service disappears from the supplied model. `dependents` lists services whose direct `depends_on` declarations still reference it.
 
@@ -155,7 +194,7 @@ Parameter keys come from the selected preset manifest. The Protobuf `oneof` carr
 
 | Behavior | CLI JSON | MCP | gRPC v1 |
 | --- | --- | --- | --- |
-| Read-only preview | Pass `--dry-run` to `add` or `remove`. Compose paths use the CLI working directory. | Call `add_preview` or `remove_preview` with file names relative to the configured project directory. | Call `PreviewAdd` or `PreviewRemove` with file names relative to the configured project directory. |
+| Read-only preview | Pass `--dry-run` to `add` or `remove`. Compose paths use the CLI working directory. | Call `add_preview`, `stack_preview`, or `remove_preview` with file names relative to the configured project directory. | Call `PreviewAdd` or `PreviewRemove` with file names relative to the configured project directory. |
 | Success result | The v1 envelope wraps the result. Previews include `status` and `project_dir`. | Structured content contains the result, with a matching text representation. Previews include `status` and `project_dir`. | Typed replies include the preview diff and file actions. Removal also includes scope, service presence, and dependents. |
 | Invalid preset parameter | `preset_error`, exit status 1 | Tool result with `isError` and diagnostic text | `INVALID_ARGUMENT` |
 | Project conflict, such as a missing removal entry | `project_error`, exit status 1 | Tool result with `isError` and diagnostic text | `FAILED_PRECONDITION` |

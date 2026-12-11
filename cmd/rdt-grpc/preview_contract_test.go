@@ -36,6 +36,7 @@ const (
 )
 
 type previewContractResult struct {
+	ErrorMessage   string                 `json:"-"`
 	Presets        []string               `json:"presets"`
 	Preset         string                 `json:"preset"`
 	Parameters     []preset.ParameterInfo `json:"parameters"`
@@ -50,6 +51,7 @@ type previewContractResult struct {
 
 type previewContractCase struct {
 	name, tool, preset, service, compose, base string
+	bundle                                     string
 	params                                     map[string]any
 	want                                       previewContractResult
 	diffContains                               []string
@@ -80,9 +82,16 @@ func TestPreviewContracts(t *testing.T) {
 			{name: "add", tool: "add_preview", preset: "redis", params: map[string]any{"port": int64(16379), "publish": true},
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
 				diffContains: []string{"+++ b/compose.yaml", "redis:8-alpine", "127.0.0.1:16379:6379"}},
+			{name: "stack preserves request order", tool: "stack_preview",
+				bundle:       "format_version: 1\npresets: [{id: redis}, {id: postgres}]",
+				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
+				diffContains: []string{"+++ b/compose.yaml", "+    redis:", "+    postgres:"}},
+			{name: "stack late port conflict", tool: "stack_preview",
+				bundle:   "format_version: 1\npresets: [{id: redis, params: {port: 55432, publish: true}}, {id: postgres, params: {port: 55432}}]",
+				cliError: "project_error", errorContains: "fixed published port 55432/tcp"},
 		}},
 		{name: "custom", dir: writeContractCatalog(t), cases: []previewContractCase{
-			{name: "list", tool: "preset_list", want: previewContractResult{Presets: []string{"private"}}},
+			{name: "list", tool: "preset_list", want: previewContractResult{Presets: []string{"private", "worker"}}},
 			{name: "describe", tool: "preset_show", preset: "private", want: previewContractResult{Preset: "private", Parameters: []preset.ParameterInfo{
 				{Name: "count", Type: "integer", Required: true, Min: &count, Max: &count},
 				{Name: "enabled", Type: "boolean", HasDefault: true, Default: true},
@@ -102,6 +111,13 @@ func TestPreviewContracts(t *testing.T) {
 				params:       map[string]any{"count": largeInteger, "token": inputCanary},
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.dev.yaml", Action: "update"}, {Path: "custom/config.txt", Action: "create"}}},
 				diffContains: []string{"+++ b/compose.dev.yaml", "+[redacted]", "+++ b/custom/config.txt\n@@ -0,0 +1,1 @@\n+[redacted]"}},
+			{name: "stack redacts Compose and artifacts", tool: "stack_preview", compose: "compose.dev.yaml", base: "base.yaml",
+				bundle:       "format_version: 1\npresets: [{id: private, params: {count: 9007199254740993, token: " + inputCanary + "}}, {id: worker}]",
+				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.dev.yaml", Action: "update"}, {Path: "custom/config.txt", Action: "create"}}},
+				diffContains: []string{"+++ b/compose.dev.yaml", "+[redacted]", "+++ b/custom/config.txt\n@@ -0,0 +1,1 @@\n+[redacted]"}},
+			{name: "stack invalid later preset", tool: "stack_preview",
+				bundle:   "format_version: 1\npresets: [{id: private, params: {count: 9007199254740993}}, {id: worker, params: {unknown: true}}]",
+				cliError: "preset_error", errorContains: "unknown parameter"},
 			{name: "remove from override", tool: "remove_preview", service: "cache", compose: "compose.dev.yaml", base: "base.yaml",
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.dev.yaml", Action: "update"}}, Service: "cache", Scope: "override", ServicePresent: true, Dependents: []string{"app"}},
 				diffContains: []string{"+++ b/compose.dev.yaml", "-[redacted]"}},
@@ -141,9 +157,11 @@ func TestPreviewContracts(t *testing.T) {
 					t.Run("mcp", func(t *testing.T) {
 						assertContractParity(t, cli, callContractMCP(t, mcpClient, project, fixture))
 					})
-					t.Run("grpc", func(t *testing.T) {
-						assertContractParity(t, cli, callContractGRPC(t, grpcSession, fixture))
-					})
+					if fixture.tool != "stack_preview" {
+						t.Run("grpc", func(t *testing.T) {
+							assertContractParity(t, cli, callContractGRPC(t, grpcSession, fixture))
+						})
+					}
 				})
 			}
 		})
@@ -178,6 +196,12 @@ files:
       TOKEN: {{ quote .Params.token }}
 `)
 	write(t, filepath.Join(dir, "config.tmpl"), "{{ .Params.token }}\n")
+	worker := filepath.Join(catalog, "worker")
+	if err := os.Mkdir(worker, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(worker, "preset.yaml"), "format_version: 1\nid: worker\ncompose: compose.tmpl\n")
+	write(t, filepath.Join(worker, "compose.tmpl"), "services: {worker: {image: alpine:3}}\n")
 	return catalog
 }
 
@@ -236,12 +260,15 @@ func checkContractResult(fixture previewContractCase, got previewContractResult)
 		}
 		want.Presets = got.Presets
 	}
+	remainingDiff := got.Diff
 	for _, marker := range fixture.diffContains {
-		if !strings.Contains(got.Diff, marker) {
-			return fmt.Errorf("diff is missing %q: %s", marker, got.Diff)
+		_, after, found := strings.Cut(remainingDiff, marker)
+		if !found {
+			return fmt.Errorf("diff is missing expected content in order %q: %s", marker, got.Diff)
 		}
+		remainingDiff = after
 	}
-	got.Diff = ""
+	got.Diff, got.ErrorMessage = "", ""
 	if !reflect.DeepEqual(got, want) {
 		return fmt.Errorf("got %+v, want %+v", got, want)
 	}
@@ -311,6 +338,10 @@ func callContractCLI(t *testing.T, binary, project, catalog string, fixture prev
 		args = append(args, "preset", "validate", fixture.preset)
 	case "add_preview":
 		args = append(args, "add", fixture.preset, "--dry-run")
+	case "stack_preview":
+		bundle := filepath.Join(t.TempDir(), "bundle.yaml")
+		write(t, bundle, fixture.bundle)
+		args = append(args, "add", "--bundle", bundle, "--dry-run")
 	case "remove_preview":
 		args = append(args, "remove", fixture.service, "--dry-run")
 	}
@@ -319,7 +350,7 @@ func callContractCLI(t *testing.T, binary, project, catalog string, fixture prev
 	}
 	if fixture.compose != "" {
 		args = append(args, "-f", filepath.Join(project, fixture.compose))
-	} else if fixture.tool == "add_preview" {
+	} else if fixture.tool == "add_preview" || fixture.tool == "stack_preview" {
 		args = append(args, "-f", filepath.Join(project, "compose.yaml"))
 	}
 	if fixture.base != "" {
@@ -359,6 +390,9 @@ func callContractCLI(t *testing.T, binary, project, catalog string, fixture prev
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 || output.OK || output.Error == nil ||
 			output.Error.Code != fixture.cliError || !strings.Contains(output.Error.Message, fixture.errorContains) {
 			t.Fatalf("expected %s, got %s (%v)", fixture.cliError, data, err)
+		}
+		if fixture.tool == "stack_preview" {
+			return previewContractResult{ErrorMessage: output.Error.Message}
 		}
 		return previewContractResult{}
 	}
@@ -400,7 +434,7 @@ func contractMCPClient(t *testing.T, binary, project, catalog string, stderr io.
 func callContractMCP(t *testing.T, session *mcp.ClientSession, project string, fixture previewContractCase) previewContractResult {
 	t.Helper()
 	args := make(map[string]any)
-	for key, value := range map[string]string{"preset": fixture.preset, "service": fixture.service, "compose_file": fixture.compose, "base_file": fixture.base} {
+	for key, value := range map[string]string{"preset": fixture.preset, "service": fixture.service, "compose_file": fixture.compose, "base_file": fixture.base, "bundle": fixture.bundle} {
 		if value != "" {
 			args[key] = value
 		}
@@ -418,8 +452,15 @@ func callContractMCP(t *testing.T, session *mcp.ClientSession, project string, f
 	data := marshalContractJSON(t, result)
 	requireContractRedaction(t, data)
 	if fixture.errorContains != "" {
-		if !result.IsError || !bytes.Contains(data, []byte(fixture.errorContains)) {
+		if !result.IsError || len(result.Content) == 0 || !bytes.Contains(data, []byte(fixture.errorContains)) {
 			t.Fatalf("expected MCP tool error containing %q, got %s", fixture.errorContains, data)
+		}
+		if fixture.tool == "stack_preview" {
+			message, ok := result.Content[0].(*mcp.TextContent)
+			if !ok {
+				t.Fatalf("expected MCP tool error text, got %s", data)
+			}
+			return previewContractResult{ErrorMessage: message.Text}
 		}
 		return previewContractResult{}
 	}
@@ -467,7 +508,7 @@ func decodeContractJSON(t *testing.T, data []byte, project string, fixture previ
 	if err := decoder.Decode(&output); err != nil {
 		t.Fatal(err)
 	}
-	if fixture.tool == "add_preview" || fixture.tool == "remove_preview" {
+	if fixture.tool == "add_preview" || fixture.tool == "remove_preview" || fixture.tool == "stack_preview" {
 		if output.Status != "planned" || output.ProjectDir != filepath.ToSlash(project) {
 			t.Fatalf("expected a plan for %s, got %q for %q", project, output.Status, output.ProjectDir)
 		}

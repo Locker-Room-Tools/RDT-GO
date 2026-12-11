@@ -66,6 +66,7 @@ services:
 `
 	fixtures := map[string]string{
 		"base.yaml": base, "compose.dev.yaml": override,
+		"bundle.yaml":     "format_version: 1\npresets: [{id: private, params: {count: 9007199254740993}}]\n",
 		"compose.yaml":    "services: {app: {depends_on: {missing: {condition: service_started}}}}\n",
 		"unsafe.yaml":     "include: [{path: ../" + token + ".yaml}]\n",
 		"malformed.yaml":  "services: [\n" + token,
@@ -137,8 +138,8 @@ services:
 	}()
 
 	list, err := session.ListTools(ctx, nil)
-	if err != nil || len(list.Tools) != 8 {
-		t.Fatalf("expected eight MCP tools, got %v, %v", list, err)
+	if err != nil || len(list.Tools) != 9 {
+		t.Fatalf("expected nine MCP tools, got %v, %v", list, err)
 	}
 	for _, tool := range list.Tools {
 		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint ||
@@ -152,6 +153,7 @@ services:
 	}
 
 	const params = `"preset":"private","params":{"count":9007199254740993}`
+	const bundle = `"bundle":"format_version: 1\npresets: [{id: private, params: {count: 9007199254740993}}]"`
 	for _, test := range []struct {
 		name, tool, args, contains string
 		isError                    bool
@@ -165,6 +167,13 @@ services:
 		{name: "wrong type", tool: "preset_validate", args: `{"preset":"private","params":{"count":"9007199254740993"}}`, contains: "must be an integer", isError: true},
 		{name: "duplicate keys", tool: "preset_validate", args: `{"preset":"private","params":{"count":1,"count":9007199254740993}}`, contains: "duplicate parameter name", isError: true},
 		{name: "unknown parameter", tool: "preset_validate", args: `{"preset":"private","params":{"` + token + `":false}}`, contains: "unknown parameter", isError: true},
+		{name: "stack plan", tool: "stack_preview", args: "{" + bundle + `,"base_file":"base.yaml","compose_file":"compose.dev.yaml"}`, contains: "custom/config.txt", alsoContains: []string{"[redacted]"}},
+		{name: "stack outside project", tool: "stack_preview", args: "{" + bundle + `,"compose_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
+		{name: "stack outside base", tool: "stack_preview", args: "{" + bundle + `,"compose_file":"override.yaml","base_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
+		{name: "stack rejects apply", tool: "stack_preview", args: "{" + bundle + `,"apply":true}`, contains: "invalid or unknown tool arguments", isError: true},
+		{name: "stack rejects launch", tool: "stack_preview", args: "{" + bundle + `,"launch":true}`, contains: "invalid or unknown tool arguments", isError: true},
+		{name: "stack treats path as YAML", tool: "stack_preview", args: `{"bundle":"bundle.yaml"}`, contains: "invalid bundle", isError: true},
+		{name: "stack too large", tool: "stack_preview", args: `{"bundle":"` + strings.Repeat("x", 64*1024+1) + `"}`, contains: "bundle exceeds 64 KiB", isError: true},
 		{name: "unknown tool argument", tool: "add_preview", args: "{" + params + `,"apply":true}`, contains: "invalid or unknown tool arguments", isError: true},
 		{name: "outside project", tool: "add_preview", args: "{" + params + `,"compose_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
 		{name: "outside base", tool: "add_preview", args: "{" + params + `,"compose_file":"override.yaml","base_file":"../outside.yaml"}`, contains: "in the configured project directory", isError: true},
@@ -264,6 +273,7 @@ services:
 		}
 		for name, args := range map[string]string{
 			"add_preview":      "{" + params + `,"compose_file":"linked.yaml"}`,
+			"stack_preview":    "{" + bundle + `,"compose_file":"linked.yaml"}`,
 			"remove_preview":   `{"service":"cache","compose_file":"linked.yaml"}`,
 			"compose_inspect":  `{"compose_file":"linked.yaml"}`,
 			"compose_diagnose": `{"compose_file":"linked.yaml","docker_probe":true}`,
