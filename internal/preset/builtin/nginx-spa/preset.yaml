@@ -20,6 +20,8 @@ parameters:
   config_dir:
     type: string
     default: "nginx-spa"
+  server_name:
+    type: string
 files:
   page:
     source: index.html.tmpl

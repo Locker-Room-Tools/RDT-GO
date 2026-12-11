@@ -26,6 +26,7 @@ var builtin embed.FS
 
 var presetID = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 var templateKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var hostnameLabel = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 
 type Result struct {
 	Compose    []byte
@@ -59,6 +60,7 @@ type parameter struct {
 type fileTemplate struct {
 	Source string `yaml:"source"`
 	Path   string `yaml:"path"`
+	When   string `yaml:"when"`
 }
 
 type templateData struct {
@@ -184,7 +186,22 @@ func render(source fs.FS, config manifest, overrides map[string]any) (Result, er
 			return Result{}, errors.New("invalid file name in preset.yaml")
 		}
 
-		output, err := execute(config.Files[key].Path, pathValues)
+		file := config.Files[key]
+		if file.When != "" {
+			condition, err := execute(file.When, pathValues)
+			if err != nil {
+				return Result{}, fmt.Errorf("cannot render preset.yaml files.%s.when: %w", key, err)
+			}
+			switch strings.TrimSpace(string(condition)) {
+			case "false":
+				continue
+			case "true":
+			default:
+				return Result{}, fmt.Errorf("preset.yaml files.%s.when must render true or false", key)
+			}
+		}
+
+		output, err := execute(file.Path, pathValues)
 		if err != nil {
 			return Result{}, fmt.Errorf("cannot render output path in preset.yaml files.%s.path: %w", key, err)
 		}
@@ -199,23 +216,26 @@ func render(source fs.FS, config manifest, overrides map[string]any) (Result, er
 
 		paths[name] = true
 		values.Files[key] = "./" + name
-		result.Files = append(result.Files, File{Path: name})
 	}
 
-	for _, file := range result.Files {
-		for dir := path.Dir(file.Path); dir != "."; dir = path.Dir(dir) {
+	for name := range paths {
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
 			if paths[dir] {
 				return Result{}, errors.New("a file output path contains another file output path")
 			}
 		}
 	}
 
-	for i, key := range fileKeys {
+	for _, key := range fileKeys {
+		mountPath, enabled := values.Files[key]
+		if !enabled {
+			continue
+		}
 		content, err := renderFile(source, config.Files[key].Source, values)
 		if err != nil {
 			return Result{}, fmt.Errorf("file %q: %w", key, err)
 		}
-		result.Files[i].Data = content
+		result.Files = append(result.Files, File{Path: strings.TrimPrefix(mountPath, "./"), Data: content})
 	}
 
 	compose, err := renderFile(source, config.Compose, values)
@@ -402,6 +422,19 @@ func renderFile(source fs.FS, name string, values templateData) ([]byte, error) 
 	return rendered, nil
 }
 
+func validHostname(name string) bool {
+	name = strings.TrimSuffix(name, ".")
+	if len(name) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(name, ".") {
+		if !hostnameLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
 const templateName = "preset"
 
 func execute(source string, values templateData) ([]byte, error) {
@@ -413,11 +446,21 @@ func execute(source string, values templateData) ([]byte, error) {
 		"dir": func(name string) string {
 			return "./" + path.Dir(name)
 		},
+		"hostname": func(name string) (string, error) {
+			host, ok := values.Params[name].(string)
+			if !ok {
+				return "", errors.New("hostname needs a string parameter")
+			}
+			if !validHostname(host) {
+				return "", rejectedParameter{name: name, reason: "must be an ASCII hostname"}
+			}
+			return host, nil
+		},
 		"rejectParam": func(name string) (string, error) {
 			if _, ok := values.Params[name]; !ok {
 				return "", errors.New("unknown parameter")
 			}
-			return "", rejectedParameter(name)
+			return "", rejectedParameter{name: name, reason: "conflicts with the selected preset settings"}
 		},
 	}
 
@@ -433,10 +476,13 @@ func execute(source string, values templateData) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-type rejectedParameter string
+type rejectedParameter struct {
+	name   string
+	reason string
+}
 
-func (name rejectedParameter) Error() string {
-	return fmt.Sprintf("parameter %q conflicts with the selected preset settings", string(name))
+func (e rejectedParameter) Error() string {
+	return fmt.Sprintf("parameter %q %s", e.name, e.reason)
 }
 
 func safeTemplateError(message string, err error) error {

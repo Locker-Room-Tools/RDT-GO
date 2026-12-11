@@ -41,6 +41,8 @@ Integer declarations can set inclusive `min` and `max` limits, for example `port
 
 Templates use Go `text/template` with `.Params.<key>` and the `quote` helper for string values in YAML. A template can use `rejectParam "parameter_name"` to reject a combination of settings and report the declared parameter name. The rendered Compose fragment defines exactly one service and can also declare volumes, networks, configs, and secrets. Each item in `files` has a template `source` and a project-relative `path`. Use `.Files.<key>` for the path in Compose, including the `./` prefix needed for bind mounts. Apply `dir` to a file path to mount its parent directory. Output path templates receive only non-secret parameters. Preset templates receive no environment variables.
 
+A file can declare a `when` template that renders `true` or `false` using non-secret parameters. Use `index .Files "key"` to check for a conditional file in the Compose template. The `hostname "parameter_name"` helper validates a string parameter as a single ASCII hostname and returns it for use in server configuration.
+
 Dry-run shows the file changes and redacts existing text on changed lines. When a preset uses a secret parameter, dry-run redacts its generated content too. Use Compose environment references for credentials when possible. A literal secret supplied with `--set` is part of the command invocation and can be visible in shell history or the process list.
 
 Rendering errors identify the source file or the `files.<key>.path` field in the manifest. When available, the line number is relative to that template. Diagnostics omit template expressions and parameter values.

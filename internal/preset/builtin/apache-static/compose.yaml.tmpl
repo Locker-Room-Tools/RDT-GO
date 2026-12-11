@@ -1,9 +1,16 @@
+{{- $config := index .Files "config" -}}
 services:
   apache-static:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
+    {{- end }}
+    {{- if $config }}
+    command:
+      - httpd-foreground
+      - -c
+      - Include /usr/local/apache2/conf/extra/rdt.conf
     {{- end }}
     volumes:
       - type: bind
@@ -12,3 +19,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    {{- if $config }}
+      - type: bind
+        source: {{ $config | quote }}
+        target: /usr/local/apache2/conf/extra/rdt.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    {{- end }}
