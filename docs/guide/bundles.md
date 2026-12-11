@@ -45,6 +45,9 @@ and can be up to 64 KiB.
 
 Published port overrides change the port on your host. Services on the
 Compose network continue to use their internal port and service name.
+Use `rdt add --bundle bundle.yaml --auto-port --dry-run` to preview replacements
+for conflicting default ports on supported presets. An explicit `params.port`
+is preserved, and a known conflict for it fails the plan.
 
 ## Environment variables and validation
 
