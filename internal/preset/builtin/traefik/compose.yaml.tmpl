@@ -1,13 +1,47 @@
+{{- if not .Params.https -}}
+  {{- if .Params.redirect_http }}{{ rejectParam "redirect_http" }}{{ end -}}
+  {{- if .Params.acme_email }}{{ rejectParam "acme_email" }}{{ end -}}
+  {{- if .Params.dashboard_host }}{{ rejectParam "dashboard_host" }}{{ end -}}
+{{- end -}}
+{{- if and .Params.publish .Params.https (eq .Params.port .Params.https_port) -}}
+  {{- rejectParam "https_port" -}}
+{{- end -}}
+{{- $bind := "127.0.0.1:" -}}
+{{- if .Params.publish_public -}}
+  {{- $bind = "" -}}
+{{- end -}}
 services:
   traefik:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:
-      - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
+      - {{ printf "%s%d:80" $bind .Params.port | quote }}
+      {{- if .Params.https }}
+      - {{ printf "%s%d:443" $bind .Params.https_port | quote }}
+      {{- end }}
     {{- end }}
     command:
       - --entrypoints.web.address=:80
       - --providers.file.filename=/etc/traefik/routes.yaml
+      {{- if .Params.https }}
+      - --entrypoints.websecure.address=:443
+      {{- end }}
+      {{- if .Params.redirect_http }}
+      {{- if .Params.publish }}
+      - {{ printf "--entrypoints.web.http.redirections.entrypoint.to=:%d" .Params.https_port | quote }}
+      {{- else }}
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      {{- end }}
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      {{- end }}
+      {{- if .Params.acme_email }}
+      - {{ printf "--certificatesresolvers.letsencrypt.acme.email=%s" .Params.acme_email | quote }}
+      - --certificatesresolvers.letsencrypt.acme.storage=/var/lib/traefik/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
+      {{- end }}
+      {{- if .Params.dashboard_host }}
+      - --api.dashboard=true
+      {{- end }}
     volumes:
       - type: bind
         source: {{ .Files.routes | quote }}
@@ -15,3 +49,17 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      {{- if .Params.dashboard_host }}
+      - type: bind
+        source: {{ printf "%s/dashboard-users" (.Files.routes | dir) | quote }}
+        target: /etc/traefik/dashboard-users
+        read_only: true
+        bind:
+          create_host_path: false
+      {{- end }}
+      {{- if .Params.acme_email }}
+      - traefik-acme:/var/lib/traefik
+
+volumes:
+  traefik-acme: {}
+{{- end }}

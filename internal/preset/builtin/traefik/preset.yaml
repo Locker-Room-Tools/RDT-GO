@@ -20,6 +20,26 @@ parameters:
   config_dir:
     type: string
     default: "traefik"
+  host:
+    type: string
+  https:
+    type: boolean
+    default: false
+  https_port:
+    type: integer
+    min: 1
+    max: 65535
+    default: 443
+  redirect_http:
+    type: boolean
+    default: false
+  acme_email:
+    type: string
+  dashboard_host:
+    type: string
+  publish_public:
+    type: boolean
+    default: false
 files:
   routes:
     source: routes.yaml.tmpl

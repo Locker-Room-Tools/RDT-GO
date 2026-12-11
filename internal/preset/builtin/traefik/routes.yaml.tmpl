@@ -1,9 +1,36 @@
+{{- $hostRule := "" -}}
+{{- if or .Params.host .Params.https -}}
+  {{- $hostRule = printf "Host(%q)" (hostname "host") -}}
+{{- end -}}
 http:
   routers:
     app:
+      {{- if $hostRule }}
+      rule: {{ $hostRule | quote }}
+      {{- else }}
       rule: PathPrefix(`/`)
+      {{- end }}
       entryPoints: [web]
       service: app
+    {{- if .Params.https }}
+    app-https:
+      rule: {{ $hostRule | quote }}
+      entryPoints: [websecure]
+      service: app
+      tls: {{ if .Params.acme_email }}{certResolver: letsencrypt}{{ else }}{}{{ end }}
+    {{- end }}
+    {{- if .Params.dashboard_host }}
+    dashboard:
+      rule: {{ printf "Host(%q) && (PathPrefix(%q) || PathPrefix(%q))" (hostname "dashboard_host") "/api" "/dashboard" | quote }}
+      entryPoints: [websecure]
+      middlewares: [dashboard-auth]
+      service: api@internal
+      tls: {{ if .Params.acme_email }}{certResolver: letsencrypt}{{ else }}{}{{ end }}
+  middlewares:
+    dashboard-auth:
+      basicAuth:
+        usersFile: /etc/traefik/dashboard-users
+    {{- end }}
   services:
     app:
       loadBalancer:
