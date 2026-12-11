@@ -1,0 +1,56 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"io"
+	"os"
+
+	"rdt/internal/add"
+)
+
+func runBundle(args []string, jsonMode bool) (commandResult, error) {
+	flags := flag.NewFlagSet("add --bundle", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var path string
+	flags.Func("bundle", "read a YAML bundle", func(value string) error {
+		if path != "" || value == "" {
+			return errors.New("expected one bundle path")
+		}
+		path = value
+		return nil
+	})
+	presetDir := flags.String("preset-dir", "", "local preset catalog")
+	paths := add.ComposeFiles{Output: defaultComposePath}
+	flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
+	flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
+	dryRun := flags.Bool("dry-run", false, "show the proposed diff")
+	showLaunchCommand := flags.Bool("show-launch-command", false, "print Docker Compose startup commands after applying")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return helpResult{usage}, nil
+		}
+		return nil, invalidArguments("invalid bundle flags. " + usage)
+	}
+	if path == "" || flags.NArg() != 0 {
+		return nil, invalidArguments("--bundle requires a file and cannot be combined with preset names")
+	}
+	if err := validateComposeFlags(flags, &paths); err != nil {
+		return nil, err
+	}
+
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, invalidArguments("open bundle: " + err.Error())
+	}
+	defer file.Close()
+	requests, err := add.ParseBundle(file)
+	if err != nil {
+		return nil, invalidArguments(err.Error())
+	}
+	change, err := add.RunBundle(paths, *presetDir, requests, *dryRun)
+	if *showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {
+		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil
+	}
+	return mutationResult(change, err)
+}

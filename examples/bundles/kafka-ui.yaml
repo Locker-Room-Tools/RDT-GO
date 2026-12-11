@@ -1,0 +1,8 @@
+format_version: 1
+presets:
+  - id: kafka
+    params:
+      internal_port: 19092
+  - id: kafka-ui
+    params:
+      bootstrap_servers: kafka:19092
