@@ -48,6 +48,13 @@ func (r undoResult) writeText(out io.Writer) error {
 		_, err := io.WriteString(out, r.Diff)
 		return err
 	}
-	_, err := fmt.Fprintf(out, "Undid history entry %d for %q.\n", r.OperationID, r.Files[0].Path)
-	return err
+	if _, err := fmt.Fprintf(out, "Undid history entry %d for %q.\n", r.OperationID, r.Files[0].Path); err != nil {
+		return err
+	}
+	for _, file := range r.Files[1:] {
+		if _, err := fmt.Fprintf(out, "Removed companion %q.\n", file.Path); err != nil {
+			return err
+		}
+	}
+	return nil
 }

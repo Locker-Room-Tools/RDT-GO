@@ -112,6 +112,14 @@ func recoverHistory(root *os.Root, journal *history.Journal) error {
 			continue
 		}
 		status := history.Interrupted
+		if entry.Operation == history.Undo && entry.Companions != nil {
+			// A compound undo may have moved only some files. Keep every staged
+			// path for manual recovery even if the primary Compose file matches.
+			if err := journal.Finish(entry.ID, status); err != nil {
+				return err
+			}
+			continue
+		}
 		current, err := readCompose(root, entry.Target)
 		if err == nil && current.info == nil && entry.Operation == history.Undo && len(entry.After) == 0 {
 			// A completed deletion moves the authenticated file into the private lock directory.
@@ -126,7 +134,8 @@ func recoverHistory(root *os.Root, journal *history.Journal) error {
 			if err != nil {
 				return fmt.Errorf("verify history target for entry %d: %w", entry.ID, err)
 			}
-			if matches {
+			_, companionErr := readUndoCompanions(root, journal, entry)
+			if matches && companionErr == nil {
 				status = history.Committed
 			}
 		}
@@ -159,7 +168,7 @@ func publicationMatches(root *os.Root, journal *history.Journal, entry history.E
 
 func historyEntry(operation history.Operation, target composeSnapshot, files int, edits []composeEdit) history.Entry {
 	entry := history.Entry{Operation: operation, Target: target.name, FileCount: files}
-	if (operation != history.Add && operation != history.Batch) || files != 1 {
+	if operation != history.Add && operation != history.Batch {
 		return entry
 	}
 	if target.info == nil {
