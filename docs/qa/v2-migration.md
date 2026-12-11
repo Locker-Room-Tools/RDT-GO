@@ -38,7 +38,15 @@ For scripts, keep preset IDs together before flags. Batch IDs use defaults, and 
 
 ## Archive checks
 
-We ran `sh scripts/package-release.sh v2.0.0 "$output"` with a fresh output path and verified all six SHA-256 checksums. Each archive included the three executables for its target architecture, release notes, the v1 Protobuf file, the license and third-party notices including SQLite.
+The packaged candidate used the code from [474a433](https://github.com/Locker-Room-Tools/RDT-GO/commit/474a4332a7f63c46a812130f284e1ac8ebb503f4) with the v2.0.0 release notes. We verified all six SHA-256 checksums. Each archive included the three executables for its target architecture, release notes, the v1 Protobuf file, the license and third-party notices including SQLite.
+
+To repeat the packaging check from a checkout containing the notes, run the following on macOS.
+
+```sh
+output="$(mktemp -d)/v2.0.0"
+sh scripts/package-release.sh v2.0.0 "$output"
+(cd "$output" && shasum -a 256 -c SHA256SUMS)
+```
 
 | Archive | Runtime checks |
 | --- | --- |
