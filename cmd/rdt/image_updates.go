@@ -18,13 +18,7 @@ func runComposeImageUpdates(args []string) (commandResult, error) {
 	flags := flag.NewFlagSet("compose image-updates", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	var file string
-	flags.Func("f", "local Compose file", func(path string) error {
-		if file != "" || path == "" || strings.ContainsFunc(path, func(r rune) bool { return !unicode.IsPrint(r) }) {
-			return errors.New("expected one printable, non-empty Compose file path")
-		}
-		file = path
-		return nil
-	})
+	composeImageFileFlag(flags, &file)
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return helpResult{usage}, nil
@@ -48,6 +42,16 @@ func runComposeImageUpdates(args []string) (commandResult, error) {
 		result.Images = append(result.Images, row)
 	}
 	return result, nil
+}
+
+func composeImageFileFlag(flags *flag.FlagSet, file *string) {
+	flags.Func("f", "local Compose file", func(path string) error {
+		if *file != "" || path == "" || strings.ContainsFunc(path, func(r rune) bool { return !unicode.IsPrint(r) }) {
+			return errors.New("expected one printable, non-empty Compose file path")
+		}
+		*file = path
+		return nil
+	})
 }
 
 func imageOverridePreview(file string, update add.ImageUpdate, powerShell bool) string {
