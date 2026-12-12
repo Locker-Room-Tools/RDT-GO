@@ -96,6 +96,17 @@ func TestPreviewContracts(t *testing.T) {
 			{name: "stack selects profile", tool: "stack_preview", bundle: profiled, profile: "demo",
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
 				diffContains: []string{"127.0.0.1:25432:5432"}},
+			{name: "stack resolves a forward reference using the selected internal listener", tool: "stack_preview",
+				bundle: `format_version: 2
+presets:
+  - {id: kafka-ui, name: viewer, references: {bootstrap_servers: events}}
+  - {id: kafka, name: events}
+profiles:
+  local:
+    events: {internal_port: 19092, publish: true, port: 29092}
+`, profile: "local",
+				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
+				diffContains: []string{`KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "events:19092"`, "condition: service_healthy", "127.0.0.1:29092:9094"}},
 			{name: "stack rejects unknown profile", tool: "stack_preview", bundle: profiled, profile: "unknown",
 				cliError: "invalid_arguments", grpcError: codes.InvalidArgument, errorContains: "unknown bundle profile"},
 			{name: "stack rejects profile on version one", tool: "stack_preview", bundle: bundle, profile: "demo",

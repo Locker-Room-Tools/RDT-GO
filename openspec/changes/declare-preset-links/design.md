@@ -1,6 +1,6 @@
 ## Context
 
-**Proposal for 2.11.0.** The supported inputs and outputs below use 2.10.1 as the baseline. The manifest excerpts and CLI display are proposed changes.
+**Target release 2.11.0.** The supported inputs and outputs below use 2.10.1 as the baseline.
 
 In the shipped [events example](../../../examples/bundles/events.yaml), the only connection the author needs to choose is the broker instance.
 
@@ -19,16 +19,16 @@ profiles:
 
 The example above omits unrelated services and overrides. The generated UI connects to `events:9092` by default and `events:19092` with `--profile local`. The published port `29092` is for the host. A saved stack keeps `events` as the target so switching profiles can recompute the address.
 
-The proposed `rdt preset show kafka-ui` output adds a section below the existing parameter table.
+The `rdt preset show kafka-ui` output adds a section below the existing parameter table.
 
 ```text
 Named instances (bundle v2)
   Required reference   references.bootstrap_servers
-  Accepts              kafka
-  Address              <instance>:<internal_port>
+  PROVIDER             INTERNAL ADDRESS
+  kafka                <instance>:<internal_port>
 ```
 
-With two brokers, an omitted reference should produce an actionable error such as `bundle instance "ui" — references.bootstrap_servers must select a named kafka instance. Choose "east" or "west".` If no broker exists, name the accepted preset ID. Never add a service or choose a target during generation.
+With two brokers, an omitted reference should produce an actionable error such as `bundle instance "ui": references.bootstrap_servers must select a named kafka instance. Compatible instances: east, west` If no broker exists, name the accepted preset ID. Never add a service or choose a target during generation.
 
 ## Decisions
 
@@ -79,7 +79,7 @@ Use a closed set of address formats. A provider exposes one internal port to the
 | grafana | data | prometheus_url | yes | prometheus | 9090 | http_url |
 | kafka-ui | none | bootstrap_servers | yes | kafka | internal_port (default 9092) | host_port |
 
-All six provider presets use `storage: data`. Redis, Valkey and RabbitMQ declare only `storage: data`. The table is a migration checklist. Production code will read the manifests.
+All six provider presets use `storage: data`. Redis, Valkey and RabbitMQ declare only `storage: data`. The table is a migration checklist. Production code reads the manifests.
 
 ### Check the catalog before resolving a stack
 
