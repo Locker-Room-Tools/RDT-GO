@@ -1,0 +1,14 @@
+format_version: 2
+presets:
+  - id: postgres
+    name: orders-db
+    params:
+      port: 15432
+  - id: postgres
+    name: reports-db
+    params:
+      port: 15433
+  - id: pgadmin
+    name: reports-admin
+    references:
+      db_host: reports-db

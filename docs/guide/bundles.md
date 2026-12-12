@@ -49,6 +49,56 @@ Use `rdt add --bundle bundle.yaml --auto-port --dry-run` to preview replacements
 for conflicting default ports on supported presets. An explicit `params.port`
 is preserved, and a known conflict for it fails the plan.
 
+## Use named instances
+
+Use `format_version: 2` to run multiple instances of a supported built-in
+preset. Every entry needs a unique `name`, which becomes its Compose service
+name and network hostname. Use a lowercase ASCII letter first, followed by
+lowercase ASCII letters, digits or hyphens, with a letter or digit last and a
+maximum of 63 characters. The supported presets are `postgres`, `pgadmin`,
+`prometheus`, and `grafana`. Keep using format version 1 for other presets
+and local catalogs.
+
+```yaml
+format_version: 2
+presets:
+  - id: postgres
+    name: orders-db
+    params: {port: 15432}
+  - id: postgres
+    name: reports-db
+    params: {port: 15433}
+  - id: pgadmin
+    name: reports-admin
+    references: {db_host: reports-db}
+```
+
+Use `references.db_host` to connect a named pgAdmin instance to a PostgreSQL
+instance in the same bundle. Omit the reference to start pgAdmin without a
+preconfigured server. Set pgAdmin's `params.db_user` if the PostgreSQL instance
+uses a username other than `postgres`. `references.prometheus_url` is required for named
+Grafana and selects a named Prometheus instance. References use the exact
+instance name. They configure the internal address and wait for the provider's
+healthcheck. Set host publications separately with `params.port`, `params.publish`,
+or `--auto-port`. The provider's internal port is fixed by its preset.
+
+Each instance gets a project-scoped `<name>-data` volume. Generated files live
+under `<config_dir>/<name>/`. Host environment variable names start with `RDT_`
+and the uppercased instance name with underscores in place of hyphens. For
+example, `reports-db` reads `RDT_REPORTS_DB_POSTGRES_USER`,
+`RDT_REPORTS_DB_POSTGRES_PASSWORD`, and `RDT_REPORTS_DB_POSTGRES_DB`. The
+environment variables inside the container retain the names expected by the
+image.
+
+Validate the file with `rdt bundle validate bundle.yaml`, and preview it with
+`rdt add --bundle bundle.yaml -f compose.yaml --dry-run`. After applying, use
+`rdt compose env -f compose.yaml` to list the required variables, then supply
+their values in your environment or a local, untracked `.env` file. Named
+instances check the selected Compose files for existing environment references,
+aliases on the default network, and volume names that could refer to the same
+storage. These checks use the Compose files as written, so existing aliases
+and explicit volume names must be literal values.
+
 ## Validate a bundle in CI
 
 ```sh

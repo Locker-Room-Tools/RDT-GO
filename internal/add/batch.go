@@ -13,10 +13,13 @@ import (
 )
 
 // PresetRequest holds a preset and its own parameter overrides.
+// Name and References select instance identity and dependencies in version 2 bundles.
 type PresetRequest struct {
-	ID        string
-	Overrides map[string]any
-	AutoPort  bool
+	ID         string
+	Name       string
+	Overrides  map[string]any
+	References map[string]string
+	AutoPort   bool
 }
 
 // RunBatch plans or applies ordered preset requests as one project update.
@@ -60,18 +63,28 @@ type batchPlan struct {
 
 func (project composeProject) planBatch(presetDir string, requests []PresetRequest, options Options, checkReferences bool) (batchPlan, error) {
 	var plan batchPlan
+	bindings, err := resolveInstanceBindings(requests)
+	if err != nil {
+		return batchPlan{}, &Failure{Kind: InputFailure, Err: err}
+	}
 	combined := &yaml.Node{Kind: yaml.MappingNode}
 	sections := make(map[string]*yaml.Node)
 	aliases := batchAliasBudget{nodes: 10_000, bytes: 1 << 20}
+	var instances instanceResources
 	for _, request := range requests {
-		loaded, err := preset.Load(request.ID, presetDir)
+		loaded, err := loadBatchPreset(request, presetDir)
 		if err != nil {
 			return batchPlan{}, &Failure{Kind: PresetFailure, Err: err}
 		}
-		result, err := loaded.Render(request.Overrides)
+		binding := bindings[request.Name]
+		overrides := request.Overrides
+		if bindings != nil {
+			overrides = binding.overrides
+		}
+		result, err := loaded.Render(overrides)
 		guidance := loaded.PostAdd()
 		if err == nil && request.AutoPort && options.portPlan != nil {
-			result, err = options.portPlan.selectPort(loaded, request.Overrides, result, true, nil)
+			result, err = options.portPlan.selectPort(loaded, overrides, result, true, nil)
 		}
 		loaded.Close()
 		if err != nil {
@@ -85,6 +98,11 @@ func (project composeProject) planBatch(presetDir string, requests []PresetReque
 		incoming, err = aliases.expand(incoming)
 		if err != nil {
 			return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
+		}
+		if bindings != nil {
+			if err := instances.record(request.Name, binding.dependency, incoming); err != nil {
+				return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
+			}
 		}
 		if options.portPlan != nil {
 			var model map[string]any
@@ -118,7 +136,12 @@ func (project composeProject) planBatch(presetDir string, requests []PresetReque
 	if err != nil {
 		return batchPlan{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, plan.secret)}
 	}
-	if checkReferences {
+	if bindings != nil {
+		if err := instances.checkProject(project); err != nil {
+			return batchPlan{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, plan.secret)}
+		}
+	}
+	if checkReferences || bindings != nil {
 		if err := project.checkBundleReferences(merged); err != nil {
 			return batchPlan{}, &Failure{Kind: ProjectFailure, Err: safeComposeError(err, plan.secret)}
 		}
@@ -132,6 +155,13 @@ func (project composeProject) planBatch(presetDir string, requests []PresetReque
 
 	plan.merged, plan.edits = merged, edits
 	return plan, nil
+}
+
+func loadBatchPreset(request PresetRequest, dir string) (*preset.Loaded, error) {
+	if request.Name != "" {
+		return preset.LoadInstance(request.ID, dir, request.Name)
+	}
+	return preset.Load(request.ID, dir)
 }
 
 func appendBatchFragment(combined *yaml.Node, sections map[string]*yaml.Node, incoming *yaml.Node) error {

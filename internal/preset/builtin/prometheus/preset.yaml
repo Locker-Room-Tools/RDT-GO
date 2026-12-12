@@ -20,4 +20,4 @@ parameters:
 files:
   config:
     source: prometheus.yml.tmpl
-    path: '{{ .Params.config_dir }}/prometheus.yml'
+    path: '{{ .Params.config_dir }}/{{ if .Instance }}{{ .Instance }}/{{ end }}prometheus.yml'

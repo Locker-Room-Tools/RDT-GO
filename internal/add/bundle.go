@@ -8,11 +8,13 @@ import (
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v3"
+
+	"rdt/internal/preset"
 )
 
 const maxBundleBytes = 64 * 1024
 
-// ParseBundle reads a version 1 YAML bundle without opening files or resolving environment variables.
+// ParseBundle reads a version 1 or 2 YAML bundle without opening files or resolving environment variables.
 func ParseBundle(input io.Reader) ([]PresetRequest, error) {
 	data, err := io.ReadAll(io.LimitReader(input, maxBundleBytes+1))
 	if err != nil {
@@ -46,8 +48,8 @@ func ParseBundle(input io.Reader) ([]PresetRequest, error) {
 		return nil, err
 	}
 	var number int64
-	if version == nil || version.Tag != "!!int" || version.Decode(&number) != nil || number != 1 {
-		return nil, errors.New("bundle format_version must be 1")
+	if version == nil || version.Tag != "!!int" || version.Decode(&number) != nil || (number != 1 && number != 2) {
+		return nil, errors.New("bundle format_version must be 1 or 2")
 	}
 	if entries == nil || entries.Tag != "!!seq" || len(entries.Content) == 0 {
 		return nil, errors.New("bundle presets must be a non-empty list")
@@ -56,31 +58,58 @@ func ParseBundle(input io.Reader) ([]PresetRequest, error) {
 	requests := make([]PresetRequest, 0, len(entries.Content))
 	seen := make(map[string]bool)
 	for index, item := range entries.Content {
-		request, err := bundleRequest(item)
+		request, err := bundleRequest(item, number == 2)
 		if err != nil {
 			return nil, fmt.Errorf("bundle preset %d: %w", index+1, err)
 		}
-		if seen[request.ID] {
+		key := request.ID
+		if number == 2 {
+			key = request.Name
+		}
+		if seen[key] {
+			if number == 2 {
+				return nil, fmt.Errorf("bundle preset %d repeats an instance name", index+1)
+			}
 			return nil, fmt.Errorf("bundle preset %d repeats a preset ID", index+1)
 		}
-		seen[request.ID] = true
+		seen[key] = true
 		requests = append(requests, request)
 	}
 	return requests, nil
 }
 
-func bundleRequest(item *yaml.Node) (PresetRequest, error) {
+func bundleRequest(item *yaml.Node, named bool) (PresetRequest, error) {
 	if item.Tag != "!!map" {
 		return PresetRequest{}, errors.New("expected a preset mapping")
 	}
 	var request PresetRequest
 	err := eachEntry(item, func(key, value *yaml.Node) error {
+		if !named && (key.Value == "name" || key.Value == "references") {
+			return fmt.Errorf("unknown preset key at line %d", key.Line)
+		}
 		switch key.Value {
 		case "id":
 			if value.Kind != yaml.ScalarNode || value.Tag != "!!str" {
 				return errors.New("id must be a non-empty string")
 			}
 			request.ID = value.Value
+		case "name":
+			if value.Kind != yaml.ScalarNode || value.Tag != "!!str" || !preset.ValidInstanceName(value.Value) {
+				return errors.New("name must be a lowercase instance name of up to 63 characters")
+			}
+			request.Name = value.Value
+		case "references":
+			if value.Tag != "!!map" {
+				return errors.New("references must be a mapping")
+			}
+			request.References = make(map[string]string)
+			return eachEntry(value, func(key, value *yaml.Node) error {
+				if key.Tag != "!!str" || value.Kind != yaml.ScalarNode || value.Tag != "!!str" || !preset.ValidInstanceName(value.Value) {
+					return fmt.Errorf("reference at line %d needs a string key and an instance name", key.Line)
+				}
+				request.References[key.Value] = value.Value
+				return nil
+			})
 		case "params":
 			if value.Tag != "!!map" {
 				return errors.New("params must be a mapping")
@@ -118,6 +147,9 @@ func bundleRequest(item *yaml.Node) (PresetRequest, error) {
 	}
 	if request.ID == "" {
 		return PresetRequest{}, errors.New("id must be a non-empty string")
+	}
+	if named && request.Name == "" {
+		return PresetRequest{}, errors.New("name is required for a version 2 bundle")
 	}
 	return request, nil
 }
