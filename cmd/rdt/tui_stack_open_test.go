@@ -109,3 +109,52 @@ func TestServiceTUIStackReplaceDraft(t *testing.T) {
 	ui.waitForExit()
 	checkNoTUIFiles(t)
 }
+
+func TestServiceTUIStackCompanions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ui := startTUITest(t)
+	ui.waitFor("Presets · Built-in")
+	ui.typeText("sn")
+	ui.waitFor("Stack builder · v2")
+	chooseStackPreset(ui, "postgres")
+	replaceStackText(ui, len("postgres"), "orders")
+	saveStackEntry(ui, "1. orders (postgres)")
+	ui.typeText("r")
+	ui.waitFor("pgadmin for orders")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("Stack · pgadmin parameters")
+	ui.press(tcell.KeyEscape)
+	if frame := ui.waitFor("Stack builder · v2"); strings.Contains(frame, "pgadmin") {
+		t.Fatal("cancelling inserted the companion")
+	}
+	chooseStackPreset(ui, "pgadmin")
+	saveStackEntry(ui, "2. pgadmin (pgadmin)")
+	ui.typeText("g")
+	ui.waitFor("db_host → orders (postgres)")
+	ui.press(tcell.KeyEscape)
+	ui.typeText("r")
+	ui.waitFor("No additional companions")
+	ui.press(tcell.KeyEscape, tcell.KeyEscape)
+	ui.waitForExit()
+	checkNoTUIFiles(t)
+}
+
+func TestStackCompanionSettings(t *testing.T) {
+	for _, test := range []struct{ id, key, want string }{
+		{"mariadb", "db_host", "mariadb"},
+		{"mongodb", "db_host", "mongodb"},
+		{"kafka", "bootstrap_servers", "kafka:19092"},
+	} {
+		got := stackCompanion(add.PresetRequest{ID: test.id, Overrides: map[string]any{"internal_port": int64(19092)}})
+		if got.Overrides[test.key] != test.want {
+			t.Errorf("%s suggested %+v", test.id, got)
+		}
+	}
+	got := stackCompanion(add.PresetRequest{ID: "mysql", Name: "orders"})
+	if got.ID != "phpmyadmin" || got.References["db_host"] != "orders" {
+		t.Fatalf("named companion: %+v", got)
+	}
+	if got := stackCompanion(add.PresetRequest{ID: "redis"}); got.ID != "" {
+		t.Fatalf("unexpected companion: %+v", got)
+	}
+}

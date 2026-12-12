@@ -300,12 +300,24 @@ Choose **Change bundle format** or press `n` before adding items to build a
 version 2 stack from the built-in catalog. Enter an instance name and any
 reference to another instance when editing a named preset.
 
+- `o` opens a regular YAML file using the selected catalog. Enter defaults to
+  `bundle.yaml`. The builder checks the base stack before replacing a draft.
+  If a draft already contains entries, choose whether to discard them.
+- Uppercase `P` selects base settings or a profile for preview and apply.
+  The editor always changes the base. Profile values take precedence during
+  preview. Renaming or deleting an instance also updates its profile entries.
 - `a` opens the preset picker. Press `/` to search there.
+- `r` lists optional companions for built-in presets. For example, choose
+  Kafka UI after adding Kafka or pgAdmin after adding PostgreSQL. Review the
+  connection and save the proposed settings to add the companion. Cancel
+  with Esc. The builder skips companion types already in the stack.
 - Enter on a preset opens its parameters. Use Tab and Shift+Tab to move between
   fields and buttons, and Space to toggle a checkbox. **Save** or F4 updates the
   item. Esc returns to the stack with its previous saved settings.
 - In a version 2 preset with a reference, press F3 to cycle through compatible
-  instances in stack order. You can also type a name, including the name of
+  instances in stack order. New entries start with the only compatible target
+  when there is exactly one. Change or clear the field before saving as needed.
+  You can also type a name, including the name of
   an instance you plan to add later. F4 saves your selection to the draft.
 - `u` and `d` move the selected preset up or down. Delete removes it.
 - `g` shows the named references in a version 2 draft. Each arrow points
@@ -320,7 +332,9 @@ reference to another instance when editing a named preset.
 - From the full preview, press Tab to focus **Apply** and Enter to apply the
   entire stack as one change. Esc cancels the preview and retains the draft.
 - `w` validates the standalone bundle and saves editable YAML. The path must
-  be unused. Secret inputs stay in the draft and can be used when applying from
+  be unused. A saved copy retains all profile overrides, including inactive
+  profiles. RDT regenerates the YAML and omits comments and formatting.
+  The original file stays untouched. Secret inputs stay in the draft and can be used when applying from
   the TUI. Clear them before saving a bundle. Set the Compose paths and any
   runtime flags separately when applying the saved file.
 

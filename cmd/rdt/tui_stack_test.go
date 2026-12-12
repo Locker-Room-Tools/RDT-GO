@@ -136,7 +136,10 @@ func TestServiceTUIStackRefusesToExportSecretInput(t *testing.T) {
 	chooseStackPreset(ui, "private")
 	const marker = "secret-stack-input-marker"
 	ui.typeText(marker)
-	saveStackEntry(ui, "1. private")
+	ui.press(tcell.KeyF4)
+	if frame := ui.waitFor("1. private"); strings.Contains(frame, "Suggested companions") {
+		t.Fatal("custom catalog offered built-in companions")
+	}
 	ui.typeText("w")
 	if frame := ui.waitFor(`secret parameter "token"`); strings.Contains(frame, marker) {
 		t.Fatal("export error exposed the secret")
@@ -396,6 +399,11 @@ func TestServiceTUIStackDependencyNavigation(t *testing.T) {
 	ui.waitFor("prometheus_url → prometheus (missing)")
 	ui.press(tcell.KeyEscape)
 	chooseStackPreset(ui, "pgadmin")
+	ui.press(tcell.KeyTab)
+	replaceStackText(ui, len("postgres"), "")
+	saveStackEntry(ui, "3. pgadmin (pgadmin)")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("Stack · pgadmin parameters")
 	saveStackEntry(ui, "3. pgadmin (pgadmin)")
 	ui.typeText("g")
 	ui.waitFor("db_host (optional, unlinked)")

@@ -104,14 +104,18 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 				choices = append(choices, other.Name)
 			}
 		}
+		if index == len(s.requests) && len(choices) == 1 && referenceField.GetText() == "" {
+			referenceField.SetText(choices[0])
+		}
 		if len(choices) > 0 {
 			keys += "   F3 Next instance"
 		}
 	}
-	s.ui.show("Stack · "+request.ID+" parameters", keys+"\nF4 Save   Esc Cancel", form, form, back)
+	title := "Stack · " + request.ID + " parameters"
 	if s.profile != "" {
-		s.ui.status.SetText("Editing base settings. Profile " + s.profile + " applies during preview.")
+		title += " · Editing base settings"
 	}
+	s.ui.show(title, keys+"\nF4 Save   Esc Cancel", form, form, back)
 	if len(choices) > 0 {
 		s.ui.status.SetText("Compatible instances: " + strings.Join(choices, ", "))
 	} else if referenceField != nil {

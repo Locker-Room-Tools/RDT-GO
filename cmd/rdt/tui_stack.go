@@ -75,6 +75,10 @@ func (s *tuiStack) show() {
 		list.AddItem("Show dependencies", "", 0, s.dependencies)
 		keys += "   g Dependencies"
 	}
+	if s.dir == "" && len(s.requests) > 0 {
+		list.AddItem("Suggested companions", "", 0, s.suggest)
+		keys += "   r Suggest"
+	}
 	list.SetCurrentItem(min(s.cursor, list.GetItemCount()-1))
 	list.SetChangedFunc(func(index int, _, _ string, _ rune) { s.cursor = index })
 	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
@@ -93,6 +97,8 @@ func (s *tuiStack) show() {
 		}
 		if event.Key() == tcell.KeyRune {
 			switch event.Rune() {
+			case 'r':
+				s.suggest()
 			case 'o':
 				s.openBundle()
 			case 'P':
