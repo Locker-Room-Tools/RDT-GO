@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,9 @@ import (
 
 const catalogUsage = `Usage:
   rdt catalog add <name> <dir>
+  rdt catalog add-remote <name> --url <https-base> --revision <commit-id> --sha256 <digest>
+  rdt catalog update <name> [--revision <commit-id> --sha256 <digest>]
+  rdt catalog remove <name>
   rdt catalog list`
 
 func runCatalog(args []string) (commandResult, error) {
@@ -31,6 +35,16 @@ func runCatalog(args []string) (commandResult, error) {
 			return nil, &add.Failure{Kind: add.CatalogFailure, Err: err}
 		}
 		return registeredCatalogResult{entry}, nil
+	case "add-remote", "update":
+		return runRemoteCatalog(args[0], args[1:])
+	case "remove":
+		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
+			return nil, invalidArguments("catalog remove requires a name. " + catalogUsage)
+		}
+		if err := teamcatalog.Remove(context.Background(), args[1]); err != nil {
+			return nil, &add.Failure{Kind: add.CatalogFailure, Err: err}
+		}
+		return removedCatalogResult{Name: args[1]}, nil
 	case "list":
 		if len(args) != 1 {
 			return nil, invalidArguments("catalog list takes no arguments. " + catalogUsage)
@@ -45,7 +59,7 @@ func runCatalog(args []string) (commandResult, error) {
 		}
 		return catalogListResult{Directory: dir, Catalogs: entries}, nil
 	default:
-		return nil, invalidArguments("expected catalog add or list. " + catalogUsage)
+		return nil, invalidArguments("expected catalog add, add-remote, update, remove or list. " + catalogUsage)
 	}
 }
 
@@ -63,20 +77,33 @@ type catalogListResult struct {
 	Catalogs  []teamcatalog.Entry `json:"catalogs"`
 }
 
+type removedCatalogResult struct {
+	Name string `json:"name"`
+}
+
+func (r removedCatalogResult) writeText(out io.Writer) error {
+	_, err := fmt.Fprintf(out, "Removed catalog registration %q.\n", r.Name)
+	return err
+}
+
 func (r catalogListResult) writeText(out io.Writer) error {
 	if len(r.Catalogs) == 0 {
 		_, err := fmt.Fprintln(out, "No catalogs registered. Use rdt catalog add <name> <dir>.")
 		return err
 	}
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "CATALOG\tDIRECTORY")
+	fmt.Fprintln(table, "CATALOG\tDIRECTORY\tPINNED REVISION")
 	for _, entry := range r.Catalogs {
-		fmt.Fprintf(table, "%s\t%q\n", entry.Name, entry.Path)
+		revision := "-"
+		if entry.Remote != nil {
+			revision = entry.Remote.Revision
+		}
+		fmt.Fprintf(table, "%s\t%q\t%s\n", entry.Name, entry.Path, revision)
 	}
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(out, "To unregister a catalog, delete its <name>.json file from %q.\n", r.Directory)
+	_, err := fmt.Fprintln(out, "To unregister a catalog, run rdt catalog remove <name>.")
 	return err
 }
 

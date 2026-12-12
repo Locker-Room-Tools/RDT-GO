@@ -59,6 +59,12 @@ func PresetIDs(dir string) ([]string, error) {
 }
 
 func (entry Entry) sourcePath() (string, error) {
+	if entry.Remote != nil {
+		if err := checkSnapshot(filepath.Dir(entry.Path), *entry.Remote); err != nil {
+			return "", fmt.Errorf("cannot verify cached catalog %q: %w", entry.Name, err)
+		}
+		return entry.Path, nil
+	}
 	path, err := filepath.EvalSymlinks(entry.Path)
 	if err != nil || path != entry.Path {
 		return "", fmt.Errorf("catalog %q source is unavailable or has moved (see rdt catalog list)", entry.Name)

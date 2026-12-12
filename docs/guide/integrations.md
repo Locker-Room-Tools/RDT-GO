@@ -40,6 +40,7 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 | Command | Result fields |
 | --- | --- |
 | `catalog add` | `name` and the absolute source directory in `path`. |
+| `catalog remove` | `name` identifies the removed registration. |
 | `catalog list` | `directory` is the configuration directory for registry entries. `catalogs` is an alphabetical array of objects with `name` and `path`. |
 | `preset list` | `presets` is an alphabetical array of IDs. With `--details`, `details` contains one object per preset in the same order, with string fields `id`, `category`, `image`, `ports`, and `healthcheck`. Metadata that cannot be shown is `unavailable`. |
 | `preset show` | `preset` and `parameters`. Each parameter has `name`, `type`, `required`, `secret`, and `has_default`. Public declared defaults have a typed `default`. Public integer bounds appear as `min` and `max` when declared. |

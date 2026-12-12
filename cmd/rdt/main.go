@@ -33,6 +33,9 @@ const usage = `Usage:
   rdt doctor [-f <compose-file>]
   rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
   rdt catalog add <name> <dir>
+  rdt catalog add-remote <name> --url <https-base> --revision <commit-id> --sha256 <digest>
+  rdt catalog update <name> [--revision <commit-id> --sha256 <digest>]
+  rdt catalog remove <name>
   rdt catalog list
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]

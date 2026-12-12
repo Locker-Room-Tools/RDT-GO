@@ -2,6 +2,7 @@
 package teamcatalog
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,8 +15,9 @@ import (
 
 // Entry associates a namespace with a local catalog directory.
 type Entry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	Remote *Pin   `json:"remote,omitempty"`
 }
 
 // ValidName reports whether name is an available namespace form.
@@ -52,7 +54,7 @@ func AddLocal(name, dir string) (Entry, error) {
 		return Entry{}, err
 	}
 	entry := Entry{Name: name, Path: canonical}
-	if err := register(entry); err != nil {
+	if err := register(context.Background(), entry); err != nil {
 		return Entry{}, err
 	}
 	return entry, nil
@@ -69,9 +71,48 @@ func Get(name string) (Entry, error) {
 	}
 	entry, err := readEntry(dir, name)
 	if errors.Is(err, os.ErrNotExist) {
-		return Entry{}, fmt.Errorf("catalog %q is not registered (see rdt catalog list)", name)
+		return Entry{}, missingRegistration(name)
 	}
 	return entry, err
+}
+
+// Remove deletes a catalog registration while holding its update lock.
+func Remove(ctx context.Context, name string) error {
+	if !ValidName(name) {
+		return invalidName(name)
+	}
+	dir, err := Directory()
+	if err != nil {
+		return err
+	}
+	unlock, err := lockCatalog(ctx, dir, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return missingRegistration(name)
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	path := filepath.Join(dir, name+".json")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return missingRegistration(name)
+	}
+	if err != nil {
+		return fmt.Errorf("inspect catalog registration %q: %w", name, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("catalog registration %q must be a regular file", name)
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove catalog registration %q: %w", name, err)
+	}
+	return nil
+}
+
+func missingRegistration(name string) error {
+	return fmt.Errorf("catalog %q is not registered (see rdt catalog list)", name)
 }
 
 // List returns registered entries sorted by name and reports unreadable entries.
@@ -126,10 +167,16 @@ func readEntry(dir, name string) (Entry, error) {
 		!filepath.IsAbs(entry.Path) || filepath.Clean(entry.Path) != entry.Path {
 		return Entry{}, fmt.Errorf("invalid catalog registration %q", name)
 	}
+	if entry.Remote != nil {
+		if _, err := entry.Remote.archiveURL(); err != nil ||
+			entry.Path != filepath.Join(snapshotPath(dir, entry.Remote.SHA256), presetDirectory) {
+			return Entry{}, fmt.Errorf("invalid remote catalog registration %q", name)
+		}
+	}
 	return entry, nil
 }
 
-func register(entry Entry) error {
+func register(ctx context.Context, entry Entry) error {
 	dir, err := Directory()
 	if err != nil {
 		return err
@@ -139,6 +186,11 @@ func register(entry Entry) error {
 		return err
 	}
 	defer os.Remove(staged)
+	unlock, err := lockCatalog(ctx, dir, entry.Name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	// Link publishes the complete entry and fails if the name was registered concurrently.
 	err = os.Link(staged, filepath.Join(dir, entry.Name+".json"))
 	if errors.Is(err, os.ErrExist) {
