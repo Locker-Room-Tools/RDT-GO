@@ -28,6 +28,18 @@ func TestExportBundleRoundTrip(t *testing.T) {
 			{ID: "mariadb", Name: "reports"},
 			{ID: "phpmyadmin", Name: "orders-admin", References: map[string]string{"db_host": "orders"}, Overrides: map[string]any{"publish": false}},
 		}},
+		{"legacy cache", []PresetRequest{{ID: "redis"}, {ID: "valkey"}}},
+		{"legacy messaging", []PresetRequest{{ID: "kafka"}, {ID: "kafka-ui"}, {ID: "zookeeper"}}},
+		{"logging", []PresetRequest{{ID: "elasticsearch"}, {ID: "kibana"}, {ID: "seq"}}},
+		{"named cache", []PresetRequest{{ID: "redis", Name: "redis"}, {ID: "valkey", Name: "valkey"}}},
+		{"named messaging", []PresetRequest{
+			{ID: "kafka-ui", Name: "viewer", References: map[string]string{"bootstrap_servers": "events"}},
+			{ID: "kafka", Name: "events", Overrides: map[string]any{"internal_port": int64(19092), "publish": true, "port": int64(29092)}},
+		}},
+		{"named documents", []PresetRequest{
+			{ID: "mongodb", Name: "documents"},
+			{ID: "mongo-express", Name: "browser", References: map[string]string{"db_host": "documents"}},
+		}},
 		{"same-name", []PresetRequest{{ID: "postgres", Name: "postgres"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

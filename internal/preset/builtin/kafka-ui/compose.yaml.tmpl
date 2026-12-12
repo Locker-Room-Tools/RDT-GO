@@ -1,5 +1,5 @@
 services:
-  kafka-ui:
+  {{ instanceService "kafka-ui" }}:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:

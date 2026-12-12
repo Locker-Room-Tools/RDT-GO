@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"rdt/internal/preset"
@@ -21,19 +22,19 @@ func resolveInstanceBindings(requests []PresetRequest) (map[string]instanceBindi
 	}) {
 		return nil, nil
 	}
-	idsByName := make(map[string]string, len(requests))
+	byName := make(map[string]PresetRequest, len(requests))
 	for i, request := range requests {
 		if !preset.ValidInstanceName(request.Name) {
 			return nil, fmt.Errorf("bundle preset %d needs a valid instance name", i+1)
 		}
-		if _, duplicate := idsByName[request.Name]; duplicate {
+		if _, duplicate := byName[request.Name]; duplicate {
 			return nil, fmt.Errorf("bundle repeats instance name %q", request.Name)
 		}
-		idsByName[request.Name] = request.ID
+		byName[request.Name] = request
 	}
 	bindings := make(map[string]instanceBinding, len(requests))
 	for _, request := range requests {
-		binding, err := bindInstance(request, idsByName)
+		binding, err := bindInstance(request, byName)
 		if err != nil {
 			return nil, fmt.Errorf("bundle instance %q: %w", request.Name, err)
 		}
@@ -42,7 +43,7 @@ func resolveInstanceBindings(requests []PresetRequest) (map[string]instanceBindi
 	return bindings, nil
 }
 
-func bindInstance(request PresetRequest, idsByName map[string]string) (instanceBinding, error) {
+func bindInstance(request PresetRequest, byName map[string]PresetRequest) (instanceBinding, error) {
 	binding := instanceBinding{overrides: request.Overrides}
 	parameter, providers, required := BundleInstanceReference(request.ID)
 	provider := strings.Join(providers, " or ")
@@ -64,12 +65,23 @@ func bindInstance(request PresetRequest, idsByName map[string]string) (instanceB
 		}
 		return binding, nil
 	}
-	if !slices.Contains(providers, idsByName[target]) {
+	if !slices.Contains(providers, byName[target].ID) {
 		return binding, fmt.Errorf("references.%s must name a %s instance in the bundle", parameter, provider)
 	}
 	value := target
-	if idsByName[target] == "prometheus" {
+	switch source := byName[target]; source.ID {
+	case "prometheus":
 		value = "http://" + target + ":9090"
+	case "kafka":
+		port := 9092
+		if supplied, ok := source.Overrides["internal_port"]; ok {
+			number, err := strconv.ParseUint(fmt.Sprint(supplied), 10, 16)
+			if err != nil || number == 0 {
+				return binding, errors.New("invalid Kafka internal port")
+			}
+			port = int(number)
+		}
+		value = fmt.Sprintf("%s:%d", target, port)
 	}
 	binding.overrides = make(map[string]any, len(request.Overrides)+1)
 	maps.Copy(binding.overrides, request.Overrides)
@@ -85,6 +97,10 @@ func BundleInstanceReference(id string) (parameter string, providers []string, r
 		return "db_host", []string{"postgres"}, false
 	case "phpmyadmin":
 		return "db_host", []string{"mysql", "mariadb"}, true
+	case "mongo-express":
+		return "db_host", []string{"mongodb"}, true
+	case "kafka-ui":
+		return "bootstrap_servers", []string{"kafka"}, true
 	case "grafana":
 		return "prometheus_url", []string{"prometheus"}, true
 	default:

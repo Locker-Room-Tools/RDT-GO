@@ -1,17 +1,21 @@
+{{- $resource := or .Instance "redis" -}}
 services:
-  redis:
+  {{ instanceService "redis" }}:
     image: {{ .Params.image | quote }}
+    {{- if .Instance }}
+    hostname: {{ .Instance | quote }}
+    {{- end }}
     command: [redis-server, --appendonly, "yes"]
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:6379" .Params.port | quote }}
     {{- end }}
     volumes:
-      - redis-data:/data
+      - {{ $resource }}-data:/data
     healthcheck:
       test: [CMD, redis-cli, ping]
       interval: 5s
       timeout: 3s
       retries: 5
 volumes:
-  redis-data: {}
+  {{ $resource }}-data: {}

@@ -1,13 +1,17 @@
+{{- $resource := or .Instance "valkey" -}}
 services:
-  valkey:
+  {{ instanceService "valkey" }}:
     image: {{ .Params.image | quote }}
+    {{- if .Instance }}
+    hostname: {{ .Instance | quote }}
+    {{- end }}
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:6379" .Params.port | quote }}
     {{- end }}
     command: [valkey-server, --appendonly, "yes"]
     volumes:
-      - valkey-data:/data
+      - {{ $resource }}-data:/data
     healthcheck:
       test:
         - CMD-SHELL
@@ -18,4 +22,4 @@ services:
       retries: 6
       start_period: 30s
 volumes:
-  valkey-data: {}
+  {{ $resource }}-data: {}

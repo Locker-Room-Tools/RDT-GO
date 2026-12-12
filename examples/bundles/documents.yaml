@@ -1,0 +1,7 @@
+format_version: 2
+presets:
+  - id: mongodb
+    name: documents
+  - id: mongo-express
+    name: viewer
+    references: {db_host: documents}
