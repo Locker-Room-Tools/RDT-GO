@@ -22,7 +22,7 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 		return invalidArguments("wizard requires a preset ID. " + usage)
 	}
 	if args[0] == "--help" || args[0] == "-h" {
-		return helpResult{usage}.writeText(out)
+		return commandHelp([]string{"wizard"}, helpResult{usage}).writeText(out)
 	}
 	if args[0] == "" || strings.HasPrefix(args[0], "-") {
 		return invalidArguments("wizard requires a preset ID. " + usage)
@@ -36,7 +36,7 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 	flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return helpResult{usage}.writeText(out)
+			return commandHelp([]string{"wizard"}, helpResult{usage}).writeText(out)
 		}
 		return invalidArguments("invalid wizard flags. " + usage)
 	}

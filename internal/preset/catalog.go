@@ -34,6 +34,19 @@ func (c catalog) close() {
 	}
 }
 
+// UnknownPreset distinguishes an absent ID from an unreadable catalog or manifest.
+type UnknownPreset struct {
+	ID  string
+	Dir string
+}
+
+func (e *UnknownPreset) Error() string {
+	if e.Dir == "" {
+		return fmt.Sprintf("preset %q: cannot read preset.yaml", e.ID)
+	}
+	return fmt.Sprintf("preset %q: cannot open preset directory", e.ID)
+}
+
 func (c catalog) open(id string) (fs.FS, func(), error) {
 	if c.local == nil {
 		source, err := fs.Sub(c.source, id)
@@ -45,6 +58,9 @@ func (c catalog) open(id string) (fs.FS, func(), error) {
 
 	// Root the source at the individual preset so its files cannot resolve into a sibling.
 	root, err := c.local.OpenRoot(id)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, &UnknownPreset{ID: id, Dir: c.local.Name()}
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("preset %q: cannot open preset directory", id)
 	}

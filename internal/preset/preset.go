@@ -93,7 +93,12 @@ func Load(id, dir string) (*Loaded, error) {
 
 	config, err := readManifest(source, id)
 	if err != nil {
-		closePreset()
+		defer closePreset()
+		if dir == "" {
+			if _, statErr := fs.Stat(source, "."); errors.Is(statErr, fs.ErrNotExist) {
+				return nil, &UnknownPreset{ID: id}
+			}
+		}
 		return nil, fmt.Errorf("preset %q: %w", id, err)
 	}
 	return &Loaded{source: source, config: config, close: closePreset, builtin: dir == ""}, nil
@@ -168,11 +173,21 @@ func readManifest(source fs.FS, id string) (manifest, error) {
 	return config, nil
 }
 
+// UnknownParameter carries only names from a text override, never its value.
+type UnknownParameter struct {
+	Name    string
+	Choices []string
+}
+
+func (e *UnknownParameter) Error() string {
+	return fmt.Sprintf("unknown parameter %q", e.Name)
+}
+
 func render(source fs.FS, config manifest, overrides map[string]any, instance string) (Result, error) {
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		if _, ok := config.Parameters[key]; !ok {
 			if _, text := overrides[key].(TextValue); text {
-				return Result{}, fmt.Errorf("unknown parameter %q", key)
+				return Result{}, &UnknownParameter{Name: key, Choices: slices.Sorted(maps.Keys(config.Parameters))}
 			}
 			return Result{}, errors.New("unknown parameter in supplied object")
 		}
