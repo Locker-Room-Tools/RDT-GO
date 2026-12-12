@@ -21,6 +21,8 @@ type PresetRequest struct {
 	References map[string]string
 	AutoPort   bool
 	CatalogDir string // Resolved directory for a namespaced ID.
+	Revision   string // Resolved source revision, when available.
+	Integrity  string // Resolved source integrity proof, when available.
 }
 
 // RunBatch plans or applies ordered preset requests as one project update.
