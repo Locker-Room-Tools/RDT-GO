@@ -1,0 +1,15 @@
+format_version: 2
+presets:
+  - id: kafka
+    name: events
+  - id: kafka-ui
+    name: events-ui
+    references: {bootstrap_servers: events}
+  - id: redis
+    name: cache
+  - id: valkey
+    name: sessions
+profiles:
+  local:
+    events: {internal_port: 19092, publish: true, port: 29092}
+    events-ui: {port: 18090}

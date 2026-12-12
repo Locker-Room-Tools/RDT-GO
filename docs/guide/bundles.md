@@ -133,10 +133,12 @@ regular Compose file. It leaves the source untouched and does not consult the
 Docker daemon, environment files, mounted files or generated companions.
 
 Export supports the built-in PostgreSQL, pgAdmin, Redis, Valkey, MySQL,
-MariaDB, phpMyAdmin, MongoDB and mongo-express templates with default
-images and optional loopback ports. Named PostgreSQL, pgAdmin, MySQL,
-MariaDB and phpMyAdmin instances use format version 2. Supported database
-references survive export. The exported bundle captures the effective
+MariaDB, phpMyAdmin, MongoDB, mongo-express, Kafka, Kafka UI, Seq, ZooKeeper,
+Elasticsearch and Kibana templates with default images and optional loopback
+ports. Named instances use format version 2. Supported database references,
+Kafka bootstrap references and Kafka internal listener ports survive export.
+Templates with generated companion files, including RabbitMQ, require a
+manually maintained bundle. The exported bundle captures the effective
 configuration of the selected profile. Export preserves the order of services, instance names,
 published ports and supported references. It omits comments and formatting.
 
@@ -177,7 +179,9 @@ preset. Every entry needs a unique `name`, which becomes its Compose service
 name and network hostname. Use a lowercase ASCII letter first, followed by
 lowercase ASCII letters, digits or hyphens, with a letter or digit last and a
 maximum of 63 characters. The supported presets are `postgres`, `pgadmin`,
-`mysql`, `mariadb`, `phpmyadmin`, `prometheus` and `grafana`. Keep using format version 1 for other presets
+`mysql`, `mariadb`, `phpmyadmin`, `prometheus`, `grafana`, `redis`, `valkey`,
+`mongodb`, `mongo-express`, `rabbitmq`, `kafka` and `kafka-ui`.
+Keep using format version 1 for other presets
 and local catalogs.
 
 ```yaml
@@ -213,8 +217,25 @@ Try the [SQL admin bundle](../../examples/bundles/sql-admin.yaml) with
 databases have separate volumes and credentials. Only the reports database
 is linked to phpMyAdmin.
 
+Named mongo-express requires `references.db_host` pointing to MongoDB.
+The [documents example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/bundles/documents.yaml)
+uses `documents` for the database and `viewer` for its client. Supply
+`RDT_VIEWER_MONGO_USER` and `RDT_VIEWER_MONGO_PASSWORD` for an account on
+that database with the admin authentication database. Encode special characters
+in these two URI components. The client also requires its own HTTP basic
+authentication credentials. RDT never copies the database credentials.
+
+Named Kafka UI requires `references.bootstrap_servers` pointing to a Kafka
+instance. In the [events example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/bundles/events.yaml),
+the `local` profile connects the UI to `events:19092` inside Compose and
+publishes the broker at `localhost:29092` for host applications. Each Kafka
+instance is a separate single-node broker. Both named clients wait for their
+provider to become healthy.
+
 Each stateful instance gets a project-scoped `<name>-data` volume.
-phpMyAdmin declares no storage. Generated files live
+phpMyAdmin, mongo-express and Kafka UI declare no storage. The
+[queues example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/bundles/queues.yaml)
+shows two RabbitMQ instances with separate configuration files. Generated files live
 under `<config_dir>/<name>/`. Host environment variable names start with `RDT_`
 and the uppercased instance name with underscores in place of hyphens. For
 example, `reports-db` reads `RDT_REPORTS_DB_POSTGRES_USER`,

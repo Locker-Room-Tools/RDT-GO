@@ -96,6 +96,31 @@ func collectInterpolation(value string, required map[string]bool) error {
 		}
 		return "", true, nil
 	}
-	_, err := template.SubstituteWithOptions(value, record, template.WithoutLogging, template.WithSubstitutionFunction(braced))
-	return err
+	collect := func(part string) error {
+		_, err := template.SubstituteWithOptions(part, record, template.WithoutLogging, template.WithSubstitutionFunction(braced))
+		return err
+	}
+	// Compose may consume adjacent expressions in one match, evaluating the
+	// suffix without our callback. Keep each outer expression independent.
+	start, depth := 0, 0
+	for i := 0; i < len(value); i++ {
+		switch {
+		case value[i] == '$' && i+1 < len(value) && value[i+1] == '$':
+			i++
+		case value[i] == '$' && i+1 < len(value) && value[i+1] == '{':
+			depth++
+			i++
+		case value[i] == '{' && depth > 0:
+			depth++
+		case value[i] == '}' && depth > 0:
+			depth--
+			if depth == 0 {
+				if err := collect(value[start : i+1]); err != nil {
+					return err
+				}
+				start = i + 1
+			}
+		}
+	}
+	return collect(value[start:])
 }

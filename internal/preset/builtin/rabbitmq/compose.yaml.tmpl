@@ -1,18 +1,19 @@
+{{- $resource := or .Instance "rabbitmq" -}}
 services:
-  rabbitmq:
+  {{ instanceService "rabbitmq" }}:
     image: {{ .Params.image | quote }}
-    hostname: rabbitmq
+    hostname: {{ instanceService "rabbitmq" }}
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:5672" .Params.port | quote }}
     {{- end }}
     {{- if not .Params.definitions_file }}
     environment:
-      RABBITMQ_DEFAULT_USER: '${RABBITMQ_USER:?set RABBITMQ_USER}'
-      RABBITMQ_DEFAULT_PASS: '${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD}'
+      RABBITMQ_DEFAULT_USER: '{{ requiredEnv "RABBITMQ_USER" }}'
+      RABBITMQ_DEFAULT_PASS: '{{ requiredEnv "RABBITMQ_PASSWORD" }}'
     {{- end }}
     volumes:
-      - rabbitmq-data:/var/lib/rabbitmq
+      - {{ $resource }}-data:/var/lib/rabbitmq
       - type: bind
         source: {{ .Files.config | quote }}
         target: /etc/rabbitmq/conf.d/99-rdt.conf
@@ -34,4 +35,4 @@ services:
       retries: 6
       start_period: 60s
 volumes:
-  rabbitmq-data: {}
+  {{ $resource }}-data: {}

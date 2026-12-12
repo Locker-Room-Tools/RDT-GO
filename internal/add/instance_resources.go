@@ -34,11 +34,11 @@ func (r *instanceResources) record(request PresetRequest, dependency string, fra
 	}
 
 	volumes, err := lookup(fragment, "volumes")
-	if request.ID == "phpmyadmin" {
-		// phpMyAdmin is stateless and must not claim a data volume.
+	if request.ID == "phpmyadmin" || request.ID == "mongo-express" || request.ID == "kafka-ui" {
+		// Stateless clients must not claim storage.
 		mounts, mountErr := lookup(service, "volumes")
 		if err != nil || volumes != nil || mountErr != nil || mounts != nil {
-			return errors.New("named phpMyAdmin must not declare storage")
+			return fmt.Errorf("named %s must not declare storage", request.ID)
 		}
 	} else {
 		volume := name + "-data"

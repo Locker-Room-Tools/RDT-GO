@@ -141,3 +141,13 @@ func TestPrepareEnvironmentRejectsUnsafeUpdates(t *testing.T) {
 		t.Fatalf("expected a redacted YAML error: %v", err)
 	}
 }
+
+func TestCollectAdjacentEnvironmentExpressions(t *testing.T) {
+	required := make(map[string]bool)
+	if err := collectInterpolation("mongodb://${USER:?required}:${PASS:?required}@db/${DB:-${FALLBACK}}/$${ESCAPED}:${OPT:-default}", required); err != nil {
+		t.Fatal(err)
+	}
+	if len(required) != 3 || !required["USER"] || !required["PASS"] || !required["FALLBACK"] {
+		t.Fatalf("unexpected variables %v", required)
+	}
+}

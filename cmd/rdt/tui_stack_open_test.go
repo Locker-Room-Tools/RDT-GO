@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
 	"rdt/internal/add"
 )
@@ -157,4 +158,38 @@ func TestStackCompanionSettings(t *testing.T) {
 	if got := stackCompanion(add.PresetRequest{ID: "redis"}); got.ID != "" {
 		t.Fatalf("unexpected companion: %+v", got)
 	}
+}
+
+func TestServiceTUIStackKafkaCompanion(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeTUIFile(t, "bundle.yaml", `format_version: 2
+presets:
+  - {id: kafka, name: events, params: {internal_port: 19092}}
+  - {id: kafka, name: reports}
+`)
+	ui := startTUITest(t)
+	ui.waitFor("Presets · Built-in")
+	ui.typeText("so")
+	ui.waitFor("Open bundle YAML")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("2. reports (kafka)")
+	ui.typeText("r")
+	ui.waitFor("kafka-ui for events")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("Stack · kafka-ui parameters")
+	saveStackEntry(ui, "3. kafka-ui (kafka-ui)")
+	ui.typeText("g")
+	ui.waitFor("bootstrap_servers → events (kafka)")
+	ui.press(tcell.KeyEscape)
+	ui.typeText("p")
+	ui.waitFor("Stack · Preview")
+	ui.app.QueueUpdate(func() {
+		view := ui.app.GetFocus().(*tview.TextView)
+		if !strings.Contains(view.GetText(false), "KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: \"events:19092\"") {
+			t.Error("Kafka UI preview did not use the requested internal listener")
+		}
+	})
+	ui.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)
+	ui.waitForExit()
+	checkNoTUIFiles(t)
 }

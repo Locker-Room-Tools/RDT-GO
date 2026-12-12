@@ -464,6 +464,9 @@ func parseTemplate(source string, values templateData) (*template.Template, erro
 			}
 			return strconv.Quote(values.Instance)
 		},
+		"defaultEnv": func(name, fallback string) string {
+			return "${" + values.envPrefix + name + ":-" + fallback + "}"
+		},
 		"requiredEnv": func(name string) string {
 			name = values.envPrefix + name
 			return "${" + name + ":?set " + name + "}"
