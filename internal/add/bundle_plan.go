@@ -242,7 +242,7 @@ func canonicalBundlePath(path string) (string, error) {
 }
 
 func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir string) (*instanceResources, error) {
-	bindings, err := resolveInstanceBindings(requests)
+	requests, bindings, err := resolveInstanceBindings(requests, presetDir)
 	if err != nil {
 		return nil, fmt.Errorf("cannot resolve bundle preset instances: %w", err)
 	}
@@ -293,6 +293,9 @@ func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir strin
 }
 
 func managedPresetSource(request PresetRequest, presetDir string) (string, string, error) {
+	if request.instances != nil {
+		presetDir = request.instances.Directory()
+	}
 	binding := request.Name + "\x00" + request.ID + "\x00"
 	if request.CatalogDir != "" {
 		presetDir = request.CatalogDir

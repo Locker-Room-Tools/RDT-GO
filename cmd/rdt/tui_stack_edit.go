@@ -33,13 +33,13 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 	var nameField, referenceField *tview.InputField
 	var ref preset.InstanceReference
 	if s.named {
-		info, err := preset.BuiltinInstance(request.ID)
+		catalog, err := preset.Instances(s.dir)
 		if err != nil {
 			s.ui.closePreset()
 			s.ui.status.SetText(err.Error())
 			return
 		}
-		ref = info.Reference
+		ref = catalog.Lookup(request.ID).Reference
 		nameField = tview.NewInputField().SetLabel("Instance name").SetText(request.Name)
 		form.AddFormItem(nameField)
 		if ref.Parameter != "" {

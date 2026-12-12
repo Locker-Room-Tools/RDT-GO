@@ -102,7 +102,7 @@ func (s previewServer) PreviewBundle(_ context.Context, req *rpc.PreviewBundleRe
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	requests, err := add.ParseBundleWithProfile(strings.NewReader(req.GetBundle()), req.GetProfile())
+	requests, err := add.ParseCatalogBundle(strings.NewReader(req.GetBundle()), req.GetProfile(), s.catalogDir)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}

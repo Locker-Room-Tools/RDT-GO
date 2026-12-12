@@ -124,7 +124,7 @@ func resolveCatalogRequests(dir string, requests []add.PresetRequest) ([]add.Pre
 			continue
 		}
 		if request.Name != "" {
-			return nil, &add.Failure{Kind: add.PresetFailure, Err: errors.New("named instances require the built-in preset catalog")}
+			return nil, &add.Failure{Kind: add.PresetFailure, Err: errors.New("named instances require unqualified IDs from one catalog")}
 		}
 		// Resolve one directory per namespace for the entire transaction.
 		source, ok := sources[namespace]

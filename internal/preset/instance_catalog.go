@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"sync"
 
@@ -54,6 +55,9 @@ func (r InstanceReference) Address(host, port string) string {
 	}
 }
 
+// HasEndpoint reports whether consumers can use an internal service port.
+func (i InstanceInfo) HasEndpoint() bool { return i.port != 0 || i.portField != nil }
+
 // ServicePort evaluates the internal listener using the renderer's input rules.
 func (i InstanceInfo) ServicePort(overrides map[string]any) (int64, error) {
 	if i.portField == nil {
@@ -70,16 +74,43 @@ func (i InstanceInfo) ServicePort(overrides map[string]any) (int64, error) {
 	return port, nil
 }
 
-// The embedded catalog is immutable. Validate every provider after indexing
-// all declarations so neither directory nor bundle order affects resolution.
-var instanceCatalog = sync.OnceValues(func() (map[string]InstanceInfo, error) {
-	ids, err := List("")
+// InstanceCatalog holds a consistent set of named manifests for one operation.
+// Only the immutable embedded catalog is cached across operations.
+type InstanceCatalog struct {
+	dir         string
+	definitions map[string]manifest
+	entries     map[string]InstanceInfo
+}
+
+var embeddedInstances = sync.OnceValues(func() (*InstanceCatalog, error) { return readInstances("") })
+
+// Instances checks all declared links against a single catalog.
+func Instances(dir string) (*InstanceCatalog, error) {
+	if dir == "" {
+		return embeddedInstances()
+	}
+	root, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, errors.New("cannot identify preset catalog")
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, errors.New("cannot open preset catalog")
+	}
+	return readInstances(root)
+}
+
+// Directory returns the resolved local directory, or the empty string for built-ins.
+func (c *InstanceCatalog) Directory() string { return c.dir }
+
+func readInstances(dir string) (*InstanceCatalog, error) {
+	ids, err := List(dir)
 	if err != nil {
 		return nil, err
 	}
-	catalog := make(map[string]InstanceInfo)
+	c := &InstanceCatalog{dir: dir, definitions: make(map[string]manifest), entries: make(map[string]InstanceInfo)}
 	for _, id := range ids {
-		loaded, err := Load(id, "")
+		loaded, err := Load(id, dir)
 		if err != nil {
 			return nil, err
 		}
@@ -88,23 +119,20 @@ var instanceCatalog = sync.OnceValues(func() (map[string]InstanceInfo, error) {
 		if config.Instance == nil {
 			continue
 		}
-		info, err := instanceInfo(config)
-		if err != nil {
-			return nil, fmt.Errorf("preset %q: %w", id, err)
-		}
-		catalog[id] = info
+		c.entries[id] = config.named
+		c.definitions[id] = config
 	}
-	if err := validateProviders(catalog); err != nil {
+	if err := validateProviders(c.entries); err != nil {
 		return nil, err
 	}
-	return catalog, nil
-})
+	return c, nil
+}
 
 func validateProviders(catalog map[string]InstanceInfo) error {
 	for _, id := range slices.Sorted(maps.Keys(catalog)) {
 		for _, provider := range catalog[id].Reference.Providers {
 			target, ok := catalog[provider]
-			if !ok || target.Reference.Parameter != "" || target.port == 0 && target.ServicePortParameter == "" {
+			if !ok || target.Reference.Parameter != "" || !target.HasEndpoint() {
 				return fmt.Errorf("preset %q: instance.reference.providers must name direct service endpoints", id)
 			}
 		}
@@ -112,19 +140,20 @@ func validateProviders(catalog map[string]InstanceInfo) error {
 	return nil
 }
 
-// BuiltinInstance returns a copy so callers cannot mutate the shared catalog.
-func BuiltinInstance(id string) (InstanceInfo, error) {
-	catalog, err := instanceCatalog()
-	info := catalog[id]
+// Lookup returns an empty descriptor for a preset without named support.
+func (c *InstanceCatalog) Lookup(id string) InstanceInfo {
+	info := c.entries[id]
 	info.Reference.Providers = slices.Clone(info.Reference.Providers)
-	return info, err
+	return info
 }
 
-// InstanceConsumers lists named presets that can reference this provider.
-func InstanceConsumers(provider string) []string {
-	catalog, _ := instanceCatalog()
+// IDs lists the presets that explicitly support named instances.
+func (c *InstanceCatalog) IDs() []string { return slices.Sorted(maps.Keys(c.entries)) }
+
+// Consumers lists named presets that can reference this provider.
+func (c *InstanceCatalog) Consumers(provider string) []string {
 	var ids []string
-	for id, info := range catalog {
+	for id, info := range c.entries {
 		if slices.Contains(info.Reference.Providers, provider) {
 			ids = append(ids, id)
 		}

@@ -37,6 +37,10 @@ func MarshalBundleDraft(presetDir string, requests []PresetRequest, profiles Bun
 	if len(requests) == 0 {
 		return nil, errors.New("add at least one preset before saving a bundle")
 	}
+	requests, err := withInstanceCatalog(requests, presetDir)
+	if err != nil {
+		return nil, err
+	}
 	doc := bundleDocument{Version: 1, Profiles: profiles, Presets: make([]bundleDocumentItem, 0, len(requests))}
 	for i, request := range requests {
 		if request.AutoPort {
@@ -71,7 +75,7 @@ func MarshalBundleDraft(presetDir string, requests []PresetRequest, profiles Bun
 	if err != nil {
 		return nil, errors.New("cannot encode bundle YAML")
 	}
-	parsed, err := ParseBundle(bytes.NewReader(data))
+	parsed, err := ParseCatalogBundle(bytes.NewReader(data), "", presetDir)
 	if err != nil {
 		return nil, err
 	}

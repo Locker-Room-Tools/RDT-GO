@@ -27,6 +27,7 @@ func ValidateCatalog(dir string) ([]string, error) {
 		return nil, errors.New("cannot read preset catalog")
 	}
 	var ids []string
+	instances := make(map[string]InstanceInfo)
 	for _, entry := range entries {
 		id := entry.Name()
 		if entry.Type()&fs.ModeSymlink != 0 && presetID.MatchString(id) {
@@ -49,7 +50,7 @@ func ValidateCatalog(dir string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		err = validateCatalogPreset(source, id)
+		err = validateCatalogPreset(source, id, instances)
 		closePreset()
 		if err != nil {
 			return nil, fmt.Errorf("invalid catalog preset %q: %w", id, err)
@@ -59,13 +60,19 @@ func ValidateCatalog(dir string) ([]string, error) {
 	if len(ids) == 0 {
 		return nil, errors.New("catalog must contain at least one preset directory with a preset.yaml manifest")
 	}
+	if err := validateProviders(instances); err != nil {
+		return nil, err
+	}
 	return ids, nil
 }
 
-func validateCatalogPreset(source fs.FS, id string) error {
-	config, err := readManifest(source, id, false)
+func validateCatalogPreset(source fs.FS, id string, instances map[string]InstanceInfo) error {
+	config, err := readManifest(source, id)
 	if err != nil {
 		return err
+	}
+	if config.Instance != nil {
+		instances[id] = config.named
 	}
 	loaded := Loaded{config: config}
 	if _, err := loaded.Describe(); err != nil {

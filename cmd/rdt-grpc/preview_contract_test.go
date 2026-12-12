@@ -69,6 +69,14 @@ func TestPreviewContracts(t *testing.T) {
 	minPort, maxPort, count := int64(1), int64(65535), largeInteger
 	const bundle = "format_version: 1\npresets: [{id: redis}, {id: postgres}]\n#"
 	const profiled = "format_version: 2\npresets: [{id: postgres, name: demo-db, params: {port: 15432}}]\nprofiles: {demo: {demo-db: {port: 25432}}}"
+	local, err := filepath.Abs(filepath.Join("..", "..", "examples", "local-stack"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	localStack, err := os.ReadFile(filepath.Join(local, "stack.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	atBundleLimit := bundle + strings.Repeat("x", 64*1024-len(bundle))
 	for _, catalog := range []struct {
 		name, dir string
@@ -118,6 +126,13 @@ profiles:
 				cliError: "invalid_arguments", grpcError: codes.InvalidArgument, errorContains: "bundle exceeds 64 KiB"},
 			{name: "stack requires a regular Compose path", tool: "stack_preview", bundle: bundle, compose: "directory.yaml",
 				cliError: "project_error", grpcError: codes.FailedPrecondition, errorContains: "expected a regular file at the Compose path"},
+		}},
+		{name: "local instances", dir: filepath.Join(local, "presets"), cases: []previewContractCase{
+			{name: "local forward reference with profile", tool: "stack_preview", bundle: string(localStack), profile: "local",
+				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
+				diffContains: []string{`"orders", "-p", "6380"`, "condition: service_healthy", "sessions-data:/data", "orders-data:/data"}},
+			{name: "inactive profile uses local schema", tool: "stack_preview", bundle: strings.Replace(string(localStack), "listener: 6380", "port: 6380", 1),
+				cliError: "invalid_arguments", grpcError: codes.InvalidArgument, errorContains: "unknown bundle profile parameter"},
 		}},
 		{name: "custom", dir: writeContractCatalog(t), cases: []previewContractCase{
 			{name: "list", tool: "preset_list", want: previewContractResult{Presets: []string{"private", "worker"}}},

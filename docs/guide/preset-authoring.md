@@ -48,6 +48,73 @@ rdt preset validate example-web --preset-dir ./examples/presets --set port=8181
 
 Validation checks the manifest, parameter values, artifact paths, rendering and Compose fragment structure. For the full Docker Compose check, generate the project in a temporary directory and run `docker compose -f <compose-file> config --quiet` on it. Use `rdt add --dry-run` with the target project to check conflicts.
 
+## Named instances in a local catalog
+
+Try the [local stack example](https://github.com/Locker-Room-Tools/RDT-GO/tree/main/examples/local-stack) from the repository root.
+
+```sh
+cd examples/local-stack
+rdt preset show cache-check --preset-dir ./presets
+rdt bundle validate stack.yaml --profile local --preset-dir ./presets
+rdt add --bundle stack.yaml --profile local --preset-dir ./presets --dry-run
+```
+
+The example defines its own `redis` preset. The `probe` client references
+`orders`, even though the provider appears later in the file. The local
+profile changes its listener to 6380 while `sessions` keeps 6379. The preview
+shows the client command and the health dependency. RDT starts no containers.
+
+Keep `format_version: 1` in each preset manifest. Add an `instance` mapping
+to opt into v2 bundles. For example, the provider declares its internal
+listener as an integer parameter with a default and bounds from 1 to 65535.
+
+```yaml
+instance:
+  storage: data
+  service_port_parameter: listener
+```
+
+For a fixed listener, use `service_port: 6379` instead. A provider needs an
+enabled healthcheck with a test. Declare the consumer's reference in its
+own manifest.
+
+```yaml
+instance:
+  storage: none
+  reference:
+    parameter: host
+    providers: [redis]
+    required: true
+    value: host
+    port_parameter: server_port
+```
+
+Use a non-secret string destination. With `host`, the provider name goes
+into that string and its internal port goes into a separate non-secret
+integer parameter with port bounds and a default. For `host_port` or
+`http_url`, omit `port_parameter` and use the combined address. In the
+bundle, write `references: {host: orders}`. RDT fills the destination
+parameters after selecting the profile. A consumer has one outgoing link
+and cannot itself provide a listener.
+
+- Render exactly one service. Use `{{ instanceService "redis" }}` for its
+  key and `{{ .Instance }}` to scope generated files under `<name>/`.
+- With `storage: data`, define one empty top-level volume `<name>-data`
+  and mount it once. With `storage: none`, omit volumes and mounts.
+- Leave dependencies and networking to RDT. Use the default Compose network
+  without service aliases, fixed container names or extra resources.
+- Set explicit environment values. Use `requiredEnv` or `defaultEnv` so host
+  variables have the instance prefix. Avoid inherited keys and `env_file`.
+- Select one local directory for the whole stack. Catalog-qualified IDs,
+  remote catalogs and mixed sources are outside this mode. Save the original
+  stack alongside the catalog. Compose export only recognizes supported
+  built-in models.
+
+The same files work with the terminal builder. Use Ctrl+O to open the
+`presets` directory, then press `s` and `o` to open `stack.yaml`.
+MCP and gRPC previews use the server's startup `--preset-dir`. A bundle
+cannot change the server's catalog.
+
 ## Register a team catalog
 
 Register a local checkout or directory once to use its presets from any project.

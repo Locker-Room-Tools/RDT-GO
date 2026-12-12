@@ -44,8 +44,7 @@ func (p BundleProfiles) read(requests []PresetRequest, profiles *yaml.Node) erro
 		instances[requests[i].Name] = &requests[i]
 	}
 
-	// Named bundles use the built-in catalog, so profile keys can be checked
-	// even when their profile is inactive.
+	// Check inactive profiles against the same source as the selected one.
 	parameters := make(map[string][]preset.ParameterInfo)
 	return eachEntry(profiles, func(profile, targets *yaml.Node) error {
 		if profile.Tag != "!!str" || !preset.ValidInstanceName(profile.Value) {
@@ -66,7 +65,7 @@ func (p BundleProfiles) read(requests []PresetRequest, profiles *yaml.Node) erro
 			}
 			fields, ok := parameters[request.ID]
 			if !ok {
-				fields, err = preset.Describe(request.ID, "")
+				fields, err = request.instances.Describe(request.ID)
 				if err != nil {
 					return fmt.Errorf("cannot describe the bundle profile target at line %d", target.Line)
 				}

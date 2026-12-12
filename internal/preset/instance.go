@@ -10,33 +10,29 @@ func ValidInstanceName(name string) bool {
 	return presetID.MatchString(name) && hostnameLabel.MatchString(name)
 }
 
-// SupportsInstances reports whether a built-in preset supports named instances.
-func SupportsInstances(id string) bool {
-	info, _ := BuiltinInstance(id)
-	return info.Storage != ""
+// Describe returns the schema used to validate profile overrides.
+func (c *InstanceCatalog) Describe(id string) ([]ParameterInfo, error) {
+	config, ok := c.definitions[id]
+	if !ok {
+		return nil, fmt.Errorf("preset %q does not support named instances in the selected catalog", id)
+	}
+	return (&Loaded{config: config}).Describe()
 }
 
-// LoadInstance opens a built-in preset whose templates support named instances.
-func LoadInstance(id, dir, name string) (*Loaded, error) {
+// Load opens the preset's rooted template source using its validated manifest.
+func (c *InstanceCatalog) Load(id, name string) (*Loaded, error) {
 	if !ValidInstanceName(name) {
 		return nil, errors.New("invalid preset instance name")
 	}
-	if dir != "" {
-		return nil, errors.New("named instances require the built-in preset catalog")
+	config, ok := c.definitions[id]
+	if !ok {
+		return nil, fmt.Errorf("preset %q does not support named instances in the selected catalog", id)
 	}
-	info, err := BuiltinInstance(id)
+	source, closePreset, err := openPreset(id, c.dir)
 	if err != nil {
 		return nil, err
 	}
-	if info.Storage == "" {
-		return nil, fmt.Errorf("preset %q does not support named instances", id)
-	}
-	loaded, err := Load(id, dir)
-	if err != nil {
-		return nil, err
-	}
-	loaded.instance = name
-	return loaded, nil
+	return &Loaded{source: source, config: config, instance: name, builtin: c.dir == "", close: closePreset}, nil
 }
 
 // ServiceName is the service key expected by built-in preset port selection.
