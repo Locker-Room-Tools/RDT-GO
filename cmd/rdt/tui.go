@@ -539,10 +539,6 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.O
 		return
 	}
 
-	preview := portReport(plan) + plan.Diff
-	if plan.DataMount != nil {
-		preview = dataMountLabel(*plan.DataMount) + "\n" + preview
-	}
 	apply := func() {
 		result := ui.finishPreview(true)
 		if result.err != nil && result.change.Status != add.Applied {
@@ -577,7 +573,7 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.O
 	if plan.Network != "" {
 		title += fmt.Sprintf("\nNetwork %q", plan.Network)
 	}
-	ui.showChangePreview(title, preview, "Edit parameters", apply, showForm)
+	ui.showChangePreview(title, plan, "Edit parameters", apply, showForm)
 }
 
 func (ui *serviceTUI) awaitPreview(run func(func(add.ChangeResult) (bool, error)) (add.ChangeResult, error)) (add.ChangeResult, error) {
@@ -604,15 +600,13 @@ func (ui *serviceTUI) awaitPreview(run func(func(add.ChangeResult) (bool, error)
 	}
 }
 
-func (ui *serviceTUI) showChangePreview(title, preview, backLabel string, onApply, back func()) {
+func (ui *serviceTUI) showChangePreview(title string, plan add.ChangeResult, backLabel string, onApply, back func()) {
+	preview := portReport(plan) + plan.Diff
+	if plan.DataMount != nil {
+		preview = dataMountLabel(*plan.DataMount) + "\n" + preview
+	}
 	diff := newDiffView(preview)
 	apply := tview.NewButton("Apply").SetSelectedFunc(onApply)
-	diff.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		if event.Key() == tcell.KeyRune {
-			return nil
-		}
-		return event
-	})
 	diff.SetDoneFunc(func(key tcell.Key) {
 		if key == tcell.KeyTab || key == tcell.KeyBacktab {
 			ui.app.SetFocus(apply)
@@ -622,10 +616,37 @@ func (ui *serviceTUI) showChangePreview(title, preview, backLabel string, onAppl
 	button := tview.NewFlex().AddItem(apply, 10, 0, false)
 	body := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(diff, 0, 1, true).AddItem(button, 1, 0, false)
-	ui.showWithTarget(title, "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc "+backLabel, body, diff, func() {
-		ui.finishPreview(false)
-		back()
+	show := func() {
+		ui.showWithTarget(title, "f Files   ↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc "+backLabel, body, diff, func() {
+			ui.finishPreview(false)
+			back()
+		})
+	}
+	diff.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyRune {
+			if event.Rune() == 'f' {
+				ui.previewFiles(plan, show)
+			}
+			return nil
+		}
+		return event
 	})
+	show()
+}
+
+func (ui *serviceTUI) previewFiles(plan add.ChangeResult, back func()) {
+	list := tview.NewList().ShowSecondaryText(false).SetUseStyleTags(false, false)
+	show := func() {
+		ui.showWithTarget("Preview · Files", "Enter View diff   Esc Full preview", list, list, back)
+	}
+	for i, file := range plan.Files {
+		label := fmt.Sprintf("%s  %q", file.Action, file.Path)
+		list.AddItem(label, "", 0, func() {
+			view := newDiffView(plan.FileDiffs[i])
+			ui.showWithTarget("Preview · File diff", "↑/↓ Scroll   Esc Files", view, view, show)
+		})
+	}
+	show()
 }
 
 func newDiffView(diff string) *tview.TextView {
