@@ -14,8 +14,13 @@ import (
 
 const maxBundleBytes = 64 * 1024
 
-// ParseBundle reads a version 1 or 2 YAML bundle without opening files or resolving environment variables.
+// ParseBundle reads the base requests of a version 1 or 2 YAML bundle.
 func ParseBundle(input io.Reader) ([]PresetRequest, error) {
+	return ParseBundleWithProfile(input, "")
+}
+
+// ParseBundleWithProfile reads a bundle and overlays one explicitly selected profile.
+func ParseBundleWithProfile(input io.Reader, profile string) ([]PresetRequest, error) {
 	data, err := io.ReadAll(io.LimitReader(input, maxBundleBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read bundle: %w", err)
@@ -34,12 +39,15 @@ func ParseBundle(input io.Reader) ([]PresetRequest, error) {
 	}
 	var version *yaml.Node
 	var entries *yaml.Node
+	var profiles *yaml.Node
 	if err := eachEntry(root, func(key, value *yaml.Node) error {
 		switch key.Value {
 		case "format_version":
 			version = value
 		case "presets":
 			entries = value
+		case "profiles":
+			profiles = value
 		default:
 			return fmt.Errorf("unknown bundle key at line %d", key.Line)
 		}
@@ -50,6 +58,9 @@ func ParseBundle(input io.Reader) ([]PresetRequest, error) {
 	var number int64
 	if version == nil || version.Tag != "!!int" || version.Decode(&number) != nil || (number != 1 && number != 2) {
 		return nil, errors.New("bundle format_version must be 1 or 2")
+	}
+	if number == 1 && (profiles != nil || profile != "") {
+		return nil, errors.New("bundle profiles require format_version 2")
 	}
 	if entries == nil || entries.Tag != "!!seq" || len(entries.Content) == 0 {
 		return nil, errors.New("bundle presets must be a non-empty list")
@@ -74,6 +85,11 @@ func ParseBundle(input io.Reader) ([]PresetRequest, error) {
 		}
 		seen[key] = true
 		requests = append(requests, request)
+	}
+	if profiles != nil || profile != "" {
+		if err := applyBundleProfile(requests, profiles, profile); err != nil {
+			return nil, err
+		}
 	}
 	return requests, nil
 }
@@ -111,32 +127,9 @@ func bundleRequest(item *yaml.Node, named bool) (PresetRequest, error) {
 				return nil
 			})
 		case "params":
-			if value.Tag != "!!map" {
-				return errors.New("params must be a mapping")
-			}
-			request.Overrides = make(map[string]any)
-			return eachEntry(value, func(key, value *yaml.Node) error {
-				if key.Tag == "!!str" && value.Kind == yaml.ScalarNode {
-					switch value.Tag {
-					case "!!str":
-						request.Overrides[key.Value] = value.Value
-						return nil
-					case "!!int":
-						var number int64
-						if err := value.Decode(&number); err == nil {
-							request.Overrides[key.Value] = number
-							return nil
-						}
-					case "!!bool":
-						var boolean bool
-						if err := value.Decode(&boolean); err == nil {
-							request.Overrides[key.Value] = boolean
-							return nil
-						}
-					}
-				}
-				return fmt.Errorf("parameter at line %d needs a string key and a string, integer or boolean value", key.Line)
-			})
+			var err error
+			request.Overrides, err = bundleParameters(value)
+			return err
 		default:
 			return fmt.Errorf("unknown preset key at line %d", key.Line)
 		}
@@ -152,6 +145,36 @@ func bundleRequest(item *yaml.Node, named bool) (PresetRequest, error) {
 		return PresetRequest{}, errors.New("name is required for a version 2 bundle")
 	}
 	return request, nil
+}
+
+func bundleParameters(value *yaml.Node) (map[string]any, error) {
+	if value.Tag != "!!map" {
+		return nil, errors.New("params must be a mapping")
+	}
+	params := make(map[string]any)
+	err := eachEntry(value, func(key, value *yaml.Node) error {
+		if key.Tag == "!!str" && value.Kind == yaml.ScalarNode {
+			switch value.Tag {
+			case "!!str":
+				params[key.Value] = value.Value
+				return nil
+			case "!!int":
+				var number int64
+				if err := value.Decode(&number); err == nil {
+					params[key.Value] = number
+					return nil
+				}
+			case "!!bool":
+				var boolean bool
+				if err := value.Decode(&boolean); err == nil {
+					params[key.Value] = boolean
+					return nil
+				}
+			}
+		}
+		return fmt.Errorf("parameter at line %d needs a string key and a string, integer or boolean value", key.Line)
+	})
+	return params, err
 }
 
 // RunBundle uses the batch planner with reference validation for a parsed bundle.
