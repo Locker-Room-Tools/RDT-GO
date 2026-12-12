@@ -244,7 +244,7 @@ func canonicalBundlePath(path string) (string, error) {
 func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir string) (*instanceResources, error) {
 	bindings, err := resolveInstanceBindings(requests)
 	if err != nil {
-		return nil, errors.New("cannot resolve bundle preset instances")
+		return nil, fmt.Errorf("cannot resolve bundle preset instances: %w", err)
 	}
 	plan.desired = &yaml.Node{Kind: yaml.MappingNode}
 	sections := make(map[string]*yaml.Node)
@@ -275,7 +275,7 @@ func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir strin
 			return nil, fmt.Errorf("invalid Compose resources in bundle preset %d", index+1)
 		}
 		if instances != nil {
-			if err := instances.record(request, binding.dependency, incoming); err != nil {
+			if err := instances.record(request, binding, incoming); err != nil {
 				return nil, fmt.Errorf("invalid named instance in bundle preset %d", index+1)
 			}
 		}

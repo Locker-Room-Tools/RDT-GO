@@ -312,7 +312,11 @@ func (s *tuiStack) dependencies() {
 }
 
 func stackReference(request add.PresetRequest, ids map[string]string) (string, bool) {
-	key, providers, required := add.BundleInstanceReference(request.ID)
+	info, err := preset.BuiltinInstance(request.ID)
+	if err != nil {
+		return err.Error(), false
+	}
+	key, providers, required := info.Reference.Parameter, info.Reference.Providers, info.Reference.Required
 	if key == "" {
 		return "No outgoing references", true
 	}

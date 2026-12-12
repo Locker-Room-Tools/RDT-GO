@@ -135,7 +135,14 @@ func TestServiceTUIStackCompanions(t *testing.T) {
 	ui.press(tcell.KeyEscape)
 	ui.typeText("r")
 	ui.waitFor("No additional companions")
-	ui.press(tcell.KeyEscape, tcell.KeyEscape)
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("Stack · pgadmin parameters")
+	ui.press(tcell.KeyTab)
+	replaceStackText(ui, len("orders"), "")
+	saveStackEntry(ui, "2. pgadmin (pgadmin)")
+	ui.typeText("g")
+	ui.waitFor("db_host (optional, unlinked)")
+	ui.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)
 	ui.waitForExit()
 	checkNoTUIFiles(t)
 }
@@ -146,16 +153,16 @@ func TestStackCompanionSettings(t *testing.T) {
 		{"mongodb", "db_host", "mongodb"},
 		{"kafka", "bootstrap_servers", "kafka:19092"},
 	} {
-		got := stackCompanion(add.PresetRequest{ID: test.id, Overrides: map[string]any{"internal_port": int64(19092)}})
-		if got.Overrides[test.key] != test.want {
+		got := stackCompanions(add.PresetRequest{ID: test.id, Overrides: map[string]any{"internal_port": int64(19092)}})
+		if len(got) != 1 || got[0].Overrides[test.key] != test.want {
 			t.Errorf("%s suggested %+v", test.id, got)
 		}
 	}
-	got := stackCompanion(add.PresetRequest{ID: "mysql", Name: "orders"})
-	if got.ID != "phpmyadmin" || got.References["db_host"] != "orders" {
+	got := stackCompanions(add.PresetRequest{ID: "mysql", Name: "orders"})
+	if len(got) != 1 || got[0].ID != "phpmyadmin" || got[0].References["db_host"] != "orders" {
 		t.Fatalf("named companion: %+v", got)
 	}
-	if got := stackCompanion(add.PresetRequest{ID: "redis"}); got.ID != "" {
+	if got := stackCompanions(add.PresetRequest{ID: "redis"}); len(got) != 0 {
 		t.Fatalf("unexpected companion: %+v", got)
 	}
 }

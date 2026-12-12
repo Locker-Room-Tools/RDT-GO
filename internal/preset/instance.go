@@ -12,13 +12,8 @@ func ValidInstanceName(name string) bool {
 
 // SupportsInstances reports whether a built-in preset supports named instances.
 func SupportsInstances(id string) bool {
-	switch id {
-	case "postgres", "pgadmin", "mysql", "mariadb", "phpmyadmin", "prometheus", "grafana",
-		"redis", "valkey", "mongodb", "mongo-express", "rabbitmq", "kafka", "kafka-ui":
-		return true
-	default:
-		return false
-	}
+	info, _ := BuiltinInstance(id)
+	return info.Storage != ""
 }
 
 // LoadInstance opens a built-in preset whose templates support named instances.
@@ -29,7 +24,11 @@ func LoadInstance(id, dir, name string) (*Loaded, error) {
 	if dir != "" {
 		return nil, errors.New("named instances require the built-in preset catalog")
 	}
-	if !SupportsInstances(id) {
+	info, err := BuiltinInstance(id)
+	if err != nil {
+		return nil, err
+	}
+	if info.Storage == "" {
 		return nil, fmt.Errorf("preset %q does not support named instances", id)
 	}
 	loaded, err := Load(id, dir)

@@ -31,20 +31,26 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 	}
 	form := tview.NewForm().SetItemPadding(0)
 	var nameField, referenceField *tview.InputField
-	reference, providers, required := add.BundleInstanceReference(request.ID)
-	provider := strings.Join(providers, " or ")
+	var ref preset.InstanceReference
 	if s.named {
+		info, err := preset.BuiltinInstance(request.ID)
+		if err != nil {
+			s.ui.closePreset()
+			s.ui.status.SetText(err.Error())
+			return
+		}
+		ref = info.Reference
 		nameField = tview.NewInputField().SetLabel("Instance name").SetText(request.Name)
 		form.AddFormItem(nameField)
-		if reference != "" {
-			label := provider + " instance"
-			if required {
+		if ref.Parameter != "" {
+			label := strings.Join(ref.Providers, " or ") + " instance"
+			if ref.Required {
 				label += " *"
 			}
-			referenceField = tview.NewInputField().SetLabel(label).SetText(request.References[reference])
+			referenceField = tview.NewInputField().SetLabel(label).SetText(request.References[ref.Parameter])
 			form.AddFormItem(referenceField)
 			parameters = slices.DeleteFunc(parameters, func(parameter preset.ParameterInfo) bool {
-				return parameter.Name == reference || reference == "db_host" && parameter.Name == "db_port"
+				return parameter.Name == ref.Parameter || parameter.Name == ref.PortParameter
 			})
 		}
 	}
@@ -78,7 +84,7 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 				showProblem(1, "Enter a valid instance name for the reference.")
 				return
 			}
-			configured.References = map[string]string{reference: target}
+			configured.References = map[string]string{ref.Parameter: target}
 		}
 		for i, parameter := range parameters {
 			field := fieldsStart + i
@@ -100,7 +106,7 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 	var choices []string
 	if referenceField != nil {
 		for _, other := range s.requests {
-			if slices.Contains(providers, other.ID) {
+			if slices.Contains(ref.Providers, other.ID) {
 				choices = append(choices, other.Name)
 			}
 		}
@@ -119,7 +125,7 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 	if len(choices) > 0 {
 		s.ui.status.SetText("Compatible instances: " + strings.Join(choices, ", "))
 	} else if referenceField != nil {
-		s.ui.status.SetText("Reference a " + provider + " instance by name.")
+		s.ui.status.SetText("Reference a " + strings.Join(ref.Providers, " or ") + " instance by name.")
 	}
 	capture := s.ui.app.GetInputCapture()
 	s.ui.app.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
@@ -129,7 +135,7 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 				next := (slices.Index(choices, referenceField.GetText()) + 1) % len(choices)
 				referenceField.SetText(choices[next])
 				s.ui.app.SetFocus(form.SetFocus(1))
-				s.ui.status.SetText("Selected " + choices[next] + " for " + reference)
+				s.ui.status.SetText("Selected " + choices[next] + " for " + ref.Parameter)
 				return nil
 			}
 		case tcell.KeyF4:
