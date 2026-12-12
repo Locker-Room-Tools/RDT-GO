@@ -160,6 +160,30 @@ project. That preview also checks for conflicts with the target files and
 can preview port allocation with `--auto-port`. Standalone validation
 checks the configured ports and leaves Compose variable expressions unresolved.
 
+## Build a stack in the terminal
+
+Run `rdt` and press `s` in the preset catalog to open the stack builder for
+the selected catalog. Use the arrow keys to select a row and Enter to open it.
+Choose **Change bundle format** or press `n` before adding items to build a
+version 2 stack from the built-in catalog. Enter an instance name and any
+reference to another instance when editing a named preset.
+
+- `a` opens the preset picker. Press `/` to search there.
+- Enter on a preset opens its parameters. Use Tab and Shift+Tab to move between
+  fields and buttons, and Space to toggle a checkbox. **Save** or F4 updates the
+  item. Esc returns to the stack with its previous saved settings.
+- `u` and `d` move the selected preset up or down. Delete removes it.
+- `p` previews the full stack against the selected Compose files. Press Tab
+  to focus **Apply** and Enter to apply the entire stack as one change. Esc
+  cancels the preview and retains the draft.
+- `w` validates the standalone bundle and saves editable YAML. The path must
+  be unused. Secret inputs stay in the draft and can be used when applying from
+  the TUI. Clear them before saving a bundle. Set the Compose paths and any
+  runtime flags separately when applying the saved file.
+
+Use **Compose files** to change the preview and apply target. Esc returns to
+the catalog. Press `s` again to continue editing the draft for that catalog.
+
 ## Environment variables and project validation
 
 Use Compose variable expressions in string overrides that render into Compose

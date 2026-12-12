@@ -30,6 +30,7 @@ type serviceTUI struct {
 	status       *tview.TextView
 	loaded       *preset.Loaded
 	confirm      func(bool) tuiResult
+	stacks       map[string]*tuiStackDraft
 	appliedPaths []string
 	partialErr   error
 }
@@ -185,7 +186,7 @@ func (ui *serviceTUI) openCatalog(dir string) error {
 			ui.status.SetText("")
 		}
 	}
-	const navigation = "↑/↓ Select   Enter Open   Ctrl+O Catalog directory   Ctrl+R Remove service"
+	const navigation = "↑/↓ Select   Enter Open   s Stack   Ctrl+O Catalog directory   Ctrl+R Remove service"
 	searching := false
 	var show func()
 	show = func() {
@@ -202,6 +203,10 @@ func (ui *serviceTUI) openCatalog(dir string) error {
 	}
 	list.SetSelectedFunc(func(_ int, id, _ string, _ rune) { ui.openPreset(id, dir, show) })
 	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if !searching && event.Key() == tcell.KeyRune && event.Rune() == 's' {
+			ui.openStack(dir, show)
+			return nil
+		}
 		if event.Key() == tcell.KeyCtrlR {
 			ui.openRemovalPicker(show)
 			return nil
@@ -317,30 +322,12 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 		})
 	}
 	for i, p := range parameters {
-		label := p.Name
-		if p.Required {
-			label += " *"
-		}
-		if p.Type == "boolean" && !p.Secret {
-			checked, _ := p.Default.(bool)
-			form.AddCheckbox(label, checked, nil)
-			continue
-		}
-		field := tview.NewInputField().SetLabel(label)
-		switch {
-		case p.Secret:
-			field.SetMaskCharacter('*')
-			if p.HasDefault {
-				field.SetPlaceholder("Preset default")
-			}
-		case p.HasDefault:
-			field.SetText(fmt.Sprint(p.Default))
-		}
-		if id == "grafana" && dir == "" && p.Name == "prometheus_url" {
+		item := presetParameterField(p, nil, false)
+		if field, ok := item.(*tview.InputField); ok && id == "grafana" && dir == "" && p.Name == "prometheus_url" {
 			prometheusField, prometheusIndex, prometheusDefault = field, i, field.GetText()
 			field.SetChangedFunc(func(string) { explicitURL = true })
 		}
-		form.AddFormItem(field)
+		form.AddFormItem(item)
 	}
 	submit = func(advanced bool) {
 		if ui.needsTarget {
@@ -354,27 +341,15 @@ func (ui *serviceTUI) openPreset(id, dir string, back func()) {
 		}
 		overrides := make(map[string]any, len(parameters))
 		for i, p := range parameters {
-			var answer preset.TextValue
-			switch field := form.GetFormItem(i).(type) {
-			case *tview.Checkbox:
-				answer = preset.TextValue(fmt.Sprint(field.IsChecked()))
-			case *tview.InputField:
-				answer = preset.TextValue(field.GetText())
-			}
-			if p.Required && answer == "" {
-				ui.status.SetText(fmt.Sprintf("Parameter %q is required.", p.Name))
+			answer, supplied, problem := presetParameterAnswer(loaded, p, form.GetFormItem(i))
+			if problem != "" {
+				ui.status.SetText(problem)
 				ui.app.SetFocus(form.SetFocus(i))
 				return
 			}
-			if answer == "" && (p.Type != "string" || p.Secret) {
-				continue
+			if supplied {
+				overrides[p.Name] = answer
 			}
-			if err := loaded.ValidateAnswer(p.Name, answer); err != nil {
-				ui.status.SetText(err.Error())
-				ui.app.SetFocus(form.SetFocus(i))
-				return
-			}
-			overrides[p.Name] = answer
 		}
 		if advanced {
 			ui.advanced(overrides, &options, showForm)
@@ -545,44 +520,27 @@ func (ui *serviceTUI) chooseNetwork(id string, showForm func(), choose func(stri
 }
 
 func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.Options, showForm, showCatalog func()) {
-	// Keep the confirmed transaction's original snapshot until the user decides.
-	plans := make(chan add.ChangeResult)
-	decisions := make(chan bool)
-	done := make(chan tuiResult)
-	go func() {
-		change, err := add.RunConfirmed(ui.paths, ui.loaded, overrides, options, func(plan add.ChangeResult) (bool, error) {
-			plans <- plan
-			return <-decisions, nil
-		})
-		done <- tuiResult{change, err}
-	}()
-
-	var plan add.ChangeResult
-	select {
-	case result := <-done:
+	plan, err := ui.awaitPreview(func(confirm func(add.ChangeResult) (bool, error)) (add.ChangeResult, error) {
+		return add.RunConfirmed(ui.paths, ui.loaded, overrides, options, confirm)
+	})
+	if err != nil {
 		var conflict *add.PortConflict
-		if errors.As(result.err, &conflict) {
+		if errors.As(err, &conflict) {
 			ui.choosePort(id, conflict, func(port uint16) {
 				options.PortChoice = &port
 				ui.preview(id, overrides, options, showForm, showCatalog)
 			}, showForm)
-		} else if result.err != nil {
-			ui.status.SetText(result.err.Error())
+		} else {
+			ui.status.SetText(err.Error())
 		}
 		return
-	case plan = <-plans:
-		ui.confirm = func(apply bool) tuiResult {
-			decisions <- apply
-			return <-done
-		}
 	}
 
 	preview := portReport(plan) + plan.Diff
 	if plan.DataMount != nil {
 		preview = dataMountLabel(*plan.DataMount) + "\n" + preview
 	}
-	diff := newDiffView(preview)
-	apply := tview.NewButton("Apply").SetSelectedFunc(func() {
+	apply := func() {
 		result := ui.finishPreview(true)
 		if result.err != nil && result.change.Status != add.Applied {
 			details := tview.NewTextView().SetText(fmt.Sprintf("%v\nBuild a new preview to retry.", result.err))
@@ -611,7 +569,41 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.O
 			return
 		}
 		returnToCatalog()
-	})
+	}
+	title := id + " · Preview"
+	if plan.Network != "" {
+		title += fmt.Sprintf("\nNetwork %q", plan.Network)
+	}
+	ui.showChangePreview(title, preview, "Edit parameters", apply, showForm)
+}
+
+func (ui *serviceTUI) awaitPreview(run func(func(add.ChangeResult) (bool, error)) (add.ChangeResult, error)) (add.ChangeResult, error) {
+	// Retain the planner's project snapshot while the diff is on screen.
+	plans := make(chan add.ChangeResult)
+	decisions := make(chan bool)
+	done := make(chan tuiResult)
+	go func() {
+		change, err := run(func(plan add.ChangeResult) (bool, error) {
+			plans <- plan
+			return <-decisions, nil
+		})
+		done <- tuiResult{change, err}
+	}()
+	select {
+	case result := <-done:
+		return result.change, result.err
+	case plan := <-plans:
+		ui.confirm = func(apply bool) tuiResult {
+			decisions <- apply
+			return <-done
+		}
+		return plan, nil
+	}
+}
+
+func (ui *serviceTUI) showChangePreview(title, preview, backLabel string, onApply, back func()) {
+	diff := newDiffView(preview)
+	apply := tview.NewButton("Apply").SetSelectedFunc(onApply)
 	diff.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyRune {
 			return nil
@@ -627,13 +619,9 @@ func (ui *serviceTUI) preview(id string, overrides map[string]any, options add.O
 	button := tview.NewFlex().AddItem(apply, 10, 0, false)
 	body := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(diff, 0, 1, true).AddItem(button, 1, 0, false)
-	title := id + " · Preview"
-	if plan.Network != "" {
-		title += fmt.Sprintf("\nNetwork %q", plan.Network)
-	}
-	ui.showWithTarget(title, "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc Edit parameters", body, diff, func() {
+	ui.showWithTarget(title, "↑/↓ Scroll   Tab Focus Apply   Enter Select   Esc "+backLabel, body, diff, func() {
 		ui.finishPreview(false)
-		showForm()
+		back()
 	})
 }
 
