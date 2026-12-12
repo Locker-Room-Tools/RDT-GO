@@ -36,6 +36,9 @@ func runCompose(args []string, jsonMode bool) (commandResult, error) {
 	if len(args) > 0 && args[0] == "image-updates" {
 		return runComposeImageUpdates(args[1:])
 	}
+	if len(args) > 0 && args[0] == "image-digests" {
+		return runComposeImageDigests(args[1:])
+	}
 	if len(args) < 2 || args[0] != "override" {
 		return nil, invalidArguments("expected compose override and a service name. " + usage)
 	}
