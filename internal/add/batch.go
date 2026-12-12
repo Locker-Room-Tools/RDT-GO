@@ -28,6 +28,15 @@ func RunBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 }
 
 func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dryRun, checkReferences bool) (ChangeResult, error) {
+	return planAndRunBatch(paths, presetDir, requests, dryRun, checkReferences, nil)
+}
+
+// RunBundleConfirmed previews one bundle transaction and applies that same plan if approved.
+func RunBundleConfirmed(paths ComposeFiles, presetDir string, requests []PresetRequest, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
+	return planAndRunBatch(paths, presetDir, requests, false, true, confirm)
+}
+
+func planAndRunBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dryRun, checkReferences bool, confirm func(ChangeResult) (bool, error)) (ChangeResult, error) {
 	if len(requests) == 0 {
 		return ChangeResult{}, &Failure{Kind: InputFailure, Err: errors.New("supply at least one preset")}
 	}
@@ -45,7 +54,7 @@ func runBatch(paths ComposeFiles, presetDir string, requests []PresetRequest, dr
 	if err != nil {
 		return ChangeResult{}, err
 	}
-	change, err := finishChange(project, paths.Output, plan.merged, plan.edits, plan.files, options, dryRun, plan.secret, nil, history.Batch, plan.records...)
+	change, err := finishChange(project, paths.Output, plan.merged, plan.edits, plan.files, options, dryRun, plan.secret, confirm, history.Batch, plan.records...)
 	if err == nil && change.Status == Applied {
 		change.PostAdd = strings.Join(plan.postAdd, "\n\n")
 	}

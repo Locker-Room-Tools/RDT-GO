@@ -43,16 +43,11 @@ func resolveInstanceBindings(requests []PresetRequest) (map[string]instanceBindi
 
 func bindInstance(request PresetRequest, idsByName map[string]string) (instanceBinding, error) {
 	binding := instanceBinding{overrides: request.Overrides}
-	var parameter, provider string
-	var required bool
-	switch request.ID {
-	case "pgadmin":
-		parameter, provider = "db_host", "postgres"
+	parameter, provider, required := BundleInstanceReference(request.ID)
+	if request.ID == "pgadmin" {
 		if _, supplied := request.Overrides["db_port"]; supplied {
 			return binding, errors.New("named pgAdmin uses the PostgreSQL instance's internal port instead of params.db_port")
 		}
-	case "grafana":
-		parameter, provider, required = "prometheus_url", "prometheus", true
 	}
 	if _, supplied := request.Overrides[parameter]; parameter != "" && supplied {
 		return binding, fmt.Errorf("use references.%s to select a named %s instance", parameter, provider)
@@ -79,4 +74,16 @@ func bindInstance(request PresetRequest, idsByName map[string]string) (instanceB
 	binding.overrides[parameter] = value
 	binding.dependency = target
 	return binding, nil
+}
+
+// BundleInstanceReference describes the optional or required reference for a v2 preset.
+func BundleInstanceReference(id string) (parameter, provider string, required bool) {
+	switch id {
+	case "pgadmin":
+		return "db_host", "postgres", false
+	case "grafana":
+		return "prometheus_url", "prometheus", true
+	default:
+		return "", "", false
+	}
 }
