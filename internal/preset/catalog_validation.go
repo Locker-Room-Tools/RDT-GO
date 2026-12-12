@@ -72,7 +72,7 @@ func validateCatalogPreset(source fs.FS, id string) error {
 		return err
 	}
 	if err := validateTemplateSource(source, config.Compose); err != nil {
-		return fmt.Errorf("Compose template: %w", err)
+		return fmt.Errorf("invalid Compose template: %w", err)
 	}
 	for _, key := range slices.Sorted(maps.Keys(config.Files)) {
 		if !templateKey.MatchString(key) {
