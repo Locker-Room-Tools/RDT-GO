@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -94,6 +95,22 @@ func (s previewServer) PreviewAdd(_ context.Context, req *rpc.PreviewAddRequest)
 		return nil, operationError(err)
 	}
 	return &rpc.PreviewAddResponse{Diff: plan.Diff, Files: fileChanges(plan.Files)}, nil
+}
+
+func (s previewServer) PreviewBundle(_ context.Context, req *rpc.PreviewBundleRequest) (*rpc.PreviewBundleResponse, error) {
+	paths, err := add.ComposeFilesInDirectory(s.projectDir, req.GetComposeFile(), req.GetBaseFile())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	requests, err := add.ParseBundle(strings.NewReader(req.GetBundle()))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	plan, err := add.RunBundle(paths, s.catalogDir, requests, true)
+	if err != nil {
+		return nil, operationError(err)
+	}
+	return &rpc.PreviewBundleResponse{Diff: plan.Diff, Files: fileChanges(plan.Files)}, nil
 }
 
 func (s previewServer) PreviewRemove(_ context.Context, req *rpc.PreviewRemoveRequest) (*rpc.PreviewRemoveResponse, error) {
