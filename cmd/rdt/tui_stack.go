@@ -208,7 +208,7 @@ func (s *tuiStack) preview() {
 		s.message("Stack · Preview failed", err.Error(), s.show)
 		return
 	}
-	s.ui.showChangePreview("Stack · Preview", portReport(plan)+plan.Diff, "Stack", func() { s.apply(paths) }, s.show)
+	s.ui.showChangePreview("Stack · Preview", plan, "Stack", func() { s.apply(paths) }, s.show)
 }
 
 func (s *tuiStack) apply(paths add.ComposeFiles) {
@@ -222,7 +222,11 @@ func (s *tuiStack) apply(paths add.ComposeFiles) {
 	s.ui.appliedPaths = append(s.ui.appliedPaths, paths.Output)
 	finish := func() {
 		s.show()
-		s.ui.status.SetText(fmt.Sprintf("Applied %d presets.", len(s.requests)))
+		if len(s.requests) == 1 {
+			s.ui.status.SetText("Applied 1 preset.")
+		} else {
+			s.ui.status.SetText(fmt.Sprintf("Applied %d presets.", len(s.requests)))
+		}
 	}
 	if result.err != nil {
 		s.ui.partialErr = errors.Join(s.ui.partialErr, result.err)
@@ -269,7 +273,7 @@ func (s *tuiStack) dependencies() {
 		list.SetCurrentItem(s.cursor)
 	}
 	s.ui.show("Stack · Dependencies", "Enter Edit preset   Esc Stack", list, list, s.show)
-	s.ui.status.SetText(fmt.Sprintf("%d instances · %d unresolved references", len(s.requests), problems))
+	s.ui.status.SetText(fmt.Sprintf("Instances: %d · Unresolved: %d", len(s.requests), problems))
 }
 
 func stackReference(request add.PresetRequest, ids map[string]string) (string, bool) {

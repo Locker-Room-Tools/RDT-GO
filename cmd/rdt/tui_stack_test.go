@@ -159,7 +159,7 @@ func TestServiceTUIStackAndSingleUseHiddenSecretDefault(t *testing.T) {
 	}
 	ui.press(tcell.KeyTab, tcell.KeyEnter)
 	ui.waitFor("private · Preview")
-	checkStackPreviewPrivate(ui, marker)
+	checkPrivateFilePreview(ui, marker)
 	ui.press(tcell.KeyEscape, tcell.KeyEscape)
 	ui.waitFor("Presets · presets")
 
@@ -171,7 +171,7 @@ func TestServiceTUIStackAndSingleUseHiddenSecretDefault(t *testing.T) {
 	saveStackEntry(ui, "1. private")
 	ui.typeText("p")
 	ui.waitFor("Stack · Preview")
-	checkStackPreviewPrivate(ui, marker)
+	checkPrivateFilePreview(ui, marker)
 	ui.press(tcell.KeyEscape)
 	ui.waitFor("1. private")
 	ui.typeText("w")
@@ -185,6 +185,17 @@ func TestServiceTUIStackAndSingleUseHiddenSecretDefault(t *testing.T) {
 	checkNoTUIFiles(t)
 	ui.press(tcell.KeyEscape, tcell.KeyEscape)
 	ui.waitForExit()
+}
+
+func checkPrivateFilePreview(ui *tuiTestDriver, marker string) {
+	ui.t.Helper()
+	checkStackPreviewPrivate(ui, marker)
+	ui.typeText("f")
+	ui.waitFor("Preview · Files")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("Preview · File diff")
+	checkStackPreviewPrivate(ui, marker)
+	ui.press(tcell.KeyEscape, tcell.KeyEscape)
 }
 
 func checkStackPreviewPrivate(ui *tuiTestDriver, marker string) {
@@ -317,7 +328,7 @@ func TestServiceTUIStackSQLReference(t *testing.T) {
 	ui.waitForExit()
 }
 
-func TestStackForwardReference(t *testing.T) {
+func TestServiceTUIStackForwardReference(t *testing.T) {
 	t.Chdir(t.TempDir())
 	ui := startTUITest(t)
 	ui.waitFor("Presets · Built-in")
@@ -343,7 +354,7 @@ func TestStackForwardReference(t *testing.T) {
 	ui.waitForExit()
 }
 
-func TestStackDependencyNavigation(t *testing.T) {
+func TestServiceTUIStackDependencyNavigation(t *testing.T) {
 	t.Chdir(t.TempDir())
 	ui := startTUITest(t)
 	ui.waitFor("Presets · Built-in")
@@ -355,7 +366,7 @@ func TestStackDependencyNavigation(t *testing.T) {
 	saveStackEntry(ui, "2. grafana (grafana)")
 	ui.typeText("g")
 	if frame := ui.waitFor("prometheus_url → required: prometheus"); !strings.Contains(frame, "! grafana") ||
-		!strings.Contains(frame, "1 unresolved") || !strings.Contains(frame, "No outgoing references") {
+		!strings.Contains(frame, "Unresolved: 1") || !strings.Contains(frame, "No outgoing references") {
 		t.Fatalf("incomplete draft: %s", frame)
 	}
 	ui.press(tcell.KeyEnter)
@@ -377,7 +388,7 @@ func TestStackDependencyNavigation(t *testing.T) {
 	ui.waitFor("Selected prometheus")
 	saveStackEntry(ui, "2. grafana (grafana)")
 	ui.typeText("g")
-	if frame := ui.waitFor("prometheus_url → prometheus (prometheus)"); !strings.Contains(frame, "0 unresolved") {
+	if frame := ui.waitFor("prometheus_url → prometheus (prometheus)"); !strings.Contains(frame, "Unresolved: 0") {
 		t.Fatal("expected a resolved reference")
 	}
 	ui.press(tcell.KeyEscape, tcell.KeyDown, tcell.KeyDelete)
@@ -391,4 +402,65 @@ func TestStackDependencyNavigation(t *testing.T) {
 	ui.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)
 	ui.waitForExit()
 	checkNoTUIFiles(t)
+}
+
+func TestServiceTUIStackPreviewFileNavigation(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const original = "services:\n  app:\n    image: alpine\n"
+	writeTUIFile(t, "compose.yaml", original)
+	ui := startTUITest(t)
+	ui.waitFor("Presets · Built-in")
+	ui.typeText("s")
+	ui.waitFor("Stack builder")
+	chooseStackPreset(ui, "prometheus")
+	saveStackEntry(ui, "1. prometheus")
+	ui.typeText("p")
+	ui.waitFor("Stack · Preview")
+	ui.typeText("f")
+	if frame := ui.waitFor(`update  "compose.yaml"`); !strings.Contains(frame, `create  "prometheus/prometheus.yml"`) {
+		t.Fatalf("missing companion: %s", frame)
+	}
+	ui.press(tcell.KeyEnter)
+	if frame := ui.waitFor("+++ b/compose.yaml"); strings.Contains(frame, "scrape_interval") {
+		t.Fatal("Compose diff includes companion file content")
+	}
+	ui.press(tcell.KeyEscape, tcell.KeyDown, tcell.KeyEnter)
+	if frame := ui.waitFor("scrape_interval: 15s"); strings.Contains(frame, "+++ b/compose.yaml") {
+		t.Fatal("companion diff includes Compose content")
+	}
+	ui.press(tcell.KeyTab, tcell.KeyEnter, tcell.KeyF2)
+	ui.waitFor("Compose target")
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("Preview · File diff")
+	ui.press(tcell.KeyEscape, tcell.KeyEscape)
+	ui.waitFor("Stack · Preview")
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("Stack builder")
+	checkTUIFile(t, "compose.yaml", original)
+	if _, err := os.Stat("prometheus"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("preview created a directory: %v", err)
+	}
+
+	ui.typeText("pf")
+	ui.waitFor("Preview · Files")
+	const changed = original + "  other: {image: busybox}\n"
+	writeTUIFile(t, "compose.yaml", changed)
+	ui.press(tcell.KeyEscape, tcell.KeyTab, tcell.KeyEnter)
+	ui.waitFor("Stack · Apply failed")
+	checkTUIFile(t, "compose.yaml", changed)
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("Stack builder")
+	ui.typeText("pf")
+	ui.waitFor("Preview · Files")
+	ui.press(tcell.KeyEscape, tcell.KeyTab, tcell.KeyEnter)
+	ui.waitFor("Stack · Next steps")
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("Applied 1 preset.")
+	ui.press(tcell.KeyEscape, tcell.KeyEscape)
+	ui.waitForExit()
+	for path, want := range map[string]string{"compose.yaml": "prometheus:", "prometheus/prometheus.yml": "scrape_interval: 15s"} {
+		if data, err := os.ReadFile(path); err != nil || !bytes.Contains(data, []byte(want)) {
+			t.Fatalf("applied %s = %q, %v", path, data, err)
+		}
+	}
 }
