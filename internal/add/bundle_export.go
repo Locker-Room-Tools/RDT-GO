@@ -34,7 +34,8 @@ func ExportBundle(path string) ([]PresetRequest, error) {
 	// Only expose presets with a single service, one optional publication
 	// and no generated companion files. Match the catalog's own default image.
 	images := make(map[string]string)
-	for _, id := range []string{"postgres", "pgadmin", "redis", "valkey", "mysql", "mariadb", "phpmyadmin", "mongodb", "mongo-express"} {
+	for _, id := range []string{"postgres", "pgadmin", "redis", "valkey", "mysql", "mariadb", "phpmyadmin", "mongodb", "mongo-express",
+		"kafka", "kafka-ui", "seq", "zookeeper", "elasticsearch", "kibana"} {
 		image := preset.DescribeMetadata(id, "").Image
 		if _, exists := images[image]; exists {
 			images[image] = ""
@@ -106,9 +107,10 @@ func plainBundleSource(n *yaml.Node) bool {
 
 func exportService(name string, service *yaml.Node, images map[string]string) (PresetRequest, error) {
 	var fields struct {
-		Image   string         `yaml:"image"`
-		Ports   []string       `yaml:"ports"`
-		Depends map[string]any `yaml:"depends_on"`
+		Image       string         `yaml:"image"`
+		Ports       []string       `yaml:"ports"`
+		Depends     map[string]any `yaml:"depends_on"`
+		Environment map[string]any `yaml:"environment"`
 	}
 	if service.Kind != yaml.MappingNode || service.Decode(&fields) != nil {
 		return PresetRequest{}, errors.New("expected a service mapping with short port syntax and mapping dependencies")
@@ -133,9 +135,18 @@ func exportService(name string, service *yaml.Node, images map[string]string) (P
 		}
 		params["port"] = port
 	}
+	if id == "kafka" {
+		listeners, _ := fields.Environment["KAFKA_LISTENERS"].(string)
+		internal, _, _ := strings.Cut(listeners, ",")
+		port, err := strconv.ParseInt(strings.TrimPrefix(internal, "INTERNAL://:"), 10, 64)
+		if err != nil || port < 1 || port > 65535 {
+			return PresetRequest{}, errors.New("expected a numeric internal Kafka listener")
+		}
+		params["internal_port"] = port
+	}
 	if len(fields.Depends) > 0 {
 		parameter, _, _ := BundleInstanceReference(id)
-		if parameter != "db_host" || len(fields.Depends) != 1 {
+		if parameter == "" || len(fields.Depends) != 1 {
 			return PresetRequest{}, errors.New("unsupported or ambiguous service dependency")
 		}
 		for target := range fields.Depends {
