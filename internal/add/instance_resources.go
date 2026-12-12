@@ -82,7 +82,7 @@ func instanceEnvironment(node *yaml.Node) (map[string]bool, error) {
 	return folded, nil
 }
 
-func (r *instanceResources) checkProject(project composeProject) error {
+func (r *instanceResources) checkEnvironmentIsolation() error {
 	instanceNames := slices.Sorted(maps.Keys(r.environmentUses))
 	for _, key := range slices.Sorted(maps.Keys(r.environmentOwners)) {
 		for _, name := range instanceNames {
@@ -90,6 +90,13 @@ func (r *instanceResources) checkProject(project composeProject) error {
 				return fmt.Errorf("environment variable %q for instance %q is also used by instance %q", key, r.environmentOwners[key], name)
 			}
 		}
+	}
+	return nil
+}
+
+func (r *instanceResources) checkProject(project composeProject) error {
+	if err := r.checkEnvironmentIsolation(); err != nil {
+		return err
 	}
 	for _, snapshot := range []*composeSnapshot{project.base, &project.target} {
 		if snapshot == nil || len(snapshot.data) == 0 {
@@ -99,17 +106,21 @@ func (r *instanceResources) checkProject(project composeProject) error {
 		if err != nil {
 			return err
 		}
-		if root == nil {
-			continue
-		}
-		if err := r.checkExistingVolumes(root); err != nil {
-			return err
-		}
-		if err := r.checkExistingServices(root); err != nil {
+		if err := r.checkExistingProjectResources(root); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (r *instanceResources) checkExistingProjectResources(root *yaml.Node) error {
+	if root == nil {
+		return nil
+	}
+	if err := r.checkExistingVolumes(root); err != nil {
+		return err
+	}
+	return r.checkExistingServices(root)
 }
 
 func (r *instanceResources) checkExistingServices(root *yaml.Node) error {

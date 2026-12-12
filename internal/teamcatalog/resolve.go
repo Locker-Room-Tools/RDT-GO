@@ -12,25 +12,33 @@ import (
 // Resolve finds the preset key and directory for a CLI selection.
 // Unqualified IDs retain the caller's existing catalog.
 func Resolve(id, dir string) (string, string, error) {
+	key, source, err := ResolveSource(id, dir)
+	return key, source.Path, err
+}
+
+// ResolveSource returns the registration that provided the verified local path.
+// Callers can record a remote pin without looking up the registration a second time.
+func ResolveSource(id, dir string) (string, Entry, error) {
 	name, key, qualified := strings.Cut(id, "/")
 	if !qualified {
-		return id, dir, nil
+		return id, Entry{Path: dir}, nil
 	}
 	if !ValidName(name) || !preset.ValidID(key) {
-		return "", "", fmt.Errorf("invalid namespaced preset %q (expected catalog/preset)", id)
+		return "", Entry{}, fmt.Errorf("invalid namespaced preset %q (expected catalog/preset)", id)
 	}
 	if dir != "" {
-		return "", "", fmt.Errorf("namespaced preset %q cannot be used with --preset-dir", id)
+		return "", Entry{}, fmt.Errorf("namespaced preset %q cannot be used with --preset-dir", id)
 	}
 	entry, err := Get(name)
 	if err != nil {
-		return "", "", err
+		return "", Entry{}, err
 	}
 	path, err := entry.sourcePath()
 	if err != nil {
-		return "", "", err
+		return "", Entry{}, err
 	}
-	return key, path, nil
+	entry.Path = path
+	return key, entry, nil
 }
 
 // PresetIDs returns the discoverable preset IDs for a CLI catalog.
