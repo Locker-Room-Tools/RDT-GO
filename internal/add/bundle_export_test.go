@@ -29,6 +29,10 @@ func TestExportBundleRoundTrip(t *testing.T) {
 			{ID: "phpmyadmin", Name: "orders-admin", References: map[string]string{"db_host": "orders"}, Overrides: map[string]any{"publish": false}},
 		}},
 		{"legacy cache", []PresetRequest{{ID: "redis"}, {ID: "valkey"}}},
+		{"custom broker after client", []PresetRequest{
+			{ID: "kafka-ui", Overrides: map[string]any{"bootstrap_servers": "kafka:19092"}},
+			{ID: "kafka", Overrides: map[string]any{"internal_port": int64(19092), "publish": true, "port": int64(29092)}},
+		}},
 		{"legacy messaging", []PresetRequest{{ID: "kafka"}, {ID: "kafka-ui"}, {ID: "zookeeper"}}},
 		{"logging", []PresetRequest{{ID: "elasticsearch"}, {ID: "kibana"}, {ID: "seq"}}},
 		{"named cache", []PresetRequest{{ID: "redis", Name: "redis"}, {ID: "valkey", Name: "valkey"}}},
@@ -166,6 +170,37 @@ func TestExportRejectsEditedSQLReferences(t *testing.T) {
 		writeFixture(t, path, changed)
 		if result, err := ExportBundle(path); err == nil || result != nil || strings.Contains(err.Error(), "private-value") {
 			t.Fatalf("unsafe export: %v %v", result, err)
+		}
+	}
+}
+
+func TestExportKafkaRejectsUnrelatedSettings(t *testing.T) {
+	requests := []PresetRequest{
+		{ID: "kafka", Overrides: map[string]any{"internal_port": int64(19092)}},
+		{ID: "kafka-ui", Overrides: map[string]any{"bootstrap_servers": "kafka:19092"}},
+	}
+	path := filepath.Join(t.TempDir(), "compose.yaml")
+	if _, err := RunBundle(ComposeFiles{Output: path}, "", requests, false); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct{ from, to string }{
+		{`KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:19092"`, `KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:29092"`},
+		{`KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:19092"`, `KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "user:private-marker@other:19092"`},
+		{`KAFKA_CLUSTERS_0_READONLY: "true"`, `KAFKA_CLUSTERS_0_READONLY: "false"`},
+	} {
+		edited := strings.Replace(string(data), change.from, change.to, 1)
+		if edited == string(data) {
+			t.Fatalf("fixture missing %q", change.from)
+		}
+		if err := os.WriteFile(path, []byte(edited), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ExportBundle(path); err == nil || got != nil || strings.Contains(err.Error(), "private-marker") {
+			t.Fatalf("unsafe export: %v, %v", got, err)
 		}
 	}
 }

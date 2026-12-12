@@ -10,6 +10,31 @@ The [manual installation guide](https://locker-room-tools.github.io/RDT-GO/guide
 
 See [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases) for version history and downloads.
 
+## Preview a stack in the terminal
+
+Download [events.yaml](examples/bundles/events.yaml) into an empty directory and run `rdt` there. Press `s` for the stack builder, then `o`, type `events.yaml` and press Enter. Press uppercase `P` and select the `local` profile.
+
+```text
+Stack builder · v2 · Named instances · local
+
+1. events (kafka)
+2. events-ui (kafka-ui)
+3. cache (redis)
+4. sessions (valkey)
+```
+
+Press `g` to see which broker Kafka UI uses. Press Esc to return, then `p` to preview the Compose changes. Press `f` to list files and Enter to inspect a diff.
+
+Esc takes you back one screen at a time. In the builder, `w` saves an edited copy with all profiles. The original bundle stays untouched.
+
+To preview the same stack from the command line, run the following command in that directory.
+
+```sh
+rdt add --bundle events.yaml --profile local --dry-run
+```
+
+See the [bundle guide](docs/guide/bundles.md#build-a-stack-in-the-terminal) for editing, applying and verifying a project.
+
 ## Build from source
 
 ```sh
