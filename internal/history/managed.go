@@ -21,7 +21,6 @@ CREATE TABLE managed_bundles (
 	payload BLOB NOT NULL,
 	proof TEXT NOT NULL
 ) STRICT;
-CREATE INDEX managed_bundles_compose ON managed_bundles (compose);
 CREATE TABLE managed_pending (
 	operation_id INTEGER PRIMARY KEY,
 	instance_id TEXT NOT NULL UNIQUE,
@@ -211,34 +210,38 @@ func (j *Journal) readManagedBundle(q managedQuery, instanceID string) (ManagedB
 }
 
 func (j *Journal) readManagedBundles(q managedQuery, compose string) ([]ManagedBundle, error) {
-	rows, err := q.Query("SELECT instance_id, payload, proof FROM managed_bundles WHERE compose = ? ORDER BY instance_id", compose)
+	// Authenticate the routing columns before filtering. A changed filename
+	// must never make an existing ownership claim disappear from a plan.
+	rows, err := q.Query("SELECT instance_id, compose, payload, proof FROM managed_bundles ORDER BY instance_id")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var bundles []ManagedBundle
 	for rows.Next() {
-		var instanceID, proof string
+		var instanceID, target, proof string
 		var payload []byte
-		if err := rows.Scan(&instanceID, &payload, &proof); err != nil {
+		if err := rows.Scan(&instanceID, &target, &payload, &proof); err != nil {
 			return nil, err
 		}
-		bundle, err := j.decodeManagedBundle("bundle record", "", instanceID, compose, payload, proof)
+		bundle, err := j.decodeManagedBundle("bundle record", "", instanceID, target, payload, proof)
 		if err != nil {
 			return nil, err
 		}
-		bundles = append(bundles, bundle)
+		if bundle.Compose == compose {
+			bundles = append(bundles, bundle)
+		}
 	}
 	return bundles, rows.Err()
 }
 
 func (j *Journal) checkManagedConflicts(tx *sql.Tx, bundle ManagedBundle) error {
 	var pending bool
-	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM managed_pending WHERE compose = ?)", bundle.Compose).Scan(&pending); err != nil {
+	if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM managed_pending)").Scan(&pending); err != nil {
 		return err
 	}
 	if pending {
-		return errors.New("managed bundle apply is already pending for the Compose file")
+		return errors.New("managed bundle apply is already pending for this project")
 	}
 	others, err := j.readManagedBundles(tx, bundle.Compose)
 	if err != nil {

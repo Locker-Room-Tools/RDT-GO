@@ -229,6 +229,25 @@ func TestManagedOwnershipAuthenticatesPendingAndLiveState(t *testing.T) {
 	}
 }
 
+func TestManagedOwnershipCannotBeHiddenByChangingComposeColumn(t *testing.T) {
+	j := openManagedTestJournal(t, testRoot(t), true)
+	bundle := managedTestBundle(j, "bundle.yaml", "compose.yaml", "dev", "db", "v1", "data")
+	entry := stageManagedTestBundle(t, j, nil, bundle)
+	if err := j.Finish(entry.ID, Committed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.db.Exec("UPDATE managed_bundles SET compose = 'other.yaml'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.ManagedBundles(bundle.Compose); err == nil {
+		t.Error("tampering hid the original ownership from the planner")
+	}
+	next := managedTestBundle(j, "different.yaml", bundle.Compose, "dev", "db", "v2", "data")
+	if err := j.BeginManaged(&Entry{Operation: BundleApply, Target: bundle.Compose}, nil, next); err == nil {
+		t.Error("another bundle claimed the hidden resource")
+	}
+}
+
 func TestManagedOwnershipIsolatedAndRedacted(t *testing.T) {
 	const source, compose, profile, path = "/private/source-token.yaml", "compose.yaml", "profile-token", "path-secret-token"
 	const revision, content = "revision-secret-token", "YAML secret bytes and environment password=secret-token"
