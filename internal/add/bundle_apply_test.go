@@ -309,6 +309,38 @@ func testManagedBundleApplyRollback(t *testing.T, companionChange string) {
 	}
 }
 
+func TestManagedBundleRechecksComposeAfterCompanionVerification(t *testing.T) {
+	input := newBundleApplyFixture(t, func() []PresetRequest {
+		return []PresetRequest{{ID: "redis"}}
+	})
+	const edited = "services: {app: {image: alpine:3.21}}\n"
+	writeFixture(t, input.Paths.Output, "services: {app: {image: alpine}}\n")
+	project, err := input.Paths.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer project.root.Close()
+	plan, _, err := readManagedBundlePlan(project, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	managed := managedWrite{ownership: plan.managedOwnership, verify: func() error {
+		calls++
+		if calls == 2 {
+			writeFixture(t, input.Paths.Output, edited)
+		}
+		return nil
+	}}
+	entry := historyEntry(history.BundleApply, project.target, 1, nil)
+	applied, err := withProjectWriteLock(project.root, func() (bool, error) {
+		return applyLocked(project.root, project.target, nil, plan.changes.compose, nil, false, entry, nil, &managed)
+	})
+	if applied || err == nil || calls != 2 || string(bundleApplyRead(t, input.Paths.Output)) != edited {
+		t.Fatalf("final verification missed an external edit: applied=%v, error=%v", applied, err)
+	}
+}
+
 func TestManagedBundleImageUpdateKeepsHardLinkedComposeAlias(t *testing.T) {
 	image := "redis:8-alpine"
 	input := newBundleApplyFixture(t, func() []PresetRequest {

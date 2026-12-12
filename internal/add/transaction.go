@@ -263,11 +263,14 @@ func applyLocked(root *os.Root, target composeSnapshot, base *composeSnapshot, m
 				return journal.BindCompanion(&entry.Companions.Files[i], file)
 			}
 		}
-		if err := writeNew(root, name, artifact.Data, mode, &created, prepare); err != nil {
-			return false, fmt.Errorf("write artifact %q: %w", artifact.Path, err)
-		}
+		writeErr := writeNew(root, name, artifact.Data, mode, &created, prepare)
 		if writtenManagedFiles != nil {
+			// Creation can succeed before writing or syncing fails. Only
+			// remove a file whose identity and contents we can still prove.
 			writtenManagedFiles[name] = entry.Companions.Files[i]
+		}
+		if writeErr != nil {
+			return false, fmt.Errorf("write artifact %q: %w", artifact.Path, writeErr)
 		}
 	}
 
