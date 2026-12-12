@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RDT preset manifest",
+  "description": "A preset.yaml file for one service. Run rdt catalog validate to check the catalog and template sources.",
+  "type": "object",
+  "required": ["format_version", "id", "compose"],
+  "additionalProperties": false,
+  "properties": {
+    "format_version": { "const": 1 },
+    "id": { "$ref": "#/$defs/id", "description": "Must match the preset directory name." },
+    "category": { "type": "string" },
+    "compose": { "type": "string", "minLength": 1, "description": "Compose template relative to the preset directory." },
+    "parameters": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": { "$ref": "#/$defs/parameter" }
+    },
+    "files": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": { "$ref": "#/$defs/file" }
+    },
+    "instance": { "$ref": "#/$defs/instance" }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "key": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z_0-9]*$" },
+    "integer": { "type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807 },
+    "parameter": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["string", "integer", "boolean"] },
+        "default": { "description": "A scalar of the declared type." },
+        "min": { "$ref": "#/$defs/integer" },
+        "max": { "$ref": "#/$defs/integer" },
+        "required": { "type": "boolean" },
+        "secret": { "type": "boolean", "description": "Hide the value in discovery and redact generated previews." }
+      },
+      "if": { "properties": { "type": { "const": "integer" } } },
+      "then": { "properties": { "default": { "$ref": "#/$defs/integer" } } },
+      "else": {
+        "properties": { "min": false, "max": false },
+        "if": { "properties": { "type": { "const": "boolean" } } },
+        "then": { "properties": { "default": { "type": "boolean" } } },
+        "else": { "properties": { "default": { "type": "string" } } }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": ["source", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1, "description": "Project-relative output path template." },
+        "when": { "type": "string", "description": "Optional template that renders true or false." }
+      }
+    },
+    "internal_port_key": { "$ref": "#/$defs/key", "not": { "const": "port" } },
+    "instance": {
+      "type": "object",
+      "description": "Opt in to named v2 stacks. A provider can declare one internal listener.",
+      "required": ["storage"],
+      "additionalProperties": false,
+      "properties": {
+        "storage": { "enum": ["data", "none"] },
+        "service_port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "service_port_parameter": { "$ref": "#/$defs/internal_port_key" },
+        "reference": { "$ref": "#/$defs/reference" }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["service_port", "service_port_parameter"] },
+          { "required": ["service_port", "reference"] },
+          { "required": ["service_port_parameter", "reference"] }
+        ]
+      }
+    },
+    "reference": {
+      "type": "object",
+      "required": ["parameter", "providers", "required", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "parameter": { "$ref": "#/$defs/key", "description": "A non-secret string destination on the consumer." },
+        "providers": { "type": "array", "items": { "$ref": "#/$defs/id" }, "minItems": 1, "uniqueItems": true },
+        "required": { "type": "boolean" },
+        "value": { "enum": ["host", "host_port", "http_url"] },
+        "port_parameter": { "$ref": "#/$defs/internal_port_key" }
+      },
+      "if": { "properties": { "value": { "const": "host" } } },
+      "then": { "required": ["port_parameter"] },
+      "else": { "properties": { "port_parameter": false } }
+    }
+  }
+}

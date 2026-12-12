@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"rdt/internal/preset"
 	"rdt/internal/teamcatalog"
 )
 
@@ -77,6 +78,7 @@ var completionContexts = map[string]completionContext{
 	"bundle plan":             {"<file>", "-f= --preset-dir= --profile= --check --diff"},
 	"bundle verify":           {"<file>", "-f= --preset-dir= --profile="},
 	"bundle validate":         {"<file>", "--preset-dir= --profile="},
+	"catalog validate":        {"<file>", ""},
 	"catalog add":             {},
 	"catalog add-remote":      {"<id>", "--url= --revision= --sha256="},
 	"catalog list":            {},
@@ -92,7 +94,8 @@ var completionContexts = map[string]completionContext{
 	"preset list":             {"", "--details --preset-dir="},
 	"preset show":             {"<preset>", "--preset-dir="},
 	"preset validate":         {"<preset>", "--preset-dir= --set= --params-stdin"},
-	"preset init":             {"<id>", "--preset-dir="},
+	"preset init":             {"<id>", "--preset-dir= --type= --provider="},
+	"preset test":             {"<preset>", "--preset-dir= --bundle="},
 	"compose check":           {"", "-f= --env-file="},
 	"compose diagnose":        {"", "-f= --env-file="},
 	"compose cleanup-preview": {"", "-f="},
@@ -171,10 +174,10 @@ func completionCandidates(before, after []string, prefix string) []string {
 				return strings.Fields("apply export plan validate verify --help -h")
 			}
 			if command == "catalog" {
-				return strings.Fields("add add-remote list remove update --help -h")
+				return strings.Fields("add add-remote list remove update validate --help -h")
 			}
 			if command == "preset" {
-				return strings.Fields("list show validate init --help -h")
+				return strings.Fields("list show validate init test --help -h")
 			}
 			return append(composeSubcommands(usage), "--help", "-h")
 		}
@@ -198,7 +201,11 @@ func completionCandidates(before, after []string, prefix string) []string {
 				}
 				if !strings.HasPrefix(prefix, "-") {
 					dir, _, _ := scanCompletionFlags(strings.Fields(context.flags), after)
-					ids, _ := teamcatalog.PresetIDs(dir)
+					list := teamcatalog.PresetIDs
+					if command == "preset test" {
+						list = preset.List
+					}
+					ids, _ := list(dir)
 					choices = append(choices, ids...)
 				}
 			case "<catalog>":
@@ -222,6 +229,9 @@ func completionCandidates(before, after []string, prefix string) []string {
 
 	if command == "completion" || command == "update" && len(args) != 0 {
 		return nil
+	}
+	if command == "preset init" && len(args) > 0 && args[len(args)-1] == "--type" {
+		return []string{"standalone", "provider", "consumer"}
 	}
 	options := strings.Fields(context.flags)
 	_, hasBundle, ready := scanCompletionFlags(options, args)

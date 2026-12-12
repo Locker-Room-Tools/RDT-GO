@@ -38,7 +38,9 @@ Explore and author presets
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
-  rdt preset init <id> --preset-dir <dir>
+  rdt preset test <id> [--preset-dir <dir>] [--bundle <file>]
+  rdt preset init <id> --preset-dir <dir> [--type standalone|provider|consumer] [--provider <id>]
+  rdt catalog validate <dir>
   rdt catalog add <name> <dir>
   rdt catalog add-remote <name> --url <https-base> --revision <commit-id> --sha256 <digest>
   rdt catalog update <name> [--revision <commit-id> --sha256 <digest>]
@@ -165,6 +167,8 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		switch args[1] {
 		case "list", "show":
 			return runPresetDiscovery(args[1:])
+		case "test":
+			return runPresetTest(args[2:])
 		case "init":
 			return runPresetInit(args[2:])
 		}
