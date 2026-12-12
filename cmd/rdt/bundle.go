@@ -105,10 +105,13 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 		if errors.Is(err, flag.ErrHelp) {
 			return helpResult{usage}, nil
 		}
-		return nil, invalidArguments("invalid bundle flags. " + usage)
+		return nil, invalidArguments("invalid bundle flags. Use one --bundle <file> and supported options. Run rdt add --help for details.")
 	}
-	if path == "" || flags.NArg() != 0 {
-		return nil, invalidArguments("--bundle requires a file and cannot be combined with preset names")
+	if path == "" {
+		return nil, invalidArguments("provide --bundle <file> or put the preset name immediately after add")
+	}
+	if flags.NArg() != 0 {
+		return nil, invalidArguments("--bundle cannot be combined with preset names or extra arguments")
 	}
 	if err := validateComposeFlags(flags, &paths); err != nil {
 		return nil, err
