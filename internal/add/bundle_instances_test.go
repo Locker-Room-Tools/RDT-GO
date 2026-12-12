@@ -188,6 +188,8 @@ func TestNamedBundlePreflightsExistingResources(t *testing.T) {
 	for _, test := range []struct{ name, contents, want string }{
 		{"existing variable", "services: {existing: {image: '${rdt_orders_db_postgres_user}'}}", "already used"},
 		{"implicit environment", "services: {existing: {image: alpine, environment: [RDT_ORDERS_DB_POSTGRES_DB]}}", "already used"},
+		{"implicit default network service name", "services: {Orders-db: {image: alpine}}", "already an alias"},
+		{"explicit default network service name", "services: {Orders-db: {image: alpine, networks: [default]}}", "already an alias"},
 		{"default network alias", "services: {existing: {image: alpine, networks: {default: {aliases: [orders-db]}}}}", "already an alias"},
 		{"interpolated network alias", "services: {existing: {image: alpine, networks: {default: {aliases: ['${SERVICE_ALIAS}']}}}}", "interpolated alias"},
 		{"explicit container name", "services: {existing: {image: alpine, container_name: orders-db}}", "already an alias"},
@@ -221,6 +223,17 @@ presets:
 `)
 	if err := ValidateBundle("", requests); err == nil || !strings.Contains(err.Error(), `also used by instance "ui"`) {
 		t.Fatalf("validation accepted a cross-instance environment collision: %v", err)
+	}
+}
+
+func TestNamedBundleAllowsCaseVariantOnSeparateNetwork(t *testing.T) {
+	requests := parseNamedTestBundle(t, "format_version: 2\npresets: [{id: postgres, name: orders-db}]")
+	dir := t.TempDir()
+	paths := ComposeFiles{Base: filepath.Join(dir, "base.yaml"), Output: filepath.Join(dir, "override.yaml")}
+	writeFixture(t, paths.Base, "services: {Orders-db: {image: alpine, networks: [other]}}\nnetworks: {other: {}}\n")
+	change, err := RunBundle(paths, "", requests, true)
+	if err != nil || change.Status != Planned {
+		t.Fatalf("preview = %+v, %v", change, err)
 	}
 }
 

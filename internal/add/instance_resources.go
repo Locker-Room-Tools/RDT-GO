@@ -132,7 +132,7 @@ func (r *instanceResources) checkExistingServices(root *yaml.Node) error {
 		}
 		for _, name := range slices.Sorted(maps.Keys(definitions)) {
 			service := definitions[name]
-			for _, alias := range defaultNetworkAliases(service) {
+			for _, alias := range defaultNetworkAliases(name, service) {
 				if strings.Contains(alias, "$") {
 					return fmt.Errorf("cannot check named instance hostnames against an interpolated alias of Compose service %q", name)
 				}
@@ -164,11 +164,11 @@ func (r *instanceResources) checkExistingServices(root *yaml.Node) error {
 	return nil
 }
 
-func defaultNetworkAliases(service map[string]any) []string {
+func defaultNetworkAliases(name string, service map[string]any) []string {
 	if mode, _ := service["network_mode"].(string); mode != "" {
 		return nil
 	}
-	var names []string
+	names := []string{name}
 	switch networks := service["networks"].(type) {
 	case map[string]any:
 		attachment, connected := networks["default"]
