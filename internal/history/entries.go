@@ -3,6 +3,7 @@ package history
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ type Operation string
 const (
 	Add         Operation = "add"
 	Batch       Operation = "add_batch"
+	BundleApply Operation = "bundle_apply"
 	Remove      Operation = "remove"
 	Override    Operation = "compose_override"
 	ImageDigest Operation = "compose_image_digest"
@@ -139,16 +141,26 @@ func (e *Entry) decodeInverse(data string) error {
 }
 
 func (j *Journal) Begin(e *Entry) error {
-	e.Time = time.Now().UTC()
-	inverse, err := e.encodeInverse()
-	if err != nil {
-		return err
+	if e.Operation == BundleApply {
+		return errors.New("managed bundle apply requires an ownership baseline")
 	}
 	tx, err := j.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := j.insertEntry(tx, e); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (j *Journal) insertEntry(tx *sql.Tx, e *Entry) error {
+	e.Time = time.Now().UTC()
+	inverse, err := e.encodeInverse()
+	if err != nil {
+		return err
+	}
 	if e.Companions != nil {
 		// Commit the format change with the first compound row so an older
 		// reader fails at open before attempting to decode the new inverse.
@@ -174,10 +186,8 @@ func (j *Journal) Begin(e *Entry) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("UPDATE operations SET proof = ? WHERE id = ?", j.proof(*e), e.ID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err = tx.Exec("UPDATE operations SET proof = ? WHERE id = ?", j.proof(*e), e.ID)
+	return err
 }
 
 func (j *Journal) BindPublication(e Entry, file *os.File) error {
@@ -245,6 +255,9 @@ func (j *Journal) Finish(id int64, status Status) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := j.finishManaged(tx, id, status); err != nil {
+		return err
+	}
 	if _, err := tx.Exec("UPDATE operations SET status = ? WHERE id = ? AND status = 'pending'", status, id); err != nil {
 		return err
 	}
@@ -255,8 +268,18 @@ func (j *Journal) Finish(id int64, status Status) error {
 }
 
 func (j *Journal) Abort(id int64) error {
-	_, err := j.db.Exec("DELETE FROM operations WHERE id = ? AND status = 'pending'", id)
-	return err
+	tx, err := j.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := j.finishManaged(tx, id, Interrupted); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM operations WHERE id = ? AND status = 'pending'", id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (j *Journal) Entries() ([]Entry, error) {

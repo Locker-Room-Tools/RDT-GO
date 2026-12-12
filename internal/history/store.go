@@ -19,6 +19,7 @@ import (
 const (
 	singleFileSchemaVersion = 1
 	companionSchemaVersion  = 2
+	managedSchemaVersion    = 3
 )
 
 const schema = `
@@ -188,7 +189,7 @@ func openPrivate(path string, create bool) (*os.File, error) {
 }
 
 func supportedSchema(version int) bool {
-	return version == singleFileSchemaVersion || version == companionSchemaVersion
+	return version == singleFileSchemaVersion || version == companionSchemaVersion || version == managedSchemaVersion
 }
 
 func (j *Journal) openSchema(create bool) error {
