@@ -1,0 +1,14 @@
+format_version: 2
+presets:
+  - id: mysql
+    name: orders-db
+  - id: mariadb
+    name: reports-db
+  - id: phpmyadmin
+    name: reports-admin
+    references: {db_host: reports-db}
+profiles:
+  local:
+    orders-db: {publish: true, port: 13306}
+    reports-db: {publish: true, port: 13307}
+    reports-admin: {port: 15051}

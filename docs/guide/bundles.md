@@ -135,7 +135,7 @@ preset. Every entry needs a unique `name`, which becomes its Compose service
 name and network hostname. Use a lowercase ASCII letter first, followed by
 lowercase ASCII letters, digits or hyphens, with a letter or digit last and a
 maximum of 63 characters. The supported presets are `postgres`, `pgadmin`,
-`prometheus`, and `grafana`. Keep using format version 1 for other presets
+`mysql`, `mariadb`, `phpmyadmin`, `prometheus` and `grafana`. Keep using format version 1 for other presets
 and local catalogs.
 
 ```yaml
@@ -161,7 +161,18 @@ instance name. They configure the internal address and wait for the provider's
 healthcheck. Set host publications separately with `params.port`, `params.publish`,
 or `--auto-port`. The provider's internal port is fixed by its preset.
 
-Each instance gets a project-scoped `<name>-data` volume. Generated files live
+A named phpMyAdmin instance requires `references.db_host` pointing to one
+MySQL or MariaDB instance. It uses port 3306 on the Compose network even
+when you publish a different host port. Use the database account at login.
+The generated admin service receives no database credentials.
+
+Try the [SQL admin bundle](../../examples/bundles/sql-admin.yaml) with
+`rdt add --bundle sql-admin.yaml --profile local --dry-run`. The two
+databases have separate volumes and credentials. Only the reports database
+is linked to phpMyAdmin.
+
+Each stateful instance gets a project-scoped `<name>-data` volume.
+phpMyAdmin declares no storage. Generated files live
 under `<config_dir>/<name>/`. Host environment variable names start with `RDT_`
 and the uppercased instance name with underscores in place of hyphens. For
 example, `reports-db` reads `RDT_REPORTS_DB_POSTGRES_USER`,

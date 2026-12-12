@@ -1,5 +1,6 @@
+{{- $resource := or .Instance "mysql" -}}
 services:
-  mysql:
+  {{ instanceService "mysql" }}:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:
@@ -7,12 +8,12 @@ services:
     {{- end }}
     environment:
       MYSQL_ROOT_HOST: localhost
-      MYSQL_ROOT_PASSWORD: '${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD}'
-      MYSQL_DATABASE: '${MYSQL_DATABASE:?set MYSQL_DATABASE}'
-      MYSQL_USER: '${MYSQL_USER:?set MYSQL_USER}'
-      MYSQL_PASSWORD: '${MYSQL_PASSWORD:?set MYSQL_PASSWORD}'
+      MYSQL_ROOT_PASSWORD: '{{ requiredEnv "MYSQL_ROOT_PASSWORD" }}'
+      MYSQL_DATABASE: '{{ requiredEnv "MYSQL_DATABASE" }}'
+      MYSQL_USER: '{{ requiredEnv "MYSQL_USER" }}'
+      MYSQL_PASSWORD: '{{ requiredEnv "MYSQL_PASSWORD" }}'
     volumes:
-      - mysql-data:/var/lib/mysql
+      - {{ $resource }}-data:/var/lib/mysql
     healthcheck:
       test:
         - CMD-SHELL
@@ -25,4 +26,4 @@ services:
       retries: 6
       start_period: 60s
 volumes:
-  mysql-data: {}
+  {{ $resource }}-data: {}

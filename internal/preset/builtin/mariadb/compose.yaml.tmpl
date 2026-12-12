@@ -1,17 +1,18 @@
+{{- $resource := or .Instance "mariadb" -}}
 services:
-  mariadb:
+  {{ instanceService "mariadb" }}:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:3306" .Params.port | quote }}
     {{- end }}
     environment:
-      MARIADB_ROOT_PASSWORD: '${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD}'
-      MARIADB_DATABASE: '${MARIADB_DATABASE:?set MARIADB_DATABASE}'
-      MARIADB_USER: '${MARIADB_USER:?set MARIADB_USER}'
-      MARIADB_PASSWORD: '${MARIADB_PASSWORD:?set MARIADB_PASSWORD}'
+      MARIADB_ROOT_PASSWORD: '{{ requiredEnv "MARIADB_ROOT_PASSWORD" }}'
+      MARIADB_DATABASE: '{{ requiredEnv "MARIADB_DATABASE" }}'
+      MARIADB_USER: '{{ requiredEnv "MARIADB_USER" }}'
+      MARIADB_PASSWORD: '{{ requiredEnv "MARIADB_PASSWORD" }}'
     volumes:
-      - mariadb-data:/var/lib/mysql
+      - {{ $resource }}-data:/var/lib/mysql
     healthcheck:
       test:
         - CMD-SHELL
@@ -22,4 +23,4 @@ services:
       retries: 6
       start_period: 60s
 volumes:
-  mariadb-data: {}
+  {{ $resource }}-data: {}

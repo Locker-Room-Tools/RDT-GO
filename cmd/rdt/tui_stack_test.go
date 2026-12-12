@@ -281,3 +281,31 @@ func readStackTestBundle(t *testing.T, path string) []add.PresetRequest {
 	}
 	return requests
 }
+
+func TestServiceTUIStackSQLReference(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ui := startTUITest(t)
+	ui.waitFor("Presets · Built-in")
+	ui.typeText("sn")
+	ui.waitFor("Stack builder · v2")
+	chooseStackPreset(ui, "mysql")
+	saveStackEntry(ui, "1. mysql (mysql)")
+	chooseStackPreset(ui, "mariadb")
+	saveStackEntry(ui, "2. mariadb (mariadb)")
+	if frame := chooseStackPreset(ui, "phpmyadmin"); !strings.Contains(frame, "Compatible instances: mysql, mariadb") {
+		t.Fatalf("missing compatible instances in %q", frame)
+	}
+	ui.press(tcell.KeyTab)
+	ui.typeText("mariadb")
+	saveStackEntry(ui, "3. phpmyadmin (phpmyadmin)")
+	ui.typeText("w")
+	ui.waitFor("Save bundle YAML")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor(`Saved "bundle.yaml".`)
+	requests := readStackTestBundle(t, "bundle.yaml")
+	if len(requests) != 3 || requests[2].References["db_host"] != "mariadb" {
+		t.Fatalf("SQL references: %+v", requests)
+	}
+	ui.press(tcell.KeyEscape, tcell.KeyEscape)
+	ui.waitForExit()
+}
