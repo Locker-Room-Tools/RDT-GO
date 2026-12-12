@@ -215,7 +215,7 @@ rdt compose lint -f compose.yaml
 rdt --json compose lint -f compose.yaml
 ```
 
-Lint checks a single standalone Compose file for references to undeclared `depends_on` services, including optional dependencies, as well as dependency cycles, undeclared networks and named volumes, and overlapping fixed TCP or UDP publications. It recognizes the implicit `default` network, anonymous volumes, and bind mounts. An explicit or implicit `latest` image tag and the absence of a Compose healthcheck produce warnings. An image may supply its own healthcheck.
+Lint checks a single standalone Compose file for references to undeclared `depends_on` services, including optional dependencies, as well as dependency cycles, undeclared networks and named volumes, and overlapping fixed TCP or UDP publications. It recognizes the implicit `default` network, anonymous volumes, and bind mounts. An explicit or implicit `latest` image tag produces a warning. A missing Compose healthcheck produces a `note` because the image may provide one. It becomes a warning if a dependency waits for `service_healthy`. A disabled or incomplete probe still produces a warning. Use a probe only when its command is available in the image and tests readiness for the selected configuration.
 
 Findings identify the file, line, and column. Port overlaps include the location of the earlier publication. Both output formats omit Compose values and parser messages. Errors produce a nonzero exit status. Warnings, including skipped checks, allow the command to succeed.
 
