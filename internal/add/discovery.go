@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"rdt/internal/preset"
 )
 
 var composeServiceName = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
@@ -88,6 +90,51 @@ func Suggestions(paths ComposeFiles, id, param, network string) ([]string, error
 	if err != nil {
 		return nil, err
 	}
+	return suggestedEndpoints(services, kind, network)
+}
+
+// SuggestedAdmin returns a built-in wizard choice only when the newly added
+// database can be discovered on the selected network. Discovery is optional.
+func SuggestedAdmin(paths ComposeFiles, database, network string) string {
+	var admin string
+	switch database {
+	case "mysql", "mariadb":
+		admin = "phpmyadmin"
+	case "postgres":
+		admin = "pgadmin"
+	case "mongodb":
+		admin = "mongo-express"
+	default:
+		return ""
+	}
+	services, err := selectedServices(paths)
+	if err != nil {
+		return ""
+	}
+	hosts, err := suggestedEndpoints(services, backends[admin]["db_host"], network)
+	if err != nil || !slices.Contains(hosts, database) {
+		return ""
+	}
+	image, _ := imageRepositoryName(preset.DescribeMetadata(admin, "").Image)
+	for name, value := range services {
+		service, _ := value.(map[string]any)
+		ref, _ := service["image"].(string)
+		repo, _ := imageRepositoryName(ref)
+		if name == admin || repo == image {
+			return ""
+		}
+	}
+	return admin
+}
+
+func imageRepositoryName(image string) (string, bool) {
+	repo, _, _ := strings.Cut(image, "@")
+	prefix := strings.LastIndexByte(repo, '/') + 1
+	repo, _, _ = strings.Cut(repo[prefix:], ":")
+	return repo, !strings.Contains(image[:prefix+len(repo)], "$")
+}
+
+func suggestedEndpoints(services map[string]any, kind, network string) ([]string, error) {
 	if network == "" {
 		network = "default"
 	}
@@ -96,10 +143,8 @@ func Suggestions(paths ComposeFiles, id, param, network string) ([]string, error
 	for name, value := range services {
 		service, _ := value.(map[string]any)
 		image, _ := service["image"].(string)
-		repo, _, _ := strings.Cut(image, "@")
-		prefix := strings.LastIndexByte(repo, '/') + 1
-		repo, _, _ = strings.Cut(repo[prefix:], ":")
-		if service["extends"] != nil || strings.Contains(image[:prefix+len(repo)], "$") {
+		repo, literal := imageRepositoryName(image)
+		if service["extends"] != nil || !literal {
 			return nil, ErrIncompleteDiscovery
 		}
 		if repo != kind && !(kind == "mysql" && repo == "mariadb") {
