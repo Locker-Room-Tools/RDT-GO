@@ -16,7 +16,7 @@ type BundleApplyOptions struct {
 
 // ApplyBundle adds new resources and, with explicit opt-in, updates managed
 // resources whose live definitions still match their recorded baseline.
-func ApplyBundle(input ManagedBundleInput, options BundleApplyOptions) (BundlePlan, error) {
+func ApplyBundle(input BundleInput, options BundleApplyOptions) (BundlePlan, error) {
 	project, err := input.Paths.open()
 	if err != nil {
 		return BundlePlan{}, &Failure{Kind: ProjectFailure, Err: err}
@@ -94,7 +94,7 @@ type managedWrite struct {
 	verify    func() error
 }
 
-func readManagedBundlePlan(project composeProject, input ManagedBundleInput) (compiledBundlePlan, bool, error) {
+func readManagedBundlePlan(project composeProject, input BundleInput) (compiledBundlePlan, bool, error) {
 	journal, err := history.Open(project.root, false)
 	if err != nil {
 		return compiledBundlePlan{}, false, &Failure{Kind: ProjectFailure, Err: err}
@@ -177,7 +177,7 @@ func verifyManagedFiles(root *os.Root, resources []compiledBundleResource) error
 		if resource.kind != "file" || resource.status != BundleUnchanged {
 			continue
 		}
-		current, exists, err := readManagedArtifact(root, resource.name)
+		current, exists, err := readBundleArtifact(root, resource.name)
 		if err != nil || !exists || !bytes.Equal(current, resource.current) {
 			return errors.New("a managed companion file changed while preparing apply")
 		}

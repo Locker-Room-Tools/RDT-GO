@@ -209,7 +209,7 @@ func TestBundlePlanLeavesPendingManagedApplyForRecovery(t *testing.T) {
 	}
 }
 
-func bundlePlanFixture(t *testing.T) (ManagedBundleInput, string) {
+func bundlePlanFixture(t *testing.T) (BundleInput, string) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	project := t.TempDir()
@@ -217,7 +217,7 @@ func bundlePlanFixture(t *testing.T) (ManagedBundleInput, string) {
 	source := filepath.Join(project, "bundle.yaml")
 	writeBundlePlanFixture(t, source, "format_version: 1\npresets: [{id: web}]\n")
 	template := writeBundlePlanCatalog(t, catalog, bundlePlanCompose, "baseline\n")
-	return ManagedBundleInput{
+	return BundleInput{
 		Paths: ComposeFiles{Output: filepath.Join(project, "compose.yaml")}, Path: source, PresetDir: catalog,
 		Load: func(path string) ([]PresetRequest, error) {
 			file, err := os.Open(path)
@@ -250,7 +250,7 @@ files:
 	return template
 }
 
-func seedManagedBundlePlan(t *testing.T, input ManagedBundleInput) {
+func seedManagedBundlePlan(t *testing.T, input BundleInput) {
 	t.Helper()
 	project, err := input.Paths.open()
 	if err != nil {
@@ -289,7 +289,7 @@ func writeBundlePlanFixture(t *testing.T, path, value string) {
 	}
 }
 
-func mustPlanBundle(t *testing.T, input ManagedBundleInput) BundlePlan {
+func mustPlanBundle(t *testing.T, input BundleInput) BundlePlan {
 	t.Helper()
 	plan, err := PlanBundle(input)
 	if err != nil {

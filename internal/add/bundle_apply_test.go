@@ -409,7 +409,7 @@ func TestApplyBundleRejectsItsSourceAsComposeTarget(t *testing.T) {
 	}
 }
 
-func stageManagedBundlePublication(t *testing.T, input ManagedBundleInput, replaceCompanion bool) {
+func stageManagedBundlePublication(t *testing.T, input BundleInput, replaceCompanion bool) {
 	t.Helper()
 	project, err := input.Paths.open()
 	if err != nil {
@@ -464,7 +464,7 @@ func stageManagedBundlePublication(t *testing.T, input ManagedBundleInput, repla
 	}
 }
 
-func newBundleApplyFixture(t *testing.T, requests func() []PresetRequest) ManagedBundleInput {
+func newBundleApplyFixture(t *testing.T, requests func() []PresetRequest) BundleInput {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()
@@ -474,7 +474,7 @@ func newBundleApplyFixture(t *testing.T, requests func() []PresetRequest) Manage
 	if requests != nil {
 		load = func(_ string) ([]PresetRequest, error) { return requests(), nil }
 	}
-	return ManagedBundleInput{Path: path, Paths: ComposeFiles{Output: filepath.Join(dir, "compose.yaml")}, Load: load}
+	return BundleInput{Path: path, Paths: ComposeFiles{Output: filepath.Join(dir, "compose.yaml")}, Load: load}
 }
 
 func bundleHasStatus(plan BundlePlan, status BundlePlanStatus) bool {

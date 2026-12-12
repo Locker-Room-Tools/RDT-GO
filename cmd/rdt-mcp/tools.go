@@ -36,7 +36,8 @@ type previewInput struct {
 }
 
 type stackPreviewInput struct {
-	Bundle string `json:"bundle" jsonschema:"Version 1 preset bundle YAML text, up to 64 KiB"`
+	Bundle  string `json:"bundle" jsonschema:"Version 1 or 2 preset bundle YAML text, up to 64 KiB"`
+	Profile string `json:"profile,omitempty" jsonschema:"Optional version 2 bundle profile"`
 	composeInput
 }
 
@@ -114,7 +115,7 @@ func newServer(config settings) *mcp.Server {
 			if err != nil {
 				return add.ChangeResult{}, err
 			}
-			requests, err := add.ParseBundle(strings.NewReader(input.Bundle))
+			requests, err := add.ParseBundleWithProfile(strings.NewReader(input.Bundle), input.Profile)
 			if err != nil {
 				return add.ChangeResult{}, err
 			}

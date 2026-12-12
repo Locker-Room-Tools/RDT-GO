@@ -968,9 +968,11 @@ func (x *PreviewRemoveResponse) GetDependents() []string {
 type PreviewBundleRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Inline bundle YAML, limited to 64 KiB.
-	Bundle        string `protobuf:"bytes,1,opt,name=bundle,proto3" json:"bundle,omitempty"`
-	ComposeFile   string `protobuf:"bytes,2,opt,name=compose_file,json=composeFile,proto3" json:"compose_file,omitempty"`
-	BaseFile      string `protobuf:"bytes,3,opt,name=base_file,json=baseFile,proto3" json:"base_file,omitempty"`
+	Bundle      string `protobuf:"bytes,1,opt,name=bundle,proto3" json:"bundle,omitempty"`
+	ComposeFile string `protobuf:"bytes,2,opt,name=compose_file,json=composeFile,proto3" json:"compose_file,omitempty"`
+	BaseFile    string `protobuf:"bytes,3,opt,name=base_file,json=baseFile,proto3" json:"base_file,omitempty"`
+	// Select a version 2 profile. Empty uses the base parameters.
+	Profile       string `protobuf:"bytes,4,opt,name=profile,proto3" json:"profile,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1022,6 +1024,13 @@ func (x *PreviewBundleRequest) GetComposeFile() string {
 func (x *PreviewBundleRequest) GetBaseFile() string {
 	if x != nil {
 		return x.BaseFile
+	}
+	return ""
+}
+
+func (x *PreviewBundleRequest) GetProfile() string {
+	if x != nil {
+		return x.Profile
 	}
 	return ""
 }
@@ -1153,11 +1162,12 @@ const file_rdt_v1_rdt_proto_rawDesc = "" +
 	"\x0fservice_present\x18\x05 \x01(\bR\x0eservicePresent\x12\x1e\n" +
 	"\n" +
 	"dependents\x18\x06 \x03(\tR\n" +
-	"dependents\"n\n" +
+	"dependents\"\x88\x01\n" +
 	"\x14PreviewBundleRequest\x12\x16\n" +
 	"\x06bundle\x18\x01 \x01(\tR\x06bundle\x12!\n" +
 	"\fcompose_file\x18\x02 \x01(\tR\vcomposeFile\x12\x1b\n" +
-	"\tbase_file\x18\x03 \x01(\tR\bbaseFile\"U\n" +
+	"\tbase_file\x18\x03 \x01(\tR\bbaseFile\x12\x18\n" +
+	"\aprofile\x18\x04 \x01(\tR\aprofile\"U\n" +
 	"\x15PreviewBundleResponse\x12(\n" +
 	"\x05files\x18\x01 \x03(\v2\x12.rdt.v1.FileChangeR\x05files\x12\x12\n" +
 	"\x04diff\x18\x02 \x01(\tR\x04diff*\x82\x01\n" +

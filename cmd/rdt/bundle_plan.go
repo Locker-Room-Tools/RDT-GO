@@ -14,7 +14,7 @@ func runBundlePlan(args []string) (commandResult, error) {
 	flags := flag.NewFlagSet("bundle plan", flag.ContinueOnError)
 	diff := flags.Bool("diff", false, "show safe image changes")
 	check := flags.Bool("check", false, "fail if the plan contains any changes")
-	input, err := managedBundleInput(flags, args)
+	input, err := parseBundleInput(flags, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return helpResult{bundleUsage}, nil
 	}
@@ -40,8 +40,8 @@ func runBundlePlan(args []string) (commandResult, error) {
 	return result, nil
 }
 
-func managedBundleInput(flags *flag.FlagSet, args []string) (add.ManagedBundleInput, error) {
-	var input add.ManagedBundleInput
+func parseBundleInput(flags *flag.FlagSet, args []string) (add.BundleInput, error) {
+	var input add.BundleInput
 	flags.SetOutput(io.Discard)
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		input.Path, args = args[0], args[1:]
@@ -72,10 +72,30 @@ func managedBundleInput(flags *flag.FlagSet, args []string) (add.ManagedBundleIn
 	return input, nil
 }
 
+func runBundleVerify(args []string) (commandResult, error) {
+	flags := flag.NewFlagSet("bundle verify", flag.ContinueOnError)
+	input, err := parseBundleInput(flags, args)
+	if errors.Is(err, flag.ErrHelp) {
+		return helpResult{bundleUsage}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	report, err := add.VerifyBundle(input)
+	if err != nil {
+		return nil, err
+	}
+	result := bundlePlanResult{BundlePlan: report}
+	if report.HasDrift() {
+		return result, &add.Failure{Kind: add.ProjectFailure, Err: errors.New("bundle verification failed")}
+	}
+	return result, nil
+}
+
 func runBundleApply(args []string) (commandResult, error) {
 	flags := flag.NewFlagSet("bundle apply", flag.ContinueOnError)
 	update := flags.Bool("update", false, "allow supported updates to managed resources")
-	input, err := managedBundleInput(flags, args)
+	input, err := parseBundleInput(flags, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return helpResult{bundleUsage}, nil
 	}

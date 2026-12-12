@@ -50,7 +50,8 @@ remove_portable_file() {
         digest=$(sha256 < "$target") || digest=
         case "${digest%% *}" in
             53017171a8331a9d16883b5ca3e92d4e734d5efb1a62e8c21d919178b951b06f|\
-            4be0116ad205078bd09d8ee8ddb3e20510ec813b1c09250af6ac13334897e940) ;;
+            4be0116ad205078bd09d8ee8ddb3e20510ec813b1c09250af6ac13334897e940|\
+            0f22c522716fb2768b05c1d329e1a36fc49a994d7a27f6997d537cf805c801f6) ;;
             *)
                 printf 'Cannot remove %s: expected an unmodified RDT release contract.\n' "$target" >&2
                 return 1
