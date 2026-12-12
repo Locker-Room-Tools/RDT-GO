@@ -115,3 +115,22 @@ func TestComposeLintSARIFInputs(t *testing.T) {
 		t.Fatalf("expected incompatible output error: %v %+v", err, response)
 	}
 }
+
+func TestComposeLintSARIFRejectsOutsideSymlinks(t *testing.T) {
+	outside := t.TempDir()
+	writeJSONFixture(t, filepath.Join(outside, "bad.yaml"), "services: [")
+	t.Chdir(t.TempDir())
+	for _, tc := range []struct{ source, link, file string }{
+		{outside, "dir", filepath.Join("dir", "bad.yaml")},
+		{filepath.Join(outside, "bad.yaml"), "inside.yaml", "inside.yaml"},
+	} {
+		if err := os.Symlink(tc.source, tc.link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		var out bytes.Buffer
+		err := run([]string{"compose", "lint", "-f", tc.file, "--format=sarif"}, nil, &out)
+		if err == nil || !strings.Contains(out.String(), `"ruleId":"read_error"`) || strings.Contains(out.String(), "invalid_yaml") {
+			t.Fatalf("expected a restricted read: %v %s", err, &out)
+		}
+	}
+}

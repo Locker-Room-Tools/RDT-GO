@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 
 	"rdt/internal/add"
 )
@@ -34,8 +35,7 @@ func runComposeLint(args []string, jsonMode bool) (commandResult, error) {
 	if *format != "text" && *format != "sarif" {
 		return nil, invalidArguments("compose lint format must be text or sarif")
 	}
-	sarif := *format == "sarif"
-	if sarif {
+	if *format == "sarif" {
 		if jsonMode {
 			return nil, invalidArguments("compose lint --format sarif cannot be combined with --json")
 		}
@@ -46,10 +46,17 @@ func runComposeLint(args []string, jsonMode bool) (commandResult, error) {
 			}
 			files[i] = local
 		}
+		root, err := os.OpenRoot(".")
+		if err != nil {
+			return nil, errors.New("cannot open the working directory for SARIF")
+		}
+		defer root.Close()
+		findings, err := add.LintComposeIn(root, files)
+		return composeLintResult{Findings: findings, sarif: true}, err
 	}
 
 	findings, err := add.LintCompose(files)
-	return composeLintResult{Findings: findings, sarif: sarif}, err
+	return composeLintResult{Findings: findings}, err
 }
 
 type composeLintResult struct {
