@@ -101,7 +101,7 @@ The project directory defaults to the process working directory. Add `--preset-d
 | `preset_show` | `preset` | Manifest parameter types, constraints and non-secret defaults |
 | `preset_validate` | `preset`, optional `params` | Validation and rendering in memory |
 | `add_preview` | `preset`, optional `params`, `compose_file` and `base_file` | Planned file changes and a redacted diff |
-| `stack_preview` | `bundle` YAML text, optional `compose_file` and `base_file` | Planned file changes and a redacted diff for the ordered bundle |
+| `stack_preview` | `bundle` YAML text, optional `profile`, `compose_file` and `base_file` | Planned file changes and a redacted diff for the ordered bundle |
 | `remove_preview` | `service`, optional `compose_file` and `base_file` | Redacted removal diff, direct dependents and service presence after removal |
 | `compose_inspect` | Optional `compose_file` and `base_file` | Sorted service names and direct `depends_on` relationships |
 | `compose_diagnose` | Optional `compose_file`, `base_file` and `docker_probe` | Dependency declaration check and optional local Docker reachability check |
@@ -199,9 +199,12 @@ field. Omit `compose_file` to preview changes to `compose.yaml`, or supply
 `base_file` and `compose_file` to preview an override. The read-only method
 returns ordered file actions and the redacted diff. [MCP stack preview example](#preview-a-stack)
 
-MCP `stack_preview` and gRPC `PreviewBundle` preview base parameters when a
-version 2 bundle defines profiles. Use `rdt add --bundle ... --profile <name>
---dry-run` to preview a selected profile. [Bundle profiles](bundles.md#select-a-bundle-profile)
+For a version 2 bundle, set `profile` in MCP `stack_preview` or gRPC
+`PreviewBundle` to select the same parameters as
+`rdt add --bundle stack.yaml --profile local --dry-run` with `profile` set
+to `local`. Omitting the field keeps the base parameters. Unknown profiles
+and profiles on version 1 bundles are invalid. Use a server supporting
+profile selection when relying on this field. Older gRPC servers ignore it. [Bundle profiles](bundles.md#select-a-bundle-profile)
 
 ## Shared preview contract
 

@@ -229,9 +229,9 @@ parameter keys. Validation checks the selected values against preset types and
 bounds. Compose expressions remain in rendered values for Docker Compose to
 resolve at runtime.
 
-Compose profiles control service activation independently. RDT selects a bundle
-profile only through the CLI flag. MCP `stack_preview` and gRPC `PreviewBundle`
-accept bundles with profile definitions and preview the base parameters.
+Compose profiles control service activation independently. Select the same
+bundle profile with `--profile` in the CLI or the optional `profile` field in
+MCP `stack_preview` and gRPC `PreviewBundle`. Omit it to preview the base parameters.
 
 ## Validate a bundle in CI
 
