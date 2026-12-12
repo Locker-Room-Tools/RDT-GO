@@ -73,6 +73,7 @@ var completionContexts = map[string]completionContext{
 	"add batch":               {"", batchCompletionFlags},
 	"add bundle":              {"", batchCompletionFlags + " --profile="},
 	"bundle export":           {"", "-f="},
+	"bundle plan":             {"<file>", "-f= --preset-dir= --profile= --check"},
 	"bundle validate":         {"<file>", "--preset-dir= --profile="},
 	"catalog add":             {},
 	"catalog add-remote":      {"<id>", "--url= --revision= --sha256="},
@@ -175,7 +176,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 	case "bundle", "catalog", "preset", "compose":
 		if len(args) == 0 {
 			if command == "bundle" {
-				return strings.Fields("export validate --help -h")
+				return strings.Fields("export plan validate --help -h")
 			}
 			if command == "catalog" {
 				return strings.Fields("add add-remote list remove update --help -h")
