@@ -92,10 +92,12 @@ With `--json`, read the YAML string from `result.bundle`. The command reads one
 regular Compose file. It leaves the source untouched and does not consult the
 Docker daemon, environment files, mounted files or generated companions.
 
-Export supports the built-in PostgreSQL, pgAdmin, Redis, MySQL, MariaDB and
-MongoDB templates with their default images and optional loopback ports. Named
-PostgreSQL and pgAdmin instances, including an explicit database dependency,
-use format version 2. Export preserves the order of services, instance names,
+Export supports the built-in PostgreSQL, pgAdmin, Redis, Valkey, MySQL,
+MariaDB, phpMyAdmin, MongoDB and mongo-express templates with default
+images and optional loopback ports. Named PostgreSQL, pgAdmin, MySQL,
+MariaDB and phpMyAdmin instances use format version 2. Supported database
+references survive export. The exported bundle captures the effective
+configuration of the selected profile. Export preserves the order of services, instance names,
 published ports and supported references. It omits comments and formatting.
 
 RDT checks whether rendering the candidate bundle reproduces the complete
