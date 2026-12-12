@@ -112,7 +112,7 @@ type dockerOutputBuffer struct {
 
 func (b *dockerOutputBuffer) Write(data []byte) (int, error) {
 	if len(data) > b.limit-b.data.Len() {
-		return 0, errors.New("Docker output exceeded its limit")
+		return 0, errors.New("output from Docker exceeded its limit")
 	}
 	return b.data.Write(data)
 }
