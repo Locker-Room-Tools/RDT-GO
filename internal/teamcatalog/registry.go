@@ -14,8 +14,9 @@ import (
 
 // Entry associates a namespace with a local catalog directory.
 type Entry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	Remote *Pin   `json:"remote,omitempty"`
 }
 
 // ValidName reports whether name is an available namespace form.
@@ -125,6 +126,12 @@ func readEntry(dir, name string) (Entry, error) {
 	if json.Unmarshal(data, &entry) != nil || entry.Name != name ||
 		!filepath.IsAbs(entry.Path) || filepath.Clean(entry.Path) != entry.Path {
 		return Entry{}, fmt.Errorf("invalid catalog registration %q", name)
+	}
+	if entry.Remote != nil {
+		if _, err := entry.Remote.archiveURL(); err != nil ||
+			entry.Path != filepath.Join(snapshotPath(dir, entry.Remote.SHA256), presetDirectory) {
+			return Entry{}, fmt.Errorf("invalid remote catalog registration %q", name)
+		}
 	}
 	return entry, nil
 }
