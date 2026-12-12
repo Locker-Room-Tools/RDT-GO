@@ -29,6 +29,7 @@ Generate a Compose project
 
 Work with bundles
   rdt bundle export -f <compose-file>
+  rdt bundle verify <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>]
   rdt bundle plan <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--check] [--diff]
   rdt bundle apply <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--update]
   rdt bundle validate <file> [--preset-dir <dir>] [--profile <name>]

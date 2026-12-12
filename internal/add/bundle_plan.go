@@ -17,10 +17,10 @@ import (
 	"rdt/internal/preset"
 )
 
-// ManagedBundleInput describes a bundle source and its Compose project.
+// BundleInput describes a bundle source and its Compose project.
 // Load must read the supplied canonical path and resolve the selected profile
 // on every call.
-type ManagedBundleInput struct {
+type BundleInput struct {
 	Diff      bool
 	Paths     ComposeFiles
 	Path      string
@@ -64,7 +64,7 @@ func (plan BundlePlan) HasDrift() bool {
 
 // PlanBundle renders the selected bundle and compares it with the project and
 // its committed ownership baseline. Preview never opens a writable journal.
-func PlanBundle(input ManagedBundleInput) (BundlePlan, error) {
+func PlanBundle(input BundleInput) (BundlePlan, error) {
 	project, err := input.Paths.open()
 	if err != nil {
 		return BundlePlan{}, err
@@ -165,42 +165,50 @@ type compiledBundleResource struct {
 	redact, builtin     bool
 }
 
-func (project composeProject) planBundle(input ManagedBundleInput, journal *history.Journal) (compiledBundlePlan, error) {
+func (project composeProject) renderBundleInput(input BundleInput) (compiledBundlePlan, *instanceResources, error) {
 	source, err := canonicalBundlePath(input.Path)
 	if err != nil || input.Path == "" || input.Load == nil {
-		return compiledBundlePlan{}, errors.New("cannot identify the bundle source")
+		return compiledBundlePlan{}, nil, errors.New("cannot identify the bundle source")
 	}
 	before, err := os.Stat(source)
 	if err != nil || !before.Mode().IsRegular() {
-		return compiledBundlePlan{}, errors.New("the bundle source must be a regular file")
+		return compiledBundlePlan{}, nil, errors.New("the bundle source must be a regular file")
 	}
 	if (project.target.info != nil && os.SameFile(before, project.target.info)) ||
 		(project.base != nil && os.SameFile(before, project.base.info)) {
-		return compiledBundlePlan{}, &Failure{Kind: InputFailure, Err: errors.New("the bundle source and Compose files must be distinct")}
+		return compiledBundlePlan{}, nil, &Failure{Kind: InputFailure, Err: errors.New("the bundle source and Compose files must be distinct")}
 	}
 	requests, err := input.Load(source)
 	if err != nil {
-		return compiledBundlePlan{}, err
+		return compiledBundlePlan{}, nil, err
 	}
 	afterPath, err := canonicalBundlePath(input.Path)
 	if err != nil || afterPath != source {
-		return compiledBundlePlan{}, errors.New("the bundle source path changed during planning")
+		return compiledBundlePlan{}, nil, errors.New("the bundle source path changed during planning")
 	}
 	after, err := os.Stat(source)
 	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
-		return compiledBundlePlan{}, errors.New("the bundle source changed during planning")
+		return compiledBundlePlan{}, nil, errors.New("the bundle source changed during planning")
 	}
 	if len(requests) == 0 {
-		return compiledBundlePlan{}, errors.New("bundle needs at least one preset")
+		return compiledBundlePlan{}, nil, errors.New("bundle needs at least one preset")
 	}
 	plan := compiledBundlePlan{source: source, profile: input.Profile, compose: project.target.name}
 	instances, err := plan.render(requests, input.PresetDir)
 	if err != nil {
-		return compiledBundlePlan{}, err
+		return compiledBundlePlan{}, nil, err
 	}
 	plan.current, err = parseMapping(project.target.data)
 	if err != nil {
-		return compiledBundlePlan{}, errors.New("cannot inspect target Compose resource identities")
+		return compiledBundlePlan{}, nil, errors.New("cannot inspect target Compose resource identities")
+	}
+	return plan, instances, nil
+}
+
+func (project composeProject) planBundle(input BundleInput, journal *history.Journal) (compiledBundlePlan, error) {
+	plan, instances, err := project.renderBundleInput(input)
+	if err != nil {
+		return compiledBundlePlan{}, err
 	}
 	var base *yaml.Node
 	if project.base != nil {
@@ -213,7 +221,7 @@ func (project composeProject) planBundle(input ManagedBundleInput, journal *hist
 		return compiledBundlePlan{}, err
 	}
 	if plan.canPrepare() {
-		if err := checkManagedInstances(plan, instances, base); err != nil {
+		if err := checkBundleInstances(plan, instances, base); err != nil {
 			plan.addProjectConflict("named instances conflict with the selected Compose project")
 		} else {
 			plan.changes, err = prepareManagedChanges(project, plan)
@@ -355,13 +363,7 @@ func (plan *compiledBundlePlan) classify(root *os.Root, base *yaml.Node, journal
 		baseline := owned[path]
 		delete(owned, path)
 		resource.status, resource.reason = resource.classify(root, plan, base, journal, instanceID, baseline, foreign[path])
-		target := resource.name
-		if resource.redact {
-			target = "<redacted>"
-		}
-		plan.report.Resources = append(plan.report.Resources, BundlePlanResource{
-			Kind: resource.kind, Target: target, Status: resource.status, Reason: resource.reason,
-		})
+		plan.report.Resources = append(plan.report.Resources, resource.reportRow())
 	}
 	removed := slices.Collect(maps.Values(owned))
 	slices.SortFunc(removed, func(left, right history.ManagedResource) int {
@@ -376,6 +378,14 @@ func (plan *compiledBundlePlan) classify(root *os.Root, base *yaml.Node, journal
 	return nil
 }
 
+func (resource compiledBundleResource) reportRow() BundlePlanResource {
+	target := resource.name
+	if resource.redact {
+		target = "<redacted>"
+	}
+	return BundlePlanResource{Kind: resource.kind, Target: target, Status: resource.status, Reason: resource.reason}
+}
+
 func (resource *compiledBundleResource) classify(root *os.Root, plan *compiledBundlePlan, base *yaml.Node, journal *history.Journal, instanceID string, baseline history.ManagedResource, foreign bool) (BundlePlanStatus, string) {
 	if foreign {
 		return BundleConflict, "the target belongs to a different managed bundle or profile"
@@ -388,7 +398,7 @@ func (resource *compiledBundleResource) classify(root *os.Root, plan *compiledBu
 	var exists bool
 	var err error
 	if resource.kind == "file" {
-		resource.current, exists, err = readManagedArtifact(root, resource.name)
+		resource.current, exists, err = readBundleArtifact(root, resource.name)
 	} else {
 		var baseNode *yaml.Node
 		baseNode, err = bundleComposeResource(base, resource.kind, resource.name)
@@ -439,7 +449,7 @@ func bundleComposeResource(root *yaml.Node, kind, name string) (*yaml.Node, erro
 	return lookup(section, name)
 }
 
-func readManagedArtifact(root *os.Root, path string) ([]byte, bool, error) {
+func readBundleArtifact(root *os.Root, path string) ([]byte, bool, error) {
 	name, err := filepath.Localize(path)
 	if err != nil {
 		return nil, false, err
@@ -507,7 +517,7 @@ func (plan *compiledBundlePlan) addProjectConflict(reason string) {
 	plan.report.Resources = append(plan.report.Resources, BundlePlanResource{Kind: "bundle", Status: BundleConflict, Reason: reason})
 }
 
-func checkManagedInstances(plan compiledBundlePlan, instances *instanceResources, base *yaml.Node) error {
+func checkBundleInstances(plan compiledBundlePlan, instances *instanceResources, base *yaml.Node) error {
 	if instances == nil {
 		return nil
 	}
@@ -517,8 +527,8 @@ func checkManagedInstances(plan compiledBundlePlan, instances *instanceResources
 	if err := instances.checkExistingProjectResources(base); err != nil || plan.current == nil {
 		return err
 	}
-	// An existing resource verified against its baseline is part of the selected
-	// bundle. Its aliases and variables belong in the rendered-instance checks.
+	// Exclude verified members from checks against unrelated services.
+	// The rendered instances already account for their aliases and variables.
 	filtered := *plan.current
 	filtered.Content = slices.Clone(plan.current.Content)
 	verified := make(map[string]map[string]bool)
