@@ -40,6 +40,7 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 | Command | Result fields |
 | --- | --- |
 | `bundle apply` | `status` is `applied` or `unchanged` on success. `resources` describes the decisions made before writing. |
+| `bundle verify` | `resources` compares declared outputs in a [portable project](bundles.md#verify-a-portable-project). A mismatch keeps the report and returns status 1. |
 | `bundle plan` | `resources` lists `kind`, `target`, `status` and an optional `reason`. Use [`--check`](bundles.md#plan-a-managed-bundle) to fail CI on drift. |
 | `catalog add` | `name` and the absolute source directory in `path`. |
 | `catalog remove` | `name` identifies the removed registration. |
@@ -199,10 +200,9 @@ field. Omit `compose_file` to preview changes to `compose.yaml`, or supply
 `base_file` and `compose_file` to preview an override. The read-only method
 returns ordered file actions and the redacted diff. [MCP stack preview example](#preview-a-stack)
 
-For a version 2 bundle, set `profile` in MCP `stack_preview` or gRPC
-`PreviewBundle` to select the same parameters as
-`rdt add --bundle stack.yaml --profile local --dry-run` with `profile` set
-to `local`. Omitting the field keeps the base parameters. Unknown profiles
+For a version 2 bundle, set `profile` to `local` in MCP `stack_preview` or
+gRPC `PreviewBundle` to preview the same parameters as
+`rdt add --bundle stack.yaml --profile local --dry-run`. Omitting the field keeps the base parameters. Unknown profiles
 and profiles on version 1 bundles are invalid. Use a server supporting
 profile selection when relying on this field. Older gRPC servers ignore it. [Bundle profiles](bundles.md#select-a-bundle-profile)
 

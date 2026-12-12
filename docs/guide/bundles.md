@@ -27,6 +27,46 @@ To add to an existing base using an override, pass
 
 A format version 1 bundle can combine built-in IDs with [registered team presets](preset-authoring.md#register-a-team-catalog) such as `company/internal-api`. Each machine that uses the bundle must register the referenced catalog names. For a bundle that uses `--preset-dir`, use bare IDs from that directory.
 
+## Verify a portable project
+
+Run `rdt bundle verify` in a fresh checkout with the same preset sources and
+profile used to generate the project. This works for files generated with
+`rdt add --bundle`, `--no-history` or `rdt bundle apply`. The command runs
+offline without opening the project journal or changing files.
+
+```sh
+rdt bundle verify stack.yaml -f compose.yaml
+rdt --json bundle verify stack.yaml -f compose.yaml --profile local
+```
+
+For example, generate the [SQL admin stack](../../examples/bundles/sql-admin.yaml)
+once with `rdt add --bundle stack.yaml --profile local --no-history`. Commit
+`stack.yaml` and `compose.yaml` after reviewing them. Run the second verification
+command above in CI. Use `--preset-dir` to select the same custom catalog on both
+machines. Registered catalogs must already be available locally.
+
+Verification compares every declared service, volume, network, config and
+secret with its rendered definition. Comments, mapping order and presentation
+style may differ. Sequence order, scalar types and literal image pins matter.
+Generated companion files must match byte for byte, including line endings.
+Keep those files alongside the Compose file at their generated relative paths.
+
+The report lists `unchanged`, `changed`, `missing` or `conflict` for the
+declared resources. Unrelated services may coexist. RDT also checks references,
+fixed port collisions involving the bundle and named instance isolation.
+A resource removed from the bundle is outside the comparison. Review those
+removals in version control. The check cannot infer the origin of extra files.
+
+A match exits with status 0. Drift or an operational error exits with status 1.
+With `--json`, invalid arguments exit with status 2. A completed comparison
+keeps its resource report on drift. Unsafe or unreadable companions fail
+verification. File contents and secret-bearing target names stay out of the report.
+
+Use `bundle validate` to check a bundle in isolation. Use `bundle verify` to
+compare generated outputs. Use `bundle plan --check` to compare against the
+local ownership baseline before managed updates. Successful verification
+leaves ownership unchanged.
+
 ## Plan a managed bundle
 
 Run a plan against one Compose file before writing anything. A plan reads the selected profile, local preset sources, current project and any existing ownership records. It creates no project files or journal. Registered remote catalogs use their verified offline snapshots.
