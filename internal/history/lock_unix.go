@@ -13,10 +13,17 @@ import (
 // Lock holds the per-project journal lock until Close. The OS releases it
 // if the process exits between publishing the project file and finalizing SQLite.
 func (j *Journal) Lock(try bool) (bool, error) {
+	return j.lock(try, true)
+}
+
+func (j *Journal) lock(try, exclusive bool) (bool, error) {
 	if j.keyFile == nil {
 		return false, nil
 	}
-	flags := unix.LOCK_EX
+	flags := unix.LOCK_SH
+	if exclusive {
+		flags = unix.LOCK_EX
+	}
 	if try {
 		flags |= unix.LOCK_NB
 	}

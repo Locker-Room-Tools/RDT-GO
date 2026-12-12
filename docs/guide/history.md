@@ -48,3 +48,18 @@ Undo uses the latest operation in the current project. Supply `-f` to select a p
 RDT can undo a companion-free add or add batch when it created the Compose file or only inserted bytes into an existing file. Undo removes a file created by RDT or restores the previous bytes of an existing file. It checks the current file contents and identity again under the project write lock. It refuses to proceed when the newest entry is unsupported or incomplete, the target has changed, or the file is a symlink or has additional hard links. An undo entry ends the sequence, so repeating the command does not walk back to an older edit.
 
 Undo requires a filesystem that supports hard links so it can publish or restore a file without overwriting a path created by another writer. Runtime containers, volumes, environment entries, and companion files remain subject to the existing manual cleanup workflow. If an undo is interrupted or cannot restore a file safely, inspect the moved file in the stale project lock before removing the lock.
+
+## Diagnose the project
+
+```sh
+rdt doctor
+rdt --json doctor -f ./my-project/compose.yaml
+```
+
+Doctor defaults to `compose.yaml` in the current directory. It reports the selected project and Compose paths, Unix mode bits, project lock indicators, the history state directory, and any pending or interrupted operation IDs. On Linux and macOS, it checks whether the running account has read, write, and search access to the project directory. A project with a Compose file and no journal can be healthy. Doctor leaves existing project files and journal records untouched. Use `rdt compose diagnose` for Compose configuration diagnostics.
+
+The JSON result has a `status` of `healthy` or `needs_attention`, with `checks` and `operations` arrays. Each check identifies its subject and status and includes a path, mode bits, or guidance when available. The process exits with status 0 for a healthy project and 1 for a project that needs attention. Invalid arguments exit with status 2 in JSON mode and 1 in text mode.
+
+If Doctor finds a project lock, check for a running RDT writer. The lock can remain after an interruption. Once the writer has exited, run `rdt history -f ./my-project/compose.yaml` to check whether a pending entry can be recovered. Inspect files left inside the lock before following [file writes and recovery](compose.md#file-writes-and-recovery).
+
+If Doctor reports inaccessible or incompatible history, preserve the reported state directory. Check permissions on its directories and files. If recovering from a backup, keep `history.sqlite3` and `fingerprint.key` from the same backup together.
