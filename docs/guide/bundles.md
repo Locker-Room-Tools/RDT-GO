@@ -21,6 +21,11 @@ rdt --json add --bundle bundle.yaml -f compose.yaml --dry-run
 rdt add --bundle bundle.yaml -f compose.yaml
 ```
 
+Bundle options can appear before or after `--bundle`. For example,
+`rdt add --no-history --bundle bundle.yaml` and
+`rdt add --bundle bundle.yaml --no-history` generate the same files without
+a local history entry. When adding presets by ID, put the IDs before the flags.
+
 To add to an existing base using an override, pass
 `--base compose.yaml -f compose.override.yaml` on both invocations. Use
 `--preset-dir` to select a local catalog.
@@ -137,6 +142,11 @@ MariaDB, phpMyAdmin, MongoDB, mongo-express, Kafka, Kafka UI, Seq, ZooKeeper,
 Elasticsearch and Kibana templates with default images and optional loopback
 ports. Named instances use format version 2. Supported database references,
 Kafka bootstrap references and Kafka internal listener ports survive export.
+For a version 1 stack like [Kafka with Kafka UI](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/bundles/kafka-ui.yaml),
+export can reconstruct `kafka:19092` from the local broker's internal listener.
+The generated client endpoint must match the Compose file. External broker
+addresses and credentials cannot be recovered this way.
+
 Templates with generated companion files, including RabbitMQ, require a
 manually maintained bundle. The exported bundle captures the effective
 configuration of the selected profile. Export preserves the order of services, instance names,
