@@ -304,10 +304,21 @@ reference to another instance when editing a named preset.
 - Enter on a preset opens its parameters. Use Tab and Shift+Tab to move between
   fields and buttons, and Space to toggle a checkbox. **Save** or F4 updates the
   item. Esc returns to the stack with its previous saved settings.
+- In a version 2 preset with a reference, press F3 to cycle through compatible
+  instances in stack order. You can also type a name, including the name of
+  an instance you plan to add later. F4 saves your selection to the draft.
 - `u` and `d` move the selected preset up or down. Delete removes it.
-- `p` previews the full stack against the selected Compose files. Press Tab
-  to focus **Apply** and Enter to apply the entire stack as one change. Esc
-  cancels the preview and retains the draft.
+- `g` shows the named references in a version 2 draft. Each arrow points
+  from a consumer's parameter to its provider. A `!` marks a missing required
+  reference, a missing target or an incompatible preset. Press Enter to edit
+  the selected instance. This view only covers explicit bundle references.
+  Use the full preview to validate the stack against the Compose project.
+- `p` previews the full stack against the selected Compose files. Press `f`
+  to list the planned files and Enter to inspect a single redacted diff.
+  Esc returns to the list, then to the full preview. The same file browser
+  is available when previewing a single preset.
+- From the full preview, press Tab to focus **Apply** and Enter to apply the
+  entire stack as one change. Esc cancels the preview and retains the draft.
 - `w` validates the standalone bundle and saves editable YAML. The path must
   be unused. Secret inputs stay in the draft and can be used when applying from
   the TUI. Clear them before saving a bundle. Set the Compose paths and any

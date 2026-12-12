@@ -37,6 +37,7 @@ type ChangeResult struct {
 	ProjectDir   string        `json:"project_dir"`
 	Files        []FileChange  `json:"files"`
 	Diff         string        `json:"diff,omitempty"`
+	FileDiffs    []string      `json:"-"` // Redacted sections in Files order for interactive add previews.
 	Network      string        `json:"network,omitempty"`
 	DataMount    *DataMount    `json:"data_mount,omitempty"`
 	Ports        []PortMapping `json:"ports,omitempty"`
@@ -55,8 +56,22 @@ func finishChange(project composeProject, outputPath string, merged []byte, edit
 	if dryRun || confirm != nil {
 		target := project.target
 		writeDiff(&diff, target.name, target.data, edits, target.info != nil, secret)
+		// Record boundaries during rendering. File contents can resemble diff headers.
+		ends := []int{diff.Len()}
 		for _, file := range files {
 			writeDiff(&diff, file.Path, nil, []composeEdit{{data: file.Data}}, false, secret)
+			ends = append(ends, diff.Len())
+		}
+		if confirm != nil {
+			show := confirm
+			confirm = func(plan ChangeResult) (bool, error) {
+				start := 0
+				for _, end := range ends {
+					plan.FileDiffs = append(plan.FileDiffs, plan.Diff[start:end])
+					start = end
+				}
+				return show(plan)
+			}
 		}
 	}
 	entry := historyEntry(operation, project.target, len(files)+1, edits)

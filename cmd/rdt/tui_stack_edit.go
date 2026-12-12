@@ -96,28 +96,41 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 	}
 	form.AddButton("Save", save)
 	form.AddButton("Cancel", back)
-	s.ui.show("Stack · "+request.ID+" parameters", "Tab Move   Space Toggle\nF4 Save   Esc Cancel", form, form, back)
-	capture := s.ui.app.GetInputCapture()
-	s.ui.app.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		if event.Key() == tcell.KeyF4 {
-			save()
-			return nil
-		}
-		return capture(event)
-	})
+	keys := "Tab Move   Space Toggle"
+	var choices []string
 	if referenceField != nil {
-		var choices []string
 		for _, other := range s.requests {
 			if slices.Contains(providers, other.ID) {
 				choices = append(choices, other.Name)
 			}
 		}
 		if len(choices) > 0 {
-			s.ui.status.SetText("Compatible instances: " + strings.Join(choices, ", "))
-		} else {
-			s.ui.status.SetText("Reference a " + provider + " instance by name.")
+			keys += "   F3 Next instance"
 		}
 	}
+	s.ui.show("Stack · "+request.ID+" parameters", keys+"\nF4 Save   Esc Cancel", form, form, back)
+	if len(choices) > 0 {
+		s.ui.status.SetText("Compatible instances: " + strings.Join(choices, ", "))
+	} else if referenceField != nil {
+		s.ui.status.SetText("Reference a " + provider + " instance by name.")
+	}
+	capture := s.ui.app.GetInputCapture()
+	s.ui.app.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		switch event.Key() {
+		case tcell.KeyF3:
+			if len(choices) > 0 {
+				next := (slices.Index(choices, referenceField.GetText()) + 1) % len(choices)
+				referenceField.SetText(choices[next])
+				s.ui.app.SetFocus(form.SetFocus(1))
+				s.ui.status.SetText("Selected " + choices[next] + " for " + reference)
+				return nil
+			}
+		case tcell.KeyF4:
+			save()
+			return nil
+		}
+		return capture(event)
+	})
 }
 
 func stackParameterChanged(parameter preset.ParameterInfo, answer preset.TextValue) bool {
