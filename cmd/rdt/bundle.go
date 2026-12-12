@@ -12,14 +12,18 @@ import (
 )
 
 const bundleUsage = `Usage:
+  rdt bundle export -f <compose-file>
   rdt bundle validate <file> [--preset-dir <dir>] [--profile <name>]`
 
 func runBundleCommand(args []string) (commandResult, error) {
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
 		return helpResult{bundleUsage}, nil
 	}
+	if args[0] == "export" {
+		return runBundleExport(args[1:])
+	}
 	if args[0] != "validate" {
-		return nil, invalidArguments("expected bundle validate. " + bundleUsage)
+		return nil, invalidArguments("expected bundle validate or export. " + bundleUsage)
 	}
 	args = args[1:]
 	var path string

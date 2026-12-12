@@ -25,6 +25,34 @@ To add to an existing base using an override, pass
 `--base compose.yaml -f compose.override.yaml` on both invocations. Use
 `--preset-dir` to select a local catalog.
 
+## Export a supported Compose file
+
+Run `rdt bundle export -f compose.yaml` to print editable YAML. Use a new
+destination when redirecting stdout. A shell opens the destination before RDT
+reads the source, so redirecting to the input file would truncate it.
+
+```sh
+rdt bundle export -f compose.yaml > recovered.yaml
+rdt bundle validate recovered.yaml
+rdt add --bundle recovered.yaml -f fresh-compose.yaml --dry-run
+```
+
+With `--json`, read the YAML string from `result.bundle`. The command reads one
+regular Compose file. It leaves the source untouched and does not consult the
+Docker daemon, environment files, mounted files or generated companions.
+
+Export supports the built-in PostgreSQL, pgAdmin, Redis, MySQL, MariaDB and
+MongoDB templates with their default images and optional loopback ports. Named
+PostgreSQL and pgAdmin instances, including an explicit database dependency,
+use format version 2. Export preserves the order of services, instance names,
+published ports and supported references. It omits comments and formatting.
+
+RDT checks whether rendering the candidate bundle reproduces the complete
+Compose mapping. A service name or image alone cannot establish identity.
+Custom image tags, literal credentials, extra services or resources, unsupported
+edits, aliases and ambiguous matches cause an error with no partial output.
+Keep a manually maintained bundle for these projects.
+
 ## Customize a bundle
 
 Keep `format_version: 1` and list the preset IDs under `presets` in the
