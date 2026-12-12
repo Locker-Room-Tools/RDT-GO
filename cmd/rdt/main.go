@@ -17,11 +17,11 @@ import (
 
 const usage = `Usage:
   rdt
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--auto-port] [--dry-run] [--show-launch-command]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--auto-port] [--no-history] [--dry-run] [--show-launch-command]
                    [--healthcheck-interval <duration>] [--healthcheck-timeout <duration>] [--healthcheck-start-period <duration>] [--healthcheck-start-interval <duration>] [--healthcheck-retries <count>]
                    [--depends-on <service>[=<condition>]]...
-  rdt add <preset> <preset>... [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
-  rdt add --bundle <file> [--preset-dir <dir>] [--profile <name>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
+  rdt add <preset> <preset>... [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--no-history] [--dry-run] [--show-launch-command]
+  rdt add --bundle <file> [--preset-dir <dir>] [--profile <name>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--no-history] [--dry-run] [--show-launch-command]
   rdt bundle export -f <compose-file>
   rdt bundle plan <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--check]
   rdt bundle apply <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--update]
@@ -240,6 +240,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		flags.Func("data-volume", "use a named Compose data volume by key", setMount(add.VolumeMount))
 		flags.Func("data-bind", "bind a host path to the preset data directory", setMount(add.BindMount))
 		flags.BoolVar(&listNetworks, "list-networks", false, "list the declared Compose network keys")
+		flags.BoolVar(&paths.NoHistory, "no-history", false, "skip the local history journal and undo")
 		flags.BoolVar(&dryRun, "dry-run", false, "show the proposed diff")
 		flags.BoolVar(&options.AutoPort, "auto-port", false, "choose available replacements for conflicting default host ports")
 		flags.BoolVar(&showLaunchCommand, "show-launch-command", false, "print Docker Compose startup commands after applying")
@@ -280,7 +281,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		var unsupported string
 		flags.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "preset-dir", "f", "base", "auto-port", "dry-run", "show-launch-command":
+			case "preset-dir", "f", "base", "auto-port", "no-history", "dry-run", "show-launch-command":
 			default:
 				if unsupported == "" {
 					unsupported = f.Name
@@ -305,7 +306,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		}
 	}
 	if listNetworks {
-		if !reflect.ValueOf(options).IsZero() || dryRun || *paramsStdin || len(overrides) != 0 {
+		if paths.NoHistory || !reflect.ValueOf(options).IsZero() || dryRun || *paramsStdin || len(overrides) != 0 {
 			return nil, invalidArguments("--list-networks only reads the selected Compose files")
 		}
 		networks, err := add.DeclaredNetworks(paths)

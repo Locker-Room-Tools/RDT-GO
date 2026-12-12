@@ -69,9 +69,15 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undo *history.Entry, records ...cleanupRecord) (bool, error) {
+type writeOptions struct {
+	undo      *history.Entry
+	managed   *managedWrite
+	noHistory bool
+}
+
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, opts writeOptions, records ...cleanupRecord) (bool, error) {
 	return withProjectWriteLock(root, func() (bool, error) {
-		return applyLocked(root, target, base, merged, files, secret, entry, undo, nil, records...)
+		return applyLocked(root, target, base, merged, files, secret, entry, opts, records...)
 	})
 }
 
@@ -91,7 +97,11 @@ func withProjectWriteLock(root *os.Root, run func() (bool, error)) (applied bool
 	return run()
 }
 
-func applyLocked(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undo *history.Entry, managed *managedWrite, records ...cleanupRecord) (applied bool, err error) {
+func applyLocked(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, opts writeOptions, records ...cleanupRecord) (applied bool, err error) {
+	undo, managed := opts.undo, opts.managed
+	if opts.noHistory && (undo != nil || managed != nil || (entry.Operation != history.Add && entry.Operation != history.Batch)) {
+		return false, errors.New("only additive generation can skip history")
+	}
 	var created []string
 	var journal *history.Journal
 	var latest history.Entry
@@ -128,6 +138,9 @@ func applyLocked(root *os.Root, target composeSnapshot, base *composeSnapshot, m
 					err = errors.Join(err, fmt.Errorf("record interrupted project write in history: %w", finishErr))
 				}
 			}
+		} else if journal == nil {
+			// An explicit history-free add has no undo or journal work to finalize.
+			return
 		} else if finishErr := journal.Finish(entry.ID, history.Committed); finishErr != nil {
 			err = errors.Join(err, fmt.Errorf("changes applied, but history could not be finalized: %w", finishErr))
 		} else {
@@ -165,70 +178,74 @@ func applyLocked(root *os.Root, target composeSnapshot, base *composeSnapshot, m
 			return false, err
 		}
 	}
-	journal, err = history.Open(root, undo == nil)
-	if err != nil {
-		return false, fmt.Errorf("open project history: %w", err)
-	}
-	locked, err := journal.Lock(false)
-	if err != nil {
-		return false, fmt.Errorf("lock project history: %w", err)
-	}
-	if !locked {
-		return false, errors.New("project history is missing")
-	}
-	if err := recoverHistory(root, journal); err != nil {
-		return false, fmt.Errorf("recover project history: %w", err)
-	}
-	if undo != nil {
-		latest, err = reversibleEntry(journal, target.name)
+	var bind func(*os.File) error
+	if !opts.noHistory {
+		journal, err = history.Open(root, undo == nil)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("open project history: %w", err)
 		}
-		matches, err := publicationMatches(root, journal, latest, target, true)
+		locked, err := journal.Lock(false)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("lock project history: %w", err)
 		}
-		if !journal.SameOperation(latest, *undo) || !matches {
-			return false, errors.New("the project changed while preparing undo")
+		if !locked {
+			return false, errors.New("project history is missing")
 		}
-		if latest.Companions != nil {
-			verified, err := planUndoEntry(root, journal, latest)
+		if err := recoverHistory(root, journal); err != nil {
+			return false, fmt.Errorf("recover project history: %w", err)
+		}
+		if undo != nil {
+			latest, err = reversibleEntry(journal, target.name)
 			if err != nil {
 				return false, err
 			}
-			companions = verified.companions
-			entry.Companions = latest.Companions
-		}
-	} else if managed != nil {
-		if len(files) != 0 {
-			entry.Companions = companionManifest(journal, base, files)
-			if entry.Companions == nil {
-				return false, errors.New("cannot verify generated companion files")
+			matches, err := publicationMatches(root, journal, latest, target, true)
+			if err != nil {
+				return false, err
 			}
-			writtenManagedFiles = make(map[string]history.Companion, len(files))
+			if !journal.SameOperation(latest, *undo) || !matches {
+				return false, errors.New("the project changed while preparing undo")
+			}
+			if latest.Companions != nil {
+				verified, err := planUndoEntry(root, journal, latest)
+				if err != nil {
+					return false, err
+				}
+				companions = verified.companions
+				entry.Companions = latest.Companions
+			}
+		} else if managed != nil {
+			if len(files) != 0 {
+				entry.Companions = companionManifest(journal, base, files)
+				if entry.Companions == nil {
+					return false, errors.New("cannot verify generated companion files")
+				}
+				writtenManagedFiles = make(map[string]history.Companion, len(files))
+			}
+		} else if entry.Reversible && len(files) != 0 {
+			entry.Companions = companionManifest(journal, base, files)
+			entry.Reversible = entry.Companions != nil
+			if !entry.Reversible {
+				entry.Inverse = nil
+			}
 		}
-	} else if entry.Reversible && len(files) != 0 {
-		entry.Companions = companionManifest(journal, base, files)
-		entry.Reversible = entry.Companions != nil
-		if !entry.Reversible {
-			entry.Inverse = nil
+		entry.Before = journal.Fingerprint(target.name, target.data, target.info != nil)
+		entry.After = journal.Fingerprint(target.name, merged, !deleting)
+		if managed != nil {
+			err = journal.BeginManaged(&entry, managed.baseline, managed.ownership(journal))
+		} else {
+			err = journal.Begin(&entry)
 		}
-	}
-	entry.Before = journal.Fingerprint(target.name, target.data, target.info != nil)
-	entry.After = journal.Fingerprint(target.name, merged, !deleting)
-	if managed != nil {
-		err = journal.BeginManaged(&entry, managed.baseline, managed.ownership(journal))
-	} else {
-		err = journal.Begin(&entry)
-	}
-	if err != nil {
-		return false, fmt.Errorf("start project history record: %w", err)
-	}
-	bind := func(file *os.File) error {
-		if err := journal.BindPublication(entry, file); err != nil {
-			return fmt.Errorf("record prepared project file in history: %w", err)
+		if err != nil {
+			return false, fmt.Errorf("start project history record: %w", err)
 		}
-		return nil
+		bind = func(file *os.File) error {
+			if err := journal.BindPublication(entry, file); err != nil {
+				return fmt.Errorf("record prepared project file in history: %w", err)
+			}
+			return nil
+		}
+
 	}
 
 	if undo != nil {

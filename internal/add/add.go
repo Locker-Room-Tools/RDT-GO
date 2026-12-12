@@ -25,8 +25,9 @@ func ValidatePreset(id, presetDir string, overrides map[string]any) error {
 }
 
 type ComposeFiles struct {
-	Output string
-	Base   string
+	NoHistory bool // Only additive preset generation can skip the journal.
+	Output    string
+	Base      string
 }
 
 // Options selects project settings for a preset addition. Zero values keep the preset defaults.
@@ -163,9 +164,10 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 }
 
 type composeProject struct {
-	root   *os.Root
-	target composeSnapshot
-	base   *composeSnapshot
+	noHistory bool
+	root      *os.Root
+	target    composeSnapshot
+	base      *composeSnapshot
 }
 
 func (paths ComposeFiles) open() (_ composeProject, err error) {
@@ -215,7 +217,7 @@ func (paths ComposeFiles) open() (_ composeProject, err error) {
 		base = &file
 	}
 
-	return composeProject{root: root, target: target, base: base}, nil
+	return composeProject{root: root, target: target, base: base, noHistory: paths.NoHistory}, nil
 }
 
 func safeComposeError(err error, secret bool) error {

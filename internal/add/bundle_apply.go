@@ -80,7 +80,7 @@ func ApplyBundle(input ManagedBundleInput, options BundleApplyOptions) (BundlePl
 			},
 		}
 		entry := historyEntry(history.BundleApply, project.target, 1+len(changes.files), nil)
-		return applyLocked(project.root, project.target, project.base, changes.compose, changes.files, locked.secret, entry, nil, &managed)
+		return applyLocked(project.root, project.target, project.base, changes.compose, changes.files, locked.secret, entry, writeOptions{managed: &managed})
 	})
 	if err != nil {
 		return preview.report, &Failure{Kind: ApplyFailure, Err: err}

@@ -34,6 +34,8 @@ The configurable presets are PostgreSQL, Redis, MySQL, MariaDB, MongoDB, Valkey,
 
 Compose resolves relative bind paths from the project directory. Use an absolute path for the host platform or a relative path such as `./db data`. Quote paths with spaces or shell metacharacters. The diff shows the Compose YAML, where a literal dollar sign appears as `$$`. Redis keeps `/data` and PostgreSQL keeps `/var/lib/postgresql/data` as their container targets. RDT writes the Compose files and leaves existing data and host directories alone.
 
+For one-off generation, use [`--no-history`](history.md#generate-without-history) to skip SQLite and undo.
+
 ## Add several presets together
 
 List preset IDs before the flags. A dry run prints one diff covering the Compose file and all companion files. If any preset renders a secret parameter, the preview redacts the generated contents. Apply writes the batch under the project lock and rolls back newly created files if it fails before publishing Compose.

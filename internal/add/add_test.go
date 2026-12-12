@@ -229,6 +229,11 @@ func TestRenderErrorsAndSecretsDoNotWrite(t *testing.T) {
 }
 
 func TestApplyRollsBackWhenComposeCreationFails(t *testing.T) {
+	t.Run("journal", func(t *testing.T) { testRollbackComposeCreation(t, writeOptions{}) })
+	t.Run("no history", func(t *testing.T) { testRollbackComposeCreation(t, writeOptions{noHistory: true}) })
+}
+
+func testRollbackComposeCreation(t *testing.T, opts writeOptions) {
 	project := t.TempDir()
 	root, err := os.OpenRoot(project)
 	if err != nil {
@@ -245,7 +250,7 @@ func TestApplyRollsBackWhenComposeCreationFails(t *testing.T) {
 		{Compose: []string{"compose.yaml"}, Services: []string{"other"}, Files: []ownedFile{{Path: files[1].Path}}},
 	}
 	target := composeSnapshot{name: "compose.yaml"}
-	if applied, err := apply(root, target, nil, []byte("replacement"), files, false, historyEntry(history.Add, target, 3, nil), nil, records...); applied || !errors.Is(err, os.ErrExist) {
+	if applied, err := apply(root, target, nil, []byte("replacement"), files, false, historyEntry(history.Add, target, 3, nil), opts, records...); applied || !errors.Is(err, os.ErrExist) {
 		t.Fatalf("want failed Compose write, got %v", err)
 	}
 

@@ -165,7 +165,7 @@ func TestUndoRechecksPreparedPlanUnderLock(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := historyEntry(history.Undo, plan.target, 1, nil)
-			applied, err := apply(root, plan.target, nil, plan.restored, nil, false, entry, &plan.entry)
+			applied, err := apply(root, plan.target, nil, plan.restored, nil, false, entry, writeOptions{undo: &plan.entry})
 			if err == nil || applied {
 				t.Fatalf("stale plan was applied: %v, %v", applied, err)
 			}

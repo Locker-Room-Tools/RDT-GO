@@ -66,7 +66,7 @@ type completionContext struct {
 }
 
 // A trailing "=" marks a flag that consumes a value.
-const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --dry-run --show-launch-command"
+const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --no-history --dry-run --show-launch-command"
 
 var completionContexts = map[string]completionContext{
 	"add":                     {"<preset>", batchCompletionFlags + " --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},

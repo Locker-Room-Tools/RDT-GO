@@ -94,6 +94,7 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 	flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
 	flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
 	autoPort := flags.Bool("auto-port", false, "choose available replacements for conflicting default host ports")
+	flags.BoolVar(&paths.NoHistory, "no-history", false, "skip the local history journal and undo")
 	dryRun := flags.Bool("dry-run", false, "show the proposed diff")
 	showLaunchCommand := flags.Bool("show-launch-command", false, "print Docker Compose startup commands after applying")
 	if err := flags.Parse(args); err != nil {
