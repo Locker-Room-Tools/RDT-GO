@@ -194,6 +194,14 @@ maximum of 63 characters. The supported presets are `postgres`, `pgadmin`,
 Keep using format version 1 for other presets
 and local catalogs.
 
+Run `rdt preset show pgadmin` to see which instance to reference. The
+**Named instances (bundle v2)** section below the standalone defaults lists
+the reference key, whether it is required, the accepted presets and the
+internal address each produces. In the example below, `postgres` is the
+accepted preset ID and `reports-db` is the instance name to put in the bundle.
+If the target is missing or incompatible, `rdt bundle validate` lists matching
+instances in the bundle. You choose the target even when only one matches.
+
 ```yaml
 format_version: 2
 presets:
@@ -215,7 +223,7 @@ uses a username other than `postgres`. `references.prometheus_url` is required f
 Grafana and selects a named Prometheus instance. References use the exact
 instance name. They configure the internal address and wait for the provider's
 healthcheck. Set host publications separately with `params.port`, `params.publish`,
-or `--auto-port`. The provider's internal port is fixed by its preset.
+or `--auto-port`. Database clients use the preset's internal port.
 
 A named phpMyAdmin instance requires `references.db_host` pointing to one
 MySQL or MariaDB instance. It uses port 3306 on the Compose network even

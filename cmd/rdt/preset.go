@@ -71,7 +71,14 @@ func runPresetDiscovery(args []string) (commandResult, error) {
 	if err != nil {
 		return nil, &add.Failure{Kind: add.PresetFailure, Err: err}
 	}
-	return presetDescriptionResult{Preset: id, Parameters: parameters}, nil
+	result := presetDescriptionResult{Preset: id, Parameters: parameters}
+	if loaded.IsBuiltin() {
+		result.instance, err = preset.BuiltinInstance(id)
+		if err != nil {
+			return nil, &add.Failure{Kind: add.PresetFailure, Err: err}
+		}
+	}
+	return result, nil
 }
 
 type presetListResult struct {
@@ -111,6 +118,7 @@ func catalogCell(value string) string {
 }
 
 type presetDescriptionResult struct {
+	instance   preset.InstanceInfo
 	Preset     string                 `json:"preset"`
 	Parameters []preset.ParameterInfo `json:"parameters"`
 }
@@ -131,8 +139,49 @@ func (r presetDescriptionResult) writeText(out io.Writer) error {
 		_ = table.Flush()
 	}
 
+	if err := writeNamedUsage(&text, r.instance); err != nil {
+		return err
+	}
 	_, err := out.Write(text.Bytes())
 	return err
+}
+
+func writeNamedUsage(text *bytes.Buffer, info preset.InstanceInfo) error {
+	if info.Storage == "" {
+		return nil
+	}
+	text.WriteString("\nNamed instances (bundle v2)\n")
+	ref := info.Reference
+	if ref.Parameter == "" {
+		text.WriteString("  No outgoing references\n")
+		return nil
+	}
+	required := "Optional"
+	if ref.Required {
+		required = "Required"
+	}
+	fmt.Fprintf(text, "  %s reference   references.%s\n", required, ref.Parameter)
+	text.WriteString("  PROVIDER             INTERNAL ADDRESS\n")
+	for _, id := range ref.Providers {
+		provider, err := preset.BuiltinInstance(id)
+		if err != nil {
+			return err
+		}
+		port, err := provider.ServicePort(nil)
+		if err != nil {
+			return err
+		}
+		label := strconv.FormatInt(port, 10)
+		if provider.ServicePortParameter != "" {
+			label = "<" + provider.ServicePortParameter + ">"
+		}
+		address := ref.Address("<instance>", label)
+		if ref.PortParameter != "" {
+			address += ", " + ref.PortParameter + "=" + label
+		}
+		fmt.Fprintf(text, "  %-20s %s\n", id, address)
+	}
+	return nil
 }
 
 func parameterDefault(p preset.ParameterInfo) string {
