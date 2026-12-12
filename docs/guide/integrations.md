@@ -42,11 +42,13 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 | `bundle apply` | `status` is `applied` or `unchanged` on success. `resources` describes the decisions made before writing. |
 | `bundle verify` | `resources` compares declared outputs in a [portable project](bundles.md#verify-a-portable-project). A mismatch keeps the report and returns status 1. |
 | `bundle plan` | `resources` lists `kind`, `target`, `status` and an optional `reason`. Use [`--check`](bundles.md#plan-a-managed-bundle) to fail CI on drift. |
+| `catalog validate` | `valid` is true on success. `presets` lists the local preset IDs in alphabetical order. |
 | `catalog add` | `name` and the absolute source directory in `path`. |
 | `catalog remove` | `name` identifies the removed registration. |
 | `catalog list` | `directory` is the configuration directory for registry entries. `catalogs` is an alphabetical array of objects with `name` and `path`. |
 | `preset list` | `presets` is an alphabetical array of IDs. With `--details`, `details` contains one object per preset in the same order, with string fields `id`, `category`, `image`, `ports`, and `healthcheck`. Metadata that cannot be shown is `unavailable`. |
 | `preset show` | `preset` and `parameters`. Each parameter has `name`, `type`, `required`, `secret`, and `has_default`. Public declared defaults have a typed `default`. Public integer bounds appear as `min` and `max` when declared. |
+| `preset test` | `preset`, `valid` and the number of `scenarios` checked. `profiles` lists the tested profile names in alphabetical order when present. |
 | `preset validate` | `preset` and `valid: true`. |
 | `compose check` | `valid` is true on success and false on a failed check. Missing-variable errors add a sorted `missing_variables` array. |
 | `compose diagnose` | `checks` contain `name`, `status` (`passed`, `failed`, or `skipped`), `message`, and optional `findings`. Check names are `docker_daemon`, `compose_model`, `published_ports`, `host_ports`, and `bind_mounts`. |

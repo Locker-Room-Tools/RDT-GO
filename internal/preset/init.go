@@ -26,6 +26,11 @@ const starterCompose = `services:
 
 // Init creates a starter preset in an existing local catalog and returns its file names.
 func Init(id, dir string) ([]string, error) {
+	return InitStarter(id, dir, "standalone", "")
+}
+
+// InitStarter publishes a complete starter with the same atomic rename for every type.
+func InitStarter(id, dir, kind, provider string) ([]string, error) {
 	if !presetID.MatchString(id) || !filepath.IsLocal(id) {
 		return nil, errors.New("preset ID must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits, or hyphens")
 	}
@@ -49,8 +54,12 @@ func Init(id, dir string) ([]string, error) {
 		return nil, fmt.Errorf("preset catalog %q changed while opening it", dir)
 	}
 
-	compose := starterFile{name: "compose.yaml.tmpl", content: fmt.Sprintf(starterCompose, id)}
-	manifest := starterFile{name: "preset.yaml", content: fmt.Sprintf(starterManifest, id)}
+	manifestText, composeText, err := starterSources(id, dir, kind, provider)
+	if err != nil {
+		return nil, err
+	}
+	compose := starterFile{name: "compose.yaml.tmpl", content: composeText}
+	manifest := starterFile{name: "preset.yaml", content: manifestText}
 	if err := createStarter(root, id, []starterFile{compose, manifest}); err != nil {
 		return nil, fmt.Errorf("cannot initialize preset %q in %q: %w", id, dir, err)
 	}

@@ -21,6 +21,66 @@ Use a lowercase ASCII letter at the start of the ID, followed by lowercase ASCII
 
 Edit `./presets/my-web/preset.yaml` to change the default image or add parameters. Edit `compose.yaml.tmpl` in the same directory to change the service. With `rdt --json preset init`, `result.preset` holds the ID, `result.directory` holds the preset directory, and `result.files` lists the file names relative to it.
 
+## Build and test a linked pair
+
+Start in a fresh Git checkout with `rdt` on your PATH. Create the provider first so the consumer can read its internal port.
+
+```sh
+mkdir -p presets
+rdt preset init site --type provider --preset-dir ./presets
+rdt preset init probe --type consumer --provider site --preset-dir ./presets
+rdt catalog validate ./presets
+rdt preset test site --preset-dir ./presets
+```
+
+The provider serves HTTP on port 80. The consumer opens a TCP connection when you start the service with Compose. You can omit `--provider` when exactly one preset in the directory declares an endpoint. Without `--type`, `init` creates a standalone preset.
+
+Save this as `stack.yaml`. The reference selects the instance named `web`. The `quick` profile shortens the connection timeout from five seconds to two.
+
+```yaml
+format_version: 2
+presets:
+  - {id: site, name: web}
+  - id: probe
+    name: check
+    references: {host: web}
+profiles:
+  quick:
+    check: {timeout: 2}
+```
+
+```sh
+rdt preset test probe --preset-dir ./presets --bundle stack.yaml
+rdt add --no-history --bundle stack.yaml --profile quick --preset-dir ./presets --dry-run
+git add presets stack.yaml
+git commit -m "Add web service and connection probe"
+```
+
+Share the commit with your team. Anyone with the same checkout can run the following checks from the repository root, including in CI. Neither check registers a catalog, writes generated files or requires Docker.
+
+```sh
+rdt --json catalog validate ./presets
+rdt --json preset test probe --preset-dir ./presets --bundle stack.yaml
+```
+
+- `catalog validate` checks manifests, provider declarations, template files and template syntax. The directory must contain at least one preset.
+- `preset test` renders a preset with its defaults. With `--bundle`, the stack must include the requested preset. RDT renders the entire base stack and each profile in alphabetical order. This example checks two scenarios. A failed check exits with a nonzero status.
+
+### Editor support
+
+Copy the [preset schema](../schemas/preset.schema.json) and [stack schema](../schemas/stack.schema.json) into `docs/schemas/` in your checkout. With the YAML extension for VS Code, add these associations to `.vscode/settings.json`.
+
+```json
+{
+  "yaml.schemas": {
+    "./docs/schemas/preset.schema.json": ["**/preset.yaml"],
+    "./docs/schemas/stack.schema.json": ["**/stack.yaml"]
+  }
+}
+```
+
+The schemas describe the manifest and both stack formats. Keep the CLI checks in CI to catch missing templates, duplicate instance names, invalid references and parameter values that depend on the catalog.
+
 ## Use a local preset
 
 The examples below use the [example-web preset](https://github.com/Locker-Room-Tools/RDT-GO/tree/main/examples/presets/example-web).
