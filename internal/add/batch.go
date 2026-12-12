@@ -100,7 +100,7 @@ func (project composeProject) planBatch(presetDir string, requests []PresetReque
 			return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
 		}
 		if bindings != nil {
-			if err := instances.record(request.Name, binding.dependency, incoming); err != nil {
+			if err := instances.record(request, binding.dependency, incoming); err != nil {
 				return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
 			}
 		}

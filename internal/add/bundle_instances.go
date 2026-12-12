@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"rdt/internal/preset"
 )
@@ -43,10 +44,11 @@ func resolveInstanceBindings(requests []PresetRequest) (map[string]instanceBindi
 
 func bindInstance(request PresetRequest, idsByName map[string]string) (instanceBinding, error) {
 	binding := instanceBinding{overrides: request.Overrides}
-	parameter, provider, required := BundleInstanceReference(request.ID)
-	if request.ID == "pgadmin" {
+	parameter, providers, required := BundleInstanceReference(request.ID)
+	provider := strings.Join(providers, " or ")
+	if parameter == "db_host" {
 		if _, supplied := request.Overrides["db_port"]; supplied {
-			return binding, errors.New("named pgAdmin uses the PostgreSQL instance's internal port instead of params.db_port")
+			return binding, fmt.Errorf("named %s uses the internal port of its database instead of params.db_port", request.ID)
 		}
 	}
 	if _, supplied := request.Overrides[parameter]; parameter != "" && supplied {
@@ -62,11 +64,11 @@ func bindInstance(request PresetRequest, idsByName map[string]string) (instanceB
 		}
 		return binding, nil
 	}
-	if idsByName[target] != provider {
+	if !slices.Contains(providers, idsByName[target]) {
 		return binding, fmt.Errorf("references.%s must name a %s instance in the bundle", parameter, provider)
 	}
 	value := target
-	if provider == "prometheus" {
+	if idsByName[target] == "prometheus" {
 		value = "http://" + target + ":9090"
 	}
 	binding.overrides = make(map[string]any, len(request.Overrides)+1)
@@ -77,13 +79,15 @@ func bindInstance(request PresetRequest, idsByName map[string]string) (instanceB
 }
 
 // BundleInstanceReference describes the optional or required reference for a v2 preset.
-func BundleInstanceReference(id string) (parameter, provider string, required bool) {
+func BundleInstanceReference(id string) (parameter string, providers []string, required bool) {
 	switch id {
 	case "pgadmin":
-		return "db_host", "postgres", false
+		return "db_host", []string{"postgres"}, false
+	case "phpmyadmin":
+		return "db_host", []string{"mysql", "mariadb"}, true
 	case "grafana":
-		return "prometheus_url", "prometheus", true
+		return "prometheus_url", []string{"prometheus"}, true
 	default:
-		return "", "", false
+		return "", nil, false
 	}
 }

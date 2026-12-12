@@ -169,7 +169,7 @@ For presets with configurable storage, open **Data mount** to choose the preset 
 
 Press F2 on **Parameters** or **Preview** to inspect the full Compose write path in double quotes, with backslashes and control characters escaped. Use the up and down arrow keys to scroll and press Esc to return to the same screen and control.
 
-For line-by-line prompts, use `rdt wizard`.
+For line-by-line prompts, use `rdt wizard`. After adding PostgreSQL, MySQL, MariaDB or MongoDB, the wizard can suggest a matching admin UI if it can discover the database on the selected network. Run the suggested wizard separately with the same Compose files and network to preview the UI. The hint adds no services or credentials.
 
 ```sh
 rdt wizard redis

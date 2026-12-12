@@ -328,7 +328,16 @@ func configurePreset(paths add.ComposeFiles, loaded *preset.Loaded, out io.Write
 		if _, err := fmt.Fprintln(out, "Applied the Compose plan."); err != nil {
 			return err
 		}
-		return (changeResult{ChangeResult: result}).writeText(out)
+		if err := (changeResult{ChangeResult: result}).writeText(out); err != nil {
+			return err
+		}
+		if loaded.IsBuiltin() {
+			if admin := add.SuggestedAdmin(paths, loaded.ID(), options.Network); admin != "" {
+				_, err := fmt.Fprintf(out, "Optional admin UI: use rdt wizard %s with the same Compose files and network. Select %s for db_host.\n", admin, loaded.ID())
+				return err
+			}
+		}
+		return nil
 	}
 }
 

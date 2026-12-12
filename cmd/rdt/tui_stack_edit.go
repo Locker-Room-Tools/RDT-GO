@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -30,7 +31,8 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 	}
 	form := tview.NewForm().SetItemPadding(0)
 	var nameField, referenceField *tview.InputField
-	reference, provider, required := add.BundleInstanceReference(request.ID)
+	reference, providers, required := add.BundleInstanceReference(request.ID)
+	provider := strings.Join(providers, " or ")
 	if s.named {
 		nameField = tview.NewInputField().SetLabel("Instance name").SetText(request.Name)
 		form.AddFormItem(nameField)
@@ -42,7 +44,7 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 			referenceField = tview.NewInputField().SetLabel(label).SetText(request.References[reference])
 			form.AddFormItem(referenceField)
 			parameters = slices.DeleteFunc(parameters, func(parameter preset.ParameterInfo) bool {
-				return parameter.Name == reference || request.ID == "pgadmin" && parameter.Name == "db_port"
+				return parameter.Name == reference || reference == "db_host" && parameter.Name == "db_port"
 			})
 		}
 	}
@@ -104,7 +106,17 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 		return capture(event)
 	})
 	if referenceField != nil {
-		s.ui.status.SetText("Reference a " + provider + " instance by name.")
+		var choices []string
+		for _, other := range s.requests {
+			if slices.Contains(providers, other.ID) {
+				choices = append(choices, other.Name)
+			}
+		}
+		if len(choices) > 0 {
+			s.ui.status.SetText("Compatible instances: " + strings.Join(choices, ", "))
+		} else {
+			s.ui.status.SetText("Reference a " + provider + " instance by name.")
+		}
 	}
 }
 

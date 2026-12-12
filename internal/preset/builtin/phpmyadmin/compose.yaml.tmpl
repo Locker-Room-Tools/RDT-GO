@@ -1,5 +1,5 @@
 services:
-  phpmyadmin:
+  {{ instanceService "phpmyadmin" }}:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:

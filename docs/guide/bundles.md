@@ -92,10 +92,12 @@ With `--json`, read the YAML string from `result.bundle`. The command reads one
 regular Compose file. It leaves the source untouched and does not consult the
 Docker daemon, environment files, mounted files or generated companions.
 
-Export supports the built-in PostgreSQL, pgAdmin, Redis, MySQL, MariaDB and
-MongoDB templates with their default images and optional loopback ports. Named
-PostgreSQL and pgAdmin instances, including an explicit database dependency,
-use format version 2. Export preserves the order of services, instance names,
+Export supports the built-in PostgreSQL, pgAdmin, Redis, Valkey, MySQL,
+MariaDB, phpMyAdmin, MongoDB and mongo-express templates with default
+images and optional loopback ports. Named PostgreSQL, pgAdmin, MySQL,
+MariaDB and phpMyAdmin instances use format version 2. Supported database
+references survive export. The exported bundle captures the effective
+configuration of the selected profile. Export preserves the order of services, instance names,
 published ports and supported references. It omits comments and formatting.
 
 RDT checks whether rendering the candidate bundle reproduces the complete
@@ -135,7 +137,7 @@ preset. Every entry needs a unique `name`, which becomes its Compose service
 name and network hostname. Use a lowercase ASCII letter first, followed by
 lowercase ASCII letters, digits or hyphens, with a letter or digit last and a
 maximum of 63 characters. The supported presets are `postgres`, `pgadmin`,
-`prometheus`, and `grafana`. Keep using format version 1 for other presets
+`mysql`, `mariadb`, `phpmyadmin`, `prometheus` and `grafana`. Keep using format version 1 for other presets
 and local catalogs.
 
 ```yaml
@@ -161,7 +163,18 @@ instance name. They configure the internal address and wait for the provider's
 healthcheck. Set host publications separately with `params.port`, `params.publish`,
 or `--auto-port`. The provider's internal port is fixed by its preset.
 
-Each instance gets a project-scoped `<name>-data` volume. Generated files live
+A named phpMyAdmin instance requires `references.db_host` pointing to one
+MySQL or MariaDB instance. It uses port 3306 on the Compose network even
+when you publish a different host port. Use the database account at login.
+The generated admin service receives no database credentials.
+
+Try the [SQL admin bundle](../../examples/bundles/sql-admin.yaml) with
+`rdt add --bundle sql-admin.yaml --profile local --dry-run`. The two
+databases have separate volumes and credentials. Only the reports database
+is linked to phpMyAdmin.
+
+Each stateful instance gets a project-scoped `<name>-data` volume.
+phpMyAdmin declares no storage. Generated files live
 under `<config_dir>/<name>/`. Host environment variable names start with `RDT_`
 and the uppercased instance name with underscores in place of hyphens. For
 example, `reports-db` reads `RDT_REPORTS_DB_POSTGRES_USER`,
