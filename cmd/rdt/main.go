@@ -35,7 +35,7 @@ const usage = `Usage:
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
   rdt preset init <id> --preset-dir <dir>
-  rdt compose lint -f <compose-file> [-f <override-file>]...
+  rdt compose lint -f <compose-file> [-f <override-file>]... [--format <text|sarif>]
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose cleanup-preview -f <compose-file> [-f <override-file>]...
@@ -110,7 +110,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	}
 
 	if len(args) > 0 && args[0] == "compose" {
-		return runCompose(args[1:])
+		return runCompose(args[1:], jsonMode)
 	}
 
 	if len(args) > 0 && args[0] == "remove" {

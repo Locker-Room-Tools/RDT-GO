@@ -40,15 +40,24 @@ var composeLintYAMLLine = regexp.MustCompile(`^yaml: line ([0-9]+):|^duplicate Y
 
 // LintCompose examines local Compose source without resolving environment or runtime state.
 func LintCompose(files []string) ([]LintFinding, error) {
+	return lintCompose(files, os.Stat, os.ReadFile)
+}
+
+// LintComposeIn restricts source reads to a project, including symlink resolution.
+func LintComposeIn(root *os.Root, files []string) ([]LintFinding, error) {
+	return lintCompose(files, root.Stat, root.ReadFile)
+}
+
+func lintCompose(files []string, stat func(string) (os.FileInfo, error), readFile func(string) ([]byte, error)) ([]LintFinding, error) {
 	findings := []LintFinding{}
 	if len(files) == 0 {
 		return findings, &Failure{Kind: InputFailure, Err: errors.New("compose lint requires an explicit -f path")}
 	}
 	for i, file := range files {
 		lint := composeLinter{file: file, ports: make(map[diagnostics.PublishedEndpoint][]lintPort)}
-		if !diagnostics.IsRegularFile(file) {
+		if info, err := stat(file); err != nil || !info.Mode().IsRegular() {
 			lint.add(nil, "error", "read_error", "Expected a readable regular Compose file.")
-		} else if data, err := os.ReadFile(file); err != nil {
+		} else if data, err := readFile(file); err != nil {
 			lint.add(nil, "error", "read_error", "Could not read the Compose file.")
 		} else {
 			lint.checkDocument(data, len(files) > 1, i == 0)

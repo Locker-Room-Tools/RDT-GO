@@ -89,6 +89,7 @@ var completionContexts = map[string]completionContext{
 	"compose diagnose":        {"", "-f= --env-file="},
 	"compose cleanup-preview": {"", "-f="},
 	"compose env":             {"", "-f= --write-example --generate="},
+	"compose lint":            {"", "-f= --format="},
 	"compose status":          {"", "-f= --project-name="},
 	"compose graph":           {"", "-f= --format="},
 	"compose override":        {"<service>", "--base= -f= --image= --clear-ports --replace --dry-run"},

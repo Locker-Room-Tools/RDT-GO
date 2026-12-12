@@ -8,12 +8,12 @@ import (
 	"rdt/internal/add"
 )
 
-func runCompose(args []string) (commandResult, error) {
+func runCompose(args []string, jsonMode bool) (commandResult, error) {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		return helpResult{usage}, nil
 	}
 	if len(args) > 0 && args[0] == "lint" {
-		return runComposeLint(args[1:])
+		return runComposeLint(args[1:], jsonMode)
 	}
 	if len(args) > 0 && args[0] == "check" {
 		return runComposeCheck(args[1:])
