@@ -60,6 +60,9 @@ func Doctor(path string) DoctorResult {
 	if _, err := root.Lstat(lockName); err == nil {
 		lock.Status = "present"
 		lock.Guidance = "A write may be active or interrupted. Check for a running RDT writer before following the lock recovery guide."
+		if info, err := root.Lstat(undoCompanionDir); err == nil && info.IsDir() {
+			lock.Guidance += fmt.Sprintf(" Preserve staged companions at %q for inspection.", filepath.Join(dir, undoCompanionDir))
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		lock.Status, lock.Guidance = "unavailable", "Check permissions on the project directory and lock path."
 	}

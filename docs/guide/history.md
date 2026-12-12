@@ -15,13 +15,15 @@ History lists the latest operations first for the directory containing the selec
 
 Successful adds, removals, service overrides, and environment-file writes create one entry each. A batch produces one entry for the whole apply. A dry run or declined confirmation leaves history untouched. The journal retains the newest 100 completed or interrupted operations per project.
 
-Each entry records the time, operation, target filename and file count. SQLite stores keyed file fingerprints and, for eligible additions, only the byte ranges inserted during the edit. The private key is kept in a separate file. Credentials, environment values, diffs, and file contents stay out of the database and SQLite's temporary files.
+Each entry records the time, operation, target filename and file count. SQLite stores keyed file fingerprints and the byte ranges inserted during eligible additions. New eligible additions with companion files also record their paths, file modes, and keyed proofs of content and file identity. The private key is kept in a separate file. Credentials, environment values, diffs, and file contents stay out of the database and SQLite's temporary files.
 
 `history show` displays a retained entry and explains whether `undo` can be planned for it. IDs belong to one project. Use `-f` to select the same directory you used to list the entry. A missing or expired ID returns an error.
 
 The JSON detail has `entry`, `state_dir`, `undo_eligible`, and `undo_reason` fields. The entry's `reversible` flag records whether RDT saved an inverse. Current eligibility also requires the latest committed entry, a supported operation, and a Compose target that passes the undo checks. Eligibility reflects the time of inspection. Undo checks the project and target again when applying changes.
 
 ## Storage and removal
+
+The journal keeps the RDT 2.0 format until RDT records an operation with a companion manifest. That first compound record upgrades the journal. RDT 2.0 then reports an unsupported history schema for the project. Return to RDT 2.1 or later and retain the history directory and fingerprint key.
 
 The history output includes the project state directory. It contains `history.sqlite3`, `fingerprint.key`, and any SQLite transaction files. The directory is named by a hash of the resolved project path. On Unix, RDT creates state directories with owner-only permissions and files with mode `0600`. Windows uses the current user's local application data directory and its inherited access controls.
 
@@ -45,9 +47,13 @@ rdt --json undo -f ./my-project/compose.yaml --dry-run
 
 Undo uses the latest operation in the current project. Supply `-f` to select a project in another directory or require a specific target file. Preview shows a redacted diff. Running without `--dry-run` applies the inverse and records the undo in history.
 
-RDT can undo a companion-free add or add batch when it created the Compose file or only inserted bytes into an existing file. Undo removes a file created by RDT or restores the previous bytes of an existing file. It checks the current file contents and identity again under the project write lock. It refuses to proceed when the newest entry is unsupported or incomplete, the target has changed, or the file is a symlink or has additional hard links. An undo entry ends the sequence, so repeating the command does not walk back to an older edit.
+RDT can undo an add or add batch when it created the Compose file or only inserted bytes into an existing file. Undo removes a file created by RDT or restores the previous bytes of an existing file. It can also remove eligible companions created by the same operation, such as the two configuration files from the shipped Prometheus and Grafana bundle. Older single-file additions retain their existing undo support. Older multi-file entries lack the ownership records needed for automatic deletion.
 
-Undo requires a filesystem that supports hard links so it can publish or restore a file without overwriting a path created by another writer. Runtime containers, volumes, environment entries, and companion files remain subject to the existing manual cleanup workflow. If an undo is interrupted or cannot restore a file safely, inspect the moved file in the stale project lock before removing the lock.
+Undo rechecks file contents and identity under the project write lock. An edited, replaced, or linked companion blocks the entire undo. RDT also checks for surviving references in the restored Compose file, its recorded base, and other YAML files within the project directory. Unreadable YAML, symlinks, external Compose layers, and dynamic paths can require manual cleanup. Check separately for references from external projects, custom Compose files without a YAML extension, and running containers.
+
+Undo requires a filesystem that supports hard links so it can publish or restore a file without overwriting a path created by another writer. The project lock serializes RDT writes. Wait for undo to finish before editing project files in other tools. Companion directories, runtime containers and volumes, and environment files remain available for manual cleanup. An undo entry ends the sequence.
+
+If a companion undo is interrupted, confirm that the writer has exited and run `rdt doctor`. Keep the lock and inspect both the current project paths and the saved copies in `.rdt-add.lock/companions/`. The staging directory mirrors the companions' original paths. The original Compose file may also be in the lock. Copy any files you need to recover to a separate location first and inspect conflicting paths before restoring files. Follow [file writes and recovery](compose.md#file-writes-and-recovery) for the stale lock.
 
 ## Diagnose the project
 
