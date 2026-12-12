@@ -18,7 +18,7 @@ func (s *tuiStack) export() {
 		s.message("Stack · Cannot save bundle", err.Error(), s.show)
 		return
 	}
-	data, err := add.MarshalCatalogBundle(s.dir, requests)
+	data, err := add.MarshalBundleDraft(s.dir, requests, s.profiles)
 	if err != nil {
 		s.message("Stack · Cannot save bundle", err.Error(), s.show)
 		return

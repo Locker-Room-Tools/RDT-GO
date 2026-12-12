@@ -93,18 +93,25 @@ func Suggestions(paths ComposeFiles, id, param, network string) ([]string, error
 	return suggestedEndpoints(services, kind, network)
 }
 
+// DatabaseAdmin identifies the built-in companion for a database preset.
+func DatabaseAdmin(database string) string {
+	switch database {
+	case "mysql", "mariadb":
+		return "phpmyadmin"
+	case "postgres":
+		return "pgadmin"
+	case "mongodb":
+		return "mongo-express"
+	default:
+		return ""
+	}
+}
+
 // SuggestedAdmin returns a built-in wizard choice only when the newly added
 // database can be discovered on the selected network. Discovery is optional.
 func SuggestedAdmin(paths ComposeFiles, database, network string) string {
-	var admin string
-	switch database {
-	case "mysql", "mariadb":
-		admin = "phpmyadmin"
-	case "postgres":
-		admin = "pgadmin"
-	case "mongodb":
-		admin = "mongo-express"
-	default:
+	admin := DatabaseAdmin(database)
+	if admin == "" {
 		return ""
 	}
 	services, err := selectedServices(paths)
