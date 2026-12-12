@@ -77,6 +77,8 @@ jobs:
           go-version-file: go.mod
       - name: Test the TUI, wizard, and JSON
         run: go test ./cmd/rdt -run '^Test(ServiceTUI|Run$|Wizard|JSON)'
+      - name: Test local preset initialization on Windows
+        run: go test ./internal/preset ./cmd/rdt -run '^Test(Init|CreateStarter|PresetInit)'
       - name: Check startup and cancellation in a Windows pseudoconsole
         run: |
           $binary = Join-Path $env:RUNNER_TEMP 'rdt-tui.exe'
