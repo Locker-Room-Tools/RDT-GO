@@ -83,3 +83,36 @@ parameters:
 		})
 	}
 }
+
+func TestBundleDraftProfiles(t *testing.T) {
+	const input = `format_version: 2
+presets:
+  - {id: postgres, name: db, params: {port: 15432}}
+profiles:
+  dev: {db: {port: 25432}}
+  demo: {db: {publish: false}}
+`
+	base, profiles, err := ParseBundleDraft(strings.NewReader(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"dev", "demo", "", "dev"} {
+		got, err := profiles.Select(base, name)
+		want, parseErr := ParseBundleWithProfile(strings.NewReader(input), name)
+		if err != nil || parseErr != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("profile %q = %v, %v, want %v, %v", name, got, err, want, parseErr)
+		}
+	}
+	out, err := MarshalBundleDraft("", base, profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, overlays, err := ParseBundleDraft(bytes.NewReader(out))
+	if err != nil || !reflect.DeepEqual(again, base) || !reflect.DeepEqual(overlays, profiles) {
+		t.Fatalf("round trip: %s (%v)", out, err)
+	}
+	profiles["demo"]["db"]["port"] = "invalid"
+	if data, err := MarshalBundleDraft("", base, profiles); err == nil || data != nil {
+		t.Fatal("invalid inactive profile saved")
+	}
+}

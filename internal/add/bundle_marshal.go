@@ -9,8 +9,9 @@ import (
 )
 
 type bundleDocument struct {
-	Version int                  `yaml:"format_version"`
-	Presets []bundleDocumentItem `yaml:"presets"`
+	Version  int                  `yaml:"format_version"`
+	Presets  []bundleDocumentItem `yaml:"presets"`
+	Profiles BundleProfiles       `yaml:"profiles,omitempty"`
 }
 
 type bundleDocumentItem struct {
@@ -28,10 +29,15 @@ func MarshalBundle(requests []PresetRequest) ([]byte, error) {
 // MarshalCatalogBundle validates a standalone bundle for the selected catalog and
 // encodes it in request order. Unrepresentable settings and secrets are rejected.
 func MarshalCatalogBundle(presetDir string, requests []PresetRequest) ([]byte, error) {
+	return MarshalBundleDraft(presetDir, requests, nil)
+}
+
+// MarshalBundleDraft saves base values and profiles separately, regardless of the preview selection.
+func MarshalBundleDraft(presetDir string, requests []PresetRequest, profiles BundleProfiles) ([]byte, error) {
 	if len(requests) == 0 {
 		return nil, errors.New("add at least one preset before saving a bundle")
 	}
-	doc := bundleDocument{Version: 1, Presets: make([]bundleDocumentItem, 0, len(requests))}
+	doc := bundleDocument{Version: 1, Profiles: profiles, Presets: make([]bundleDocumentItem, 0, len(requests))}
 	for i, request := range requests {
 		if request.AutoPort {
 			return nil, fmt.Errorf("bundle preset %d uses automatic ports, which can only be set when applying a bundle", i+1)
@@ -44,6 +50,15 @@ func MarshalCatalogBundle(presetDir string, requests []PresetRequest) ([]byte, e
 			return nil, fmt.Errorf("bundle preset %d: %w", i+1, err)
 		}
 		params, err := loaded.PublicParameters(request.Overrides)
+		if err == nil {
+			for _, targets := range profiles {
+				if values, ok := targets[request.Name]; ok {
+					if _, err = loaded.PublicParameters(values); err != nil {
+						break
+					}
+				}
+			}
+		}
 		loaded.Close()
 		if err != nil {
 			return nil, fmt.Errorf("bundle preset %d: %w", i+1, err)
