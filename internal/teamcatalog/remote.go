@@ -45,7 +45,7 @@ func (r remoteCatalogs) add(ctx context.Context, name string, pin Pin) (Entry, e
 		return Entry{}, err
 	}
 	entry := Entry{Name: name, Path: catalogPath, Remote: &pin}
-	if err := register(entry); err != nil {
+	if err := register(ctx, entry); err != nil {
 		return Entry{}, err
 	}
 	return entry, nil
@@ -95,6 +95,14 @@ func (r remoteCatalogs) update(ctx context.Context, name, revision, digest strin
 		return Entry{}, err
 	}
 	defer os.Remove(staged)
+	// Users can unregister a catalog by removing its file during the download.
+	current, err := Get(name)
+	if err != nil {
+		return Entry{}, err
+	}
+	if current.Remote == nil || *current.Remote != *entry.Remote {
+		return Entry{}, fmt.Errorf("catalog %q registration changed during update", name)
+	}
 	if err := os.Rename(staged, filepath.Join(dir, name+".json")); err != nil {
 		return Entry{}, fmt.Errorf("activate catalog revision: %w", err)
 	}

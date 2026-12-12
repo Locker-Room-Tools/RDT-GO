@@ -2,6 +2,7 @@
 package teamcatalog
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,7 +54,7 @@ func AddLocal(name, dir string) (Entry, error) {
 		return Entry{}, err
 	}
 	entry := Entry{Name: name, Path: canonical}
-	if err := register(entry); err != nil {
+	if err := register(context.Background(), entry); err != nil {
 		return Entry{}, err
 	}
 	return entry, nil
@@ -136,7 +137,7 @@ func readEntry(dir, name string) (Entry, error) {
 	return entry, nil
 }
 
-func register(entry Entry) error {
+func register(ctx context.Context, entry Entry) error {
 	dir, err := Directory()
 	if err != nil {
 		return err
@@ -146,6 +147,11 @@ func register(entry Entry) error {
 		return err
 	}
 	defer os.Remove(staged)
+	unlock, err := lockCatalog(ctx, dir, entry.Name)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	// Link publishes the complete entry and fails if the name was registered concurrently.
 	err = os.Link(staged, filepath.Join(dir, entry.Name+".json"))
 	if errors.Is(err, os.ErrExist) {

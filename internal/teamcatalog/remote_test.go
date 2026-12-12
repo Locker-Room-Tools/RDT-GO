@@ -161,6 +161,57 @@ func TestRemoteCatalogRotationAndOfflineRollback(t *testing.T) {
 	}
 }
 
+func TestRemoteCatalogUpdateRespectsRegistrationChanges(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		t.Run(fmt.Sprintf("replace=%t", replace), func(t *testing.T) {
+			useTemporaryConfig(t)
+			dir, err := Directory()
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "team.json")
+			first := testCatalogZIP(t, firstRevision, "example/team-db:1")
+			second := testCatalogZIP(t, secondRevision, "example/team-db:2")
+			replacement := Entry{Name: "team", Path: t.TempDir()}
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/"+firstRevision+".zip" {
+					_, _ = w.Write(first)
+					return
+				}
+				// Simulate a manual configuration change while the new pin is downloading.
+				if err := os.Remove(path); err != nil {
+					t.Error(err)
+				}
+				if replace {
+					staged, err := stageEntry(dir, replacement)
+					if err != nil {
+						t.Error(err)
+					} else if err := os.Rename(staged, path); err != nil {
+						t.Error(err)
+					}
+				}
+				_, _ = w.Write(second)
+			}))
+			defer server.Close()
+			catalogs := remoteCatalogs{client: server.Client()}
+			pin := Pin{URL: server.URL, Revision: firstRevision, SHA256: digestOf(first)}
+			if _, err := catalogs.add(t.Context(), "team", pin); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := catalogs.update(t.Context(), "team", secondRevision, digestOf(second)); err == nil {
+				t.Fatal("activated a stale update")
+			}
+			if replace {
+				if got, err := Get("team"); err != nil || got != replacement {
+					t.Fatalf("lost replacement registration: %+v, %v", got, err)
+				}
+			} else if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("expected registration to remain deleted, got %v", err)
+			}
+		})
+	}
+}
+
 func TestRemoteCatalogConcurrentUpdates(t *testing.T) {
 	useTemporaryConfig(t)
 	first := testCatalogZIP(t, firstRevision, "example/team-db:1")
