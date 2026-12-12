@@ -251,7 +251,6 @@ func applyLocked(root *os.Root, target composeSnapshot, base *composeSnapshot, m
 			}
 			return nil
 		}
-
 	}
 
 	if undo != nil {
