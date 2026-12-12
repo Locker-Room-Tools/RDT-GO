@@ -33,7 +33,10 @@ func (project composeProject) checkBatchPorts(merged []byte, incoming *yaml.Node
 		_, isAdded := added[entry.service]
 		for _, prior := range byEndpoint[port.Endpoint] {
 			if (isAdded || prior.added) && diagnostics.HostsOverlap(port.Host, prior.Host) {
-				return fmt.Errorf("fixed published port %d/%s in %s conflicts with %s", port.Endpoint.Port, port.Endpoint.Protocol, port.Location, prior.Location)
+				return &Conflict{
+					Message: fmt.Sprintf("fixed published port %d/%s in %s conflicts with %s", port.Endpoint.Port, port.Endpoint.Protocol, port.Location, prior.Location),
+					Hint:    "Choose distinct host ports. For built-in presets with default ports, try rdt add with --auto-port.",
+				}
 			}
 		}
 		byEndpoint[port.Endpoint] = append(byEndpoint[port.Endpoint], servicePort{port, isAdded})

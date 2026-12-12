@@ -85,6 +85,8 @@ func (r validationResult) writeText(out io.Writer) error {
 type changeResult struct {
 	add.ChangeResult
 	launchCommand string
+	paths         add.ComposeFiles
+	added         []string
 }
 
 func (r changeResult) writeText(out io.Writer) error {
@@ -94,6 +96,11 @@ func (r changeResult) writeText(out io.Writer) error {
 		}
 	}
 	if r.Status == add.Applied {
+		if len(r.added) != 0 && isTerminal(out) {
+			if _, err := io.WriteString(out, r.summary()); err != nil {
+				return err
+			}
+		}
 		if r.PostAdd != "" {
 			if _, err := fmt.Fprintln(out, r.PostAdd); err != nil {
 				return err

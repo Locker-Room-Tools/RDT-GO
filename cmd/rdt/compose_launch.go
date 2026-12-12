@@ -9,7 +9,11 @@ import (
 )
 
 func composeLaunchCommand(paths add.ComposeFiles) string {
-	command := []string{"docker compose"}
+	return composeFileCommand("docker compose", paths)
+}
+
+func composeFileCommand(prefix string, paths add.ComposeFiles) string {
+	command := []string{prefix}
 	for _, path := range []string{paths.Base, paths.Output} {
 		if path == "" {
 			continue

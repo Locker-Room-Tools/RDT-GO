@@ -55,6 +55,8 @@ rdt add redis --dry-run
 rdt add redis
 ```
 
+Use `rdt add --help` for examples. The [terminal summary](guide/compose.md#read-the-result-of-an-add) shows the generated files, required variable names and a suggested next step.
+
 Preset discovery, previews, and file generation work without Docker. With Docker Compose installed, run `rdt compose check -f compose.yaml` to validate the generated project.
 
 ## Guides

@@ -252,7 +252,11 @@ func checkEntryConflicts(section string, existing, incoming *yaml.Node) error {
 			return err
 		}
 		if match != nil {
-			return fmt.Errorf("entry %q already exists in Compose %s", entry.Value, section)
+			message := fmt.Sprintf("entry %q already exists in Compose %s", entry.Value, section)
+			if section == "services" {
+				return &Conflict{Message: message, Hint: "Check for duplicate services. For multiple instances, use distinct names in a v2 bundle."}
+			}
+			return errors.New(message)
 		}
 		return nil
 	})

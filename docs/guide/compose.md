@@ -56,6 +56,27 @@ Port selection supports built-in presets with one fixed TCP or UDP publication c
 
 Previews and apply results show the selected mapping and any changed or disabled publication. RDT repeats local probes before applying and stops if a verified port becomes unavailable. These probes release each port immediately. Docker can still encounter a conflict at startup.
 
+## Read the result of an add
+
+Run `rdt add --help` for the different ways to generate a project. Use a more specific command such as `rdt preset validate -h` to see just its syntax and examples. If you mistype a preset ID or a `--set` key, RDT can suggest a close match. It leaves the original command unchanged.
+
+In an empty directory, run `rdt add postgres redis` in a terminal. The summary shows which presets were added, which files changed and what to do next.
+
+```text
+Added postgres, redis
+Created "compose.yaml"
+Required environment variables
+  POSTGRES_DB
+  POSTGRES_PASSWORD
+  POSTGRES_USER
+Next step
+  rdt compose env -f 'compose.yaml' --write-example
+```
+
+The list covers the selected Compose files, including a base file if supplied. It shows required names even if you have already set them. Run the suggested command to prepare an example file. RDT never runs that command automatically.
+
+When the files require no variables, the suggested next step checks the generated Compose configuration. The summary only appears when standard output is a terminal. Redirection, `--json`, `--dry-run` and `--show-launch-command` keep their existing output formats.
+
 ## Start the Compose project
 
 Ask for launch commands when applying an addition.

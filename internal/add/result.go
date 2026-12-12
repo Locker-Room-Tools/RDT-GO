@@ -23,6 +23,14 @@ const (
 
 type Failure = projecterror.Error
 
+// Conflict keeps recovery advice separate from the stable diagnostic message.
+type Conflict struct {
+	Message string
+	Hint    string
+}
+
+func (c *Conflict) Error() string { return c.Message }
+
 // ChangeStatus identifies a plan or a committed project update.
 type ChangeStatus string
 

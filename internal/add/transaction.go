@@ -60,7 +60,10 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 		}
 		_, err := root.Lstat(name)
 		if err == nil {
-			return fmt.Errorf("artifact %q already exists", file.Path)
+			return &Conflict{
+				Message: fmt.Sprintf("artifact %q already exists", file.Path),
+				Hint:    "Review the existing file or use -f to generate in a different directory.",
+			}
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("inspect artifact %q: %w", file.Path, err)
