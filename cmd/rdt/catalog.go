@@ -117,7 +117,7 @@ func loadCatalogPreset(id, dir string) (*preset.Loaded, error) {
 
 func resolveCatalogRequests(dir string, requests []add.PresetRequest) ([]add.PresetRequest, error) {
 	resolved := slices.Clone(requests)
-	sources := make(map[string]string)
+	sources := make(map[string]teamcatalog.Entry)
 	for i, request := range resolved {
 		namespace, _, qualified := strings.Cut(request.ID, "/")
 		if !qualified {
@@ -127,16 +127,20 @@ func resolveCatalogRequests(dir string, requests []add.PresetRequest) ([]add.Pre
 			return nil, &add.Failure{Kind: add.PresetFailure, Err: errors.New("named instances require the built-in preset catalog")}
 		}
 		// Resolve one directory per namespace for the entire transaction.
-		source := sources[namespace]
-		if source == "" {
+		source, ok := sources[namespace]
+		if !ok {
 			var err error
-			_, source, err = teamcatalog.Resolve(request.ID, dir)
+			_, source, err = teamcatalog.ResolveSource(request.ID, dir)
 			if err != nil {
 				return nil, &add.Failure{Kind: add.PresetFailure, Err: err}
 			}
 			sources[namespace] = source
 		}
-		resolved[i].CatalogDir = source
+		resolved[i].CatalogDir = source.Path
+		if source.Remote != nil {
+			resolved[i].Revision = source.Remote.Revision
+			resolved[i].Integrity = source.Remote.SHA256
+		}
 	}
 	return resolved, nil
 }

@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"rdt/internal/add"
 )
 
 func TestPinnedRemoteCatalogCLIPreviewsAndAddsOffline(t *testing.T) {
@@ -54,6 +56,15 @@ func TestPinnedRemoteCatalogCLIPreviewsAndAddsOffline(t *testing.T) {
 		t.Fatalf("remote pin missing from registration result %q", out)
 	}
 	server.Close()
+
+	requests, err := resolveCatalogRequests("", []add.PresetRequest{{ID: "company/team-db"}, {ID: "redis"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests[0].Revision != revision || requests[0].Integrity != digest || requests[0].CatalogDir == "" ||
+		requests[1].Revision != "" || requests[1].Integrity != "" {
+		t.Fatal("remote pin metadata must follow only the resolved registration")
+	}
 
 	catalogCommand(t, "catalog", "update", "company")
 	catalogError(t, "set --revision and --sha256 together", "catalog", "update", "company", "--revision", revision)

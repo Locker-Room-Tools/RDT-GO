@@ -39,6 +39,7 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 
 | Command | Result fields |
 | --- | --- |
+| `bundle plan` | `resources` lists `kind`, `target`, `status` and an optional `reason`. Use [`--check`](bundles.md#plan-a-managed-bundle) to fail CI on drift. |
 | `catalog add` | `name` and the absolute source directory in `path`. |
 | `catalog remove` | `name` identifies the removed registration. |
 | `catalog list` | `directory` is the configuration directory for registry entries. `catalogs` is an alphabetical array of objects with `name` and `path`. |
