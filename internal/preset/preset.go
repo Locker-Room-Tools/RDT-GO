@@ -64,8 +64,10 @@ type fileTemplate struct {
 }
 
 type templateData struct {
-	Params map[string]any
-	Files  map[string]string
+	Params    map[string]any
+	Files     map[string]string
+	Instance  string
+	envPrefix string
 }
 
 // TextValue is an override supplied in text form, such as a CLI key=value flag.
@@ -73,10 +75,11 @@ type TextValue string
 
 // Loaded holds the manifest and rooted template source for one preset.
 type Loaded struct {
-	source  fs.FS
-	config  manifest
-	close   func()
-	builtin bool
+	source   fs.FS
+	config   manifest
+	close    func()
+	builtin  bool
+	instance string
 }
 
 // Load opens one preset and reads its manifest.
@@ -117,7 +120,7 @@ func Render(id, dir string, overrides map[string]any) (Result, error) {
 
 // Render uses the same manifest that Describe presents to callers.
 func (p *Loaded) Render(overrides map[string]any) (Result, error) {
-	result, err := render(p.source, p.config, overrides)
+	result, err := render(p.source, p.config, overrides, p.instance)
 	if err != nil {
 		return Result{}, fmt.Errorf("preset %q: %w", p.config.ID, err)
 	}
@@ -146,7 +149,7 @@ func readManifest(source fs.FS, id string) (manifest, error) {
 	return config, nil
 }
 
-func render(source fs.FS, config manifest, overrides map[string]any) (Result, error) {
+func render(source fs.FS, config manifest, overrides map[string]any, instance string) (Result, error) {
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		if _, ok := config.Parameters[key]; !ok {
 			if _, text := overrides[key].(TextValue); text {
@@ -157,8 +160,11 @@ func render(source fs.FS, config manifest, overrides map[string]any) (Result, er
 	}
 
 	result := Result{}
-	values := templateData{Params: make(map[string]any), Files: make(map[string]string)}
-	pathValues := templateData{Params: make(map[string]any)}
+	values := templateData{Params: make(map[string]any), Files: make(map[string]string), Instance: instance}
+	if instance != "" {
+		values.envPrefix = "RDT_" + strings.ToUpper(strings.ReplaceAll(instance, "-", "_")) + "_"
+	}
+	pathValues := templateData{Params: make(map[string]any), Instance: instance}
 	for _, key := range slices.Sorted(maps.Keys(config.Parameters)) {
 		if !templateKey.MatchString(key) {
 			return Result{}, errors.New("invalid parameter name in preset.yaml")
@@ -439,6 +445,16 @@ const templateName = "preset"
 
 func execute(source string, values templateData) ([]byte, error) {
 	functions := template.FuncMap{
+		"instanceService": func(defaultName string) string {
+			if values.Instance == "" {
+				return defaultName
+			}
+			return strconv.Quote(values.Instance)
+		},
+		"requiredEnv": func(name string) string {
+			name = values.envPrefix + name
+			return "${" + name + ":?set " + name + "}"
+		},
 		"quote": func(value any) (string, error) {
 			quoted, err := json.Marshal(fmt.Sprint(value))
 			return string(quoted), err

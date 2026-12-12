@@ -63,7 +63,26 @@ request.Parameters["shard_limit"] = new ParameterValue { Int64Value = exactLimit
 await CheckInvalidArgument(client, request, "between");
 request.Parameters["shard_limit"] = new ParameterValue();
 await CheckInvalidArgument(client, request, "has no");
-Console.WriteLine("Typed preview, manifest validation, and secret redaction passed.");
+var bundlePreview = await client.PreviewBundleAsync(new PreviewBundleRequest
+{
+    BaseFile = "compose.yaml",
+    ComposeFile = "compose.dev.yaml",
+    Bundle = $$"""
+        format_version: 1
+        presets:
+          - id: typed-demo
+            params:
+              label: from-dotnet
+              enabled: false
+              shard_limit: {{exactLimit}}
+              token: {{syntheticSecret}}
+        """
+}, deadline: DateTime.UtcNow.AddSeconds(5));
+Check(bundlePreview.Files is [{ Path: "compose.dev.yaml", Action: FileAction.Create }] &&
+      bundlePreview.Diff.Contains("[redacted]", StringComparison.Ordinal) &&
+      !bundlePreview.Diff.Contains(syntheticSecret, StringComparison.Ordinal), "Expected a redacted bundle preview.");
+
+Console.WriteLine("Typed preview, bundle preview, manifest validation, and secret redaction passed.");
 return 0;
 
 static void Check(bool condition, string message)

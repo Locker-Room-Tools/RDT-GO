@@ -49,6 +49,98 @@ Use `rdt add --bundle bundle.yaml --auto-port --dry-run` to preview replacements
 for conflicting default ports on supported presets. An explicit `params.port`
 is preserved, and a known conflict for it fails the plan.
 
+## Use named instances
+
+Use `format_version: 2` to run multiple instances of a supported built-in
+preset. Every entry needs a unique `name`, which becomes its Compose service
+name and network hostname. Use a lowercase ASCII letter first, followed by
+lowercase ASCII letters, digits or hyphens, with a letter or digit last and a
+maximum of 63 characters. The supported presets are `postgres`, `pgadmin`,
+`prometheus`, and `grafana`. Keep using format version 1 for other presets
+and local catalogs.
+
+```yaml
+format_version: 2
+presets:
+  - id: postgres
+    name: orders-db
+    params: {port: 15432}
+  - id: postgres
+    name: reports-db
+    params: {port: 15433}
+  - id: pgadmin
+    name: reports-admin
+    references: {db_host: reports-db}
+```
+
+Use `references.db_host` to connect a named pgAdmin instance to a PostgreSQL
+instance in the same bundle. Omit the reference to start pgAdmin without a
+preconfigured server. Set pgAdmin's `params.db_user` if the PostgreSQL instance
+uses a username other than `postgres`. `references.prometheus_url` is required for named
+Grafana and selects a named Prometheus instance. References use the exact
+instance name. They configure the internal address and wait for the provider's
+healthcheck. Set host publications separately with `params.port`, `params.publish`,
+or `--auto-port`. The provider's internal port is fixed by its preset.
+
+Each instance gets a project-scoped `<name>-data` volume. Generated files live
+under `<config_dir>/<name>/`. Host environment variable names start with `RDT_`
+and the uppercased instance name with underscores in place of hyphens. For
+example, `reports-db` reads `RDT_REPORTS_DB_POSTGRES_USER`,
+`RDT_REPORTS_DB_POSTGRES_PASSWORD`, and `RDT_REPORTS_DB_POSTGRES_DB`. The
+environment variables inside the container retain the names expected by the
+image.
+
+Validate the file with `rdt bundle validate bundle.yaml`, and preview it with
+`rdt add --bundle bundle.yaml -f compose.yaml --dry-run`. After applying, use
+`rdt compose env -f compose.yaml` to list the required variables, then supply
+their values in your environment or a local, untracked `.env` file. Named
+instances check the selected Compose files for existing environment references,
+aliases on the default network, and volume names that could refer to the same
+storage. These checks use the Compose files as written, so existing aliases
+and explicit volume names must be literal values.
+
+## Select a bundle profile
+
+A version 2 bundle can define a top-level `profiles` mapping. Each profile
+maps instance names to parameter overrides. Profile names use the same
+lowercase format as instance names.
+
+```yaml
+profiles:
+  development:
+    inventory-db:
+      image: 'postgres:${PROFILE_POSTGRES_TAG:-16-alpine}'
+      port: 25432
+    inventory-admin:
+      publish: false
+  demo:
+    inventory-db:
+      port: 35432
+    inventory-admin:
+      port: 15050
+```
+
+With a copy of the example saved as `bundle.yaml`, select the same profile
+for validation, preview, and apply. [Inventory profiles example](../../examples/bundles/inventory-profiles.yaml)
+
+```sh
+rdt bundle validate bundle.yaml --profile development
+rdt add --bundle bundle.yaml --profile development -f compose.yaml --dry-run
+rdt add --bundle bundle.yaml --profile development -f compose.yaml
+```
+
+The selected profile's values take precedence over each instance's `params`.
+The preset fills remaining parameters with its defaults. Omitting `--profile`
+uses the base parameters. The instance order, names, and references are fixed
+for every profile. All profiles must use declared instance names and preset
+parameter keys. Validation checks the selected values against preset types and
+bounds. Compose expressions remain in rendered values for Docker Compose to
+resolve at runtime.
+
+Compose profiles control service activation independently. RDT selects a bundle
+profile only through the CLI flag. MCP `stack_preview` and gRPC `PreviewBundle`
+accept bundles with profile definitions and preview the base parameters.
+
 ## Validate a bundle in CI
 
 ```sh

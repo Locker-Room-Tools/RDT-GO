@@ -262,6 +262,32 @@ Diagnostics report Docker daemon reachability, overlapping fixed published ports
 
 Host port probes apply to fixed TCP and UDP publications with a local Docker socket. They briefly bind and release the requested ports. Published ranges from which Docker chooses a port and automatic assignments are marked as skipped. Bind sources are checked on the current machine. Findings identify service entries by position and omit resolved values, paths, and raw Docker diagnostics. [Docker Compose configuration](https://docs.docker.com/reference/cli/docker/compose/config/)
 
+## Check running services and published ports
+
+```sh
+rdt compose status -f compose.yaml
+rdt --json compose status -f compose.yaml -f compose.dev.yaml --project-name demo
+```
+
+Pass the local Compose files in the same order used to deploy the project. Set
+`--project-name` if you deployed with a project name override. Otherwise,
+Compose uses its usual project selection, including `COMPOSE_PROJECT_NAME`
+and the top-level `name` field. Set `COMPOSE_PROFILES` to match any active
+profiles used for deployment. [Compose project name precedence](https://docs.docker.com/compose/how-tos/project-name/)
+
+The snapshot lists each selected service and its containers. An `absent`
+service has no containers. A `stopped` service has only created, exited, or
+dead containers. A `mixed` service has containers in different states. Each
+container reports its own state, health, and published host bindings, so
+replicas can show different health or port assignments. Health is `none`
+when Docker has no health status for the container.
+
+The status check uses read-only queries against a local Docker socket or
+Windows named pipe. It exits 0 when it can report the snapshot, including
+when services are absent, stopped, or unhealthy. It exits 1 when it cannot
+report status, such as when Docker is unavailable or the context points to a
+remote daemon. Invalid arguments exit 2 in JSON mode and 1 in text mode.
+
 ## Remove a service
 
 In the terminal UI, press Ctrl+R in the preset catalog to list service entries in the current Compose write target. Press F3 to choose a different target and an optional base. Select a service and press Enter to review the diff and any dependent services. Press Esc to cancel or use Tab to focus **Remove** and press Enter to confirm.

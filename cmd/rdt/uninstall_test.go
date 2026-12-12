@@ -54,3 +54,43 @@ func TestUninstallComponent(t *testing.T) {
 		}
 	}
 }
+
+func TestUninstallReleaseContract(t *testing.T) {
+	switch runtime.GOOS {
+	case "linux", "darwin", "windows":
+	default:
+		t.Skip("portable installers are unavailable on this platform")
+	}
+	releaseContract, err := os.ReadFile(filepath.Join("..", "..", "api", "rdt", "v1", "rdt.proto"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, modified := range []bool{false, true} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "rdt.proto")
+		contents := releaseContract
+		if modified {
+			contents = append(bytes.Clone(releaseContract), []byte("\n// Local additions.\n")...)
+		}
+		if err := os.WriteFile(path, contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var output bytes.Buffer
+		err := run([]string{"uninstall", "rdt-grpc", "--bin-dir", dir}, nil, &output)
+		if modified {
+			if err == nil || !strings.Contains(strings.ToLower(err.Error()), "expected an unmodified rdt release contract") {
+				t.Fatalf("expected a refusal for the modified contract, got %v", err)
+			}
+			if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, contents) {
+				t.Fatalf("uninstall changed the modified contract: %v", err)
+			}
+		} else {
+			if err != nil {
+				t.Fatalf("uninstall refused the packaged contract: %v", err)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("expected the packaged contract to be removed, stat returned %v", err)
+			}
+		}
+	}
+}

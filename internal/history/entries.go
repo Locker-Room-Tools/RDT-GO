@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -32,25 +33,46 @@ const (
 const retain = 100
 
 // Range describes bytes added to the published Compose file. Removing every
-// range restores a companion-free, insertion-only change without saved YAML.
+// range restores an insertion-only change without saved YAML.
 type Range struct {
 	Offset int `json:"offset"`
 	Length int `json:"length"`
 }
 
+// Companion records only the path and proofs of the file published by RDT.
+type Companion struct {
+	Path        string      `json:"path"`
+	Fingerprint []byte      `json:"fingerprint"`
+	Publication []byte      `json:"publication"`
+	Mode        os.FileMode `json:"mode"`
+}
+
+type CompanionSet struct {
+	Base  string      `json:"base,omitempty"`
+	Files []Companion `json:"files"`
+}
+
+type inverseRecord struct {
+	Version    int           `json:"version"`
+	Reversible bool          `json:"reversible"`
+	Ranges     []Range       `json:"ranges"`
+	Companions *CompanionSet `json:"companions"`
+}
+
 // Entry contains the operation metadata exposed by history. Fingerprints and
 // inverse instructions stay private to the journal and its undo consumer.
 type Entry struct {
-	ID          int64     `json:"id"`
-	Time        time.Time `json:"time"`
-	Operation   Operation `json:"operation"`
-	Target      string    `json:"target"`
-	FileCount   int       `json:"file_count"`
-	Status      Status    `json:"status"`
-	Reversible  bool      `json:"reversible"`
-	Before      []byte    `json:"-"`
-	After       []byte    `json:"-"`
-	Inverse     []Range   `json:"-"`
+	ID          int64         `json:"id"`
+	Time        time.Time     `json:"time"`
+	Operation   Operation     `json:"operation"`
+	Target      string        `json:"target"`
+	FileCount   int           `json:"file_count"`
+	Status      Status        `json:"status"`
+	Reversible  bool          `json:"reversible"`
+	Before      []byte        `json:"-"`
+	After       []byte        `json:"-"`
+	Inverse     []Range       `json:"-"`
+	Companions  *CompanionSet `json:"-"`
 	publication []byte
 }
 
@@ -75,28 +97,73 @@ func (j *Journal) proof(e Entry) []byte {
 		After       []byte
 		Inverse     []Range
 		Publication []byte
-	}{e, e.Before, e.After, e.Inverse, e.publication})
+		Companions  *CompanionSet `json:",omitempty"`
+	}{e, e.Before, e.After, e.Inverse, e.publication, e.Companions})
 	mac := hmac.New(sha256.New, j.key)
 	mac.Write([]byte("entry\x00"))
 	mac.Write(payload)
 	return mac.Sum(nil)
 }
 
+// SameOperation compares all authenticated operation and publication metadata.
+func (j *Journal) SameOperation(a, b Entry) bool {
+	return hmac.Equal(j.proof(a), j.proof(b))
+}
+
+func (e Entry) encodeInverse() (any, error) {
+	var value any
+	switch {
+	case e.Companions != nil:
+		value = inverseRecord{1, e.Reversible, e.Inverse, e.Companions}
+	case e.Reversible:
+		value = e.Inverse
+	default:
+		return nil, nil
+	}
+	data, err := json.Marshal(value)
+	return string(data), err
+}
+
+func (e *Entry) decodeInverse(data string) error {
+	if len(data) != 0 && data[0] == '{' {
+		var record inverseRecord
+		if err := json.Unmarshal([]byte(data), &record); err != nil || record.Version != 1 || record.Companions == nil {
+			return errors.New("invalid history companion manifest")
+		}
+		e.Reversible, e.Inverse, e.Companions = record.Reversible, record.Ranges, record.Companions
+		return nil
+	}
+	e.Reversible = true
+	return json.Unmarshal([]byte(data), &e.Inverse)
+}
+
 func (j *Journal) Begin(e *Entry) error {
 	e.Time = time.Now().UTC()
-	var inverse any
-	if e.Reversible {
-		data, err := json.Marshal(e.Inverse)
-		if err != nil {
-			return err
-		}
-		inverse = string(data)
+	inverse, err := e.encodeInverse()
+	if err != nil {
+		return err
 	}
 	tx, err := j.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if e.Companions != nil {
+		// Commit the format change with the first compound row so an older
+		// reader fails at open before attempting to decode the new inverse.
+		var version int
+		if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+			return err
+		}
+		if !supportedSchema(version) {
+			return fmt.Errorf("unsupported history schema version %d", version)
+		}
+		if version == singleFileSchemaVersion {
+			if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", companionSchemaVersion)); err != nil {
+				return err
+			}
+		}
+	}
 	result, err := tx.Exec(`INSERT INTO operations (at, operation, target, files, status, before, after, inverse, proof)
 		VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, X'')`, e.Time.Format(time.RFC3339Nano), e.Operation, e.Target, e.FileCount, e.Before, e.After, inverse)
 	if err != nil {
@@ -118,9 +185,41 @@ func (j *Journal) BindPublication(e Entry, file *os.File) error {
 		return err
 	}
 	e.publication = proof
-	_, err = j.db.Exec("UPDATE operations SET publication = ?, proof = ? WHERE id = ? AND status = 'pending'",
-		e.publication, j.proof(e), e.ID)
+	inverse, err := e.encodeInverse()
+	if err != nil {
+		return err
+	}
+	_, err = j.db.Exec("UPDATE operations SET publication = ?, inverse = ?, proof = ? WHERE id = ? AND status = 'pending'",
+		e.publication, inverse, j.proof(e), e.ID)
 	return err
+}
+
+func (j *Journal) BindCompanion(c *Companion, file *os.File) error {
+	proof, links, err := j.publicationProof(file)
+	if err != nil {
+		return err
+	}
+	if links != 1 {
+		return errors.New("the new companion does not have a single link")
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	c.Publication, c.Mode = proof, info.Mode()
+	return nil
+}
+
+func (j *Journal) CompanionMatches(c Companion, data []byte, file *os.File) (bool, error) {
+	if !hmac.Equal(c.Fingerprint, j.Fingerprint(c.Path, data, true)) {
+		return false, nil
+	}
+	proof, links, err := j.publicationProof(file)
+	if err != nil || links != 1 || !hmac.Equal(c.Publication, proof) {
+		return false, err
+	}
+	info, err := file.Stat()
+	return err == nil && info.Mode() == c.Mode, err
 }
 
 func (j *Journal) PublicationMatches(e Entry, file *os.File) (bool, uint64, error) {
@@ -182,8 +281,7 @@ func (j *Journal) Entries() ([]Entry, error) {
 			return nil, err
 		}
 		if inverse != nil {
-			e.Reversible = true
-			if err := json.Unmarshal([]byte(*inverse), &e.Inverse); err != nil {
+			if err := e.decodeInverse(*inverse); err != nil {
 				return nil, errors.New("invalid history inverse")
 			}
 		}

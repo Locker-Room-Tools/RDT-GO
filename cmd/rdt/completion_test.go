@@ -108,6 +108,8 @@ func TestCompletionCandidates(t *testing.T) {
 		want   []string
 	}{
 		{"command", "0", []string{"pre"}, []string{"preset"}},
+		{"compose status subcommand", "1", []string{"sta", "compose"}, []string{"status"}},
+		{"compose status project name", "2", []string{"--pro", "compose", "status"}, []string{"--project-name"}},
 		{"compose graph subcommand", "1", []string{"gr", "compose"}, []string{"graph"}},
 		{"compose lint format flag", "4", []string{"--fo", "compose", "lint", "-f", "compose.yaml"}, []string{"--format"}},
 		{"compose graph format flag", "4", []string{"--fo", "compose", "graph", "-f", "compose.yaml"}, []string{"--format"}},
@@ -128,6 +130,9 @@ func TestCompletionCandidates(t *testing.T) {
 		{"bundle catalog flag", "3", []string{"--pre", "bundle", "validate", "stack.yaml"}, []string{"--preset-dir"}},
 		{"bundle flag", "1", []string{"--bu", "add"}, []string{"--bundle"}},
 		{"bundle file value", "2", []string{"--au", "add", "--bundle"}, nil},
+		{"bundle add profile flag", "3", []string{"--pro", "add", "--bundle", "bundle.yaml"}, []string{"--profile"}},
+		{"bundle validate profile flag", "3", []string{"--pro", "bundle", "validate", "bundle.yaml"}, []string{"--profile"}},
+		{"batch has no profile flag", "3", []string{"--pro", "add", "redis", "postgres"}, nil},
 		{"bundle auto-port flag", "3", []string{"--au", "add", "--bundle", "bundle.yaml"}, []string{"--auto-port"}},
 		{"inline bundle flag", "2", []string{"--dr", "add", "--bundle=bundle.yaml"}, []string{"--dry-run"}},
 		{"single preset flag excluded from bundle", "3", []string{"--mem", "add", "--bundle", "bundle.yaml"}, nil},

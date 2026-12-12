@@ -69,7 +69,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undoID int64, records ...cleanupRecord) (applied bool, err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undo *history.Entry, records ...cleanupRecord) (applied bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
@@ -78,10 +78,15 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	var journal *history.Journal
 	var latest history.Entry
 	var keptUndoFile bool
-	deleting := undoID != 0 && merged == nil
+	var companions []undoCompanion
+	var companionStages []stagedCompanion
+	var stagingDirs []string
+	deleting := undo != nil && merged == nil
 	defer func() {
 		if !applied {
-			rolledBack := !keptUndoFile
+			companionErr := finishUndoCompanions(root, companionStages, stagingDirs, false)
+			err = errors.Join(err, companionErr)
+			rolledBack := !keptUndoFile && companionErr == nil
 			for _, name := range slices.Backward(created) {
 				if cleanupErr := root.Remove(name); cleanupErr != nil {
 					rolledBack = false
@@ -92,20 +97,23 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 				if abortErr := journal.Abort(entry.ID); abortErr != nil {
 					err = errors.Join(err, fmt.Errorf("record project rollback in history: %w", abortErr))
 				}
-			} else if keptUndoFile && entry.ID != 0 {
+			} else if !rolledBack && undo != nil && entry.ID != 0 {
 				if finishErr := journal.Finish(entry.ID, history.Interrupted); finishErr != nil {
 					err = errors.Join(err, fmt.Errorf("record interrupted undo in history: %w", finishErr))
 				}
 			}
 		} else if finishErr := journal.Finish(entry.ID, history.Committed); finishErr != nil {
 			err = errors.Join(err, fmt.Errorf("changes applied, but history could not be finalized: %w", finishErr))
-		} else if keptUndoFile {
-			original := target
-			original.name = undoStagingPath
-			if cleanupErr := checkUnchanged(root, original); cleanupErr != nil {
-				err = errors.Join(err, fmt.Errorf("changes applied, but the moved file requires inspection at %q: %w", filepath.Join(root.Name(), undoStagingPath), cleanupErr))
-			} else if cleanupErr := root.Remove(undoStagingPath); cleanupErr != nil {
-				err = errors.Join(err, fmt.Errorf("changes applied, but could not remove moved file %q: %w", filepath.Join(root.Name(), undoStagingPath), cleanupErr))
+		} else {
+			err = errors.Join(err, finishUndoCompanions(root, companionStages, stagingDirs, true))
+			if keptUndoFile {
+				original := target
+				original.name = undoStagingPath
+				if cleanupErr := checkUnchanged(root, original); cleanupErr != nil {
+					err = errors.Join(err, fmt.Errorf("changes applied, but the moved file requires inspection at %q: %w", filepath.Join(root.Name(), undoStagingPath), cleanupErr))
+				} else if cleanupErr := root.Remove(undoStagingPath); cleanupErr != nil {
+					err = errors.Join(err, fmt.Errorf("changes applied, but could not remove moved file %q: %w", filepath.Join(root.Name(), undoStagingPath), cleanupErr))
+				}
 			}
 		}
 		if journal != nil {
@@ -134,7 +142,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			return false, err
 		}
 	}
-	journal, err = history.Open(root, undoID == 0)
+	journal, err = history.Open(root, undo == nil)
 	if err != nil {
 		return false, fmt.Errorf("open project history: %w", err)
 	}
@@ -148,7 +156,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	if err := recoverHistory(root, journal); err != nil {
 		return false, fmt.Errorf("recover project history: %w", err)
 	}
-	if undoID != 0 {
+	if undo != nil {
 		latest, err = reversibleEntry(journal, target.name)
 		if err != nil {
 			return false, err
@@ -157,8 +165,22 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		if err != nil {
 			return false, err
 		}
-		if latest.ID != undoID || !matches {
+		if !journal.SameOperation(latest, *undo) || !matches {
 			return false, errors.New("the project changed while preparing undo")
+		}
+		if latest.Companions != nil {
+			verified, err := planUndoEntry(root, journal, latest)
+			if err != nil {
+				return false, err
+			}
+			companions = verified.companions
+			entry.Companions = latest.Companions
+		}
+	} else if entry.Reversible && len(files) != 0 {
+		entry.Companions = companionManifest(journal, base, files)
+		entry.Reversible = entry.Companions != nil
+		if !entry.Reversible {
+			entry.Inverse = nil
 		}
 	}
 	entry.Before = journal.Fingerprint(target.name, target.data, target.info != nil)
@@ -173,7 +195,18 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		return nil
 	}
 
-	if undoID != 0 {
+	if undo != nil {
+		if len(companions) != 0 {
+			if err := stageUndoCompanions(root, journal, companions, &companionStages, &stagingDirs); err != nil {
+				return false, err
+			}
+			if err := checkCompanionReferences(root, target.name, latest.Companions.Base, merged, companions); err != nil {
+				return false, err
+			}
+			if err := verifyStagedCompanions(root, journal, companionStages); err != nil {
+				return false, err
+			}
+		}
 		applied, keptUndoFile, err = publishUndo(root, target, merged, journal, latest, bind, &created)
 		return applied, err
 	}
@@ -183,12 +216,18 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		mode = 0o600
 	}
 
-	for _, artifact := range files {
+	for i, artifact := range files {
 		name := filepath.FromSlash(artifact.Path)
 		if err := createParents(root, filepath.Dir(name), &created); err != nil {
 			return false, err
 		}
-		if err := writeNew(root, name, artifact.Data, mode, &created, nil); err != nil {
+		var prepare func(*os.File) error
+		if entry.Companions != nil {
+			prepare = func(file *os.File) error {
+				return journal.BindCompanion(&entry.Companions.Files[i], file)
+			}
+		}
+		if err := writeNew(root, name, artifact.Data, mode, &created, prepare); err != nil {
 			return false, fmt.Errorf("write artifact %q: %w", artifact.Path, err)
 		}
 	}

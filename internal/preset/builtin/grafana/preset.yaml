@@ -23,4 +23,4 @@ parameters:
 files:
   datasource:
     source: prometheus.yaml.tmpl
-    path: '{{ .Params.config_dir }}/prometheus.yaml'
+    path: '{{ .Params.config_dir }}/{{ if .Instance }}{{ .Instance }}/{{ end }}prometheus.yaml'

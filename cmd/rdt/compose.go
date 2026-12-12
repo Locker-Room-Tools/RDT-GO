@@ -27,6 +27,9 @@ func runCompose(args []string, jsonMode bool) (commandResult, error) {
 	if len(args) > 0 && args[0] == "env" {
 		return runComposeEnv(args[1:])
 	}
+	if len(args) > 0 && args[0] == "status" {
+		return runComposeStatus(args[1:])
+	}
 	if len(args) > 0 && args[0] == "graph" {
 		return runComposeGraph(args[1:])
 	}
