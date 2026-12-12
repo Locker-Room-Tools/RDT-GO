@@ -12,8 +12,7 @@ import (
 const portConflictFixture = "services: {existing: {image: alpine, ports: ['6379:80']}}\n"
 
 func TestWizardResolvesPublishedPort(t *testing.T) {
-	t.Setenv("DOCKER_CONTEXT", "")
-	t.Setenv("DOCKER_HOST", "tcp://example.invalid:2376")
+	skipHostPortProbes(t)
 	for _, test := range []struct {
 		name, resolution, want string
 	}{
@@ -53,8 +52,6 @@ func TestWizardResolvesPublishedPort(t *testing.T) {
 }
 
 func TestTUICancelsPortConflictAndDisablesPublication(t *testing.T) {
-	t.Setenv("DOCKER_CONTEXT", "")
-	t.Setenv("DOCKER_HOST", "tcp://example.invalid:2376")
 	t.Chdir(t.TempDir())
 	writeTUIFile(t, "compose.yaml", portConflictFixture)
 	ui := startTUITest(t)
