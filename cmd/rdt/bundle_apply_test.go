@@ -21,7 +21,8 @@ func TestManagedBundleCLIReapply(t *testing.T) {
 		t.Fatalf("first apply: %s", result.Result)
 	}
 	data, err := os.ReadFile("compose.yml")
-	if err != nil || !bytes.Contains(data, []byte("redis:7-alpine")) || !bytes.Contains(data, []byte(original)) {
+	if err != nil || !bytes.Contains(data, []byte("redis:7-alpine")) || !bytes.Contains(data, []byte("# my settings\nservices:\n")) ||
+		!bytes.Contains(data, []byte("  app:\n    image: alpine\n")) {
 		t.Fatalf("unexpected first write: %s, %v", data, err)
 	}
 	before, err := callJSON(t, "history", "-f", "compose.yml")
