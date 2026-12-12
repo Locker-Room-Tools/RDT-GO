@@ -20,6 +20,19 @@ type UndoResult struct {
 }
 
 func Undo(path string, dryRun bool) (UndoResult, error) {
+	return undo(path, dryRun, 0, nil)
+}
+
+// UndoConfirmed plans the selected entry and applies the same plan only after
+// confirmation. The write transaction rechecks the journal entry and all files.
+func UndoConfirmed(path string, id int64, confirm func(UndoResult) bool) (UndoResult, error) {
+	if id < 1 || confirm == nil {
+		return UndoResult{}, &Failure{Kind: InputFailure, Err: errors.New("undo requires a selected history entry and confirmation")}
+	}
+	return undo(path, false, id, confirm)
+}
+
+func undo(path string, dryRun bool, id int64, confirm func(UndoResult) bool) (UndoResult, error) {
 	dir, requested := ".", ""
 	if path != "" {
 		dir, requested = filepath.Dir(path), filepath.Base(path)
@@ -33,8 +46,11 @@ func Undo(path string, dryRun bool) (UndoResult, error) {
 	if err != nil {
 		return UndoResult{}, &Failure{Kind: ProjectFailure, Err: err}
 	}
+	if id != 0 && plan.entry.ID != id {
+		return UndoResult{}, &Failure{Kind: ProjectFailure, Err: errors.New("the selected history entry is no longer the latest operation")}
+	}
 	result := UndoResult{
-		OperationID: plan.id,
+		OperationID: plan.entry.ID,
 		ChangeResult: ChangeResult{
 			ProjectDir: filepath.ToSlash(dir),
 			Files:      []FileChange{{Path: plan.target.name, Action: "update"}},
@@ -46,11 +62,19 @@ func Undo(path string, dryRun bool) (UndoResult, error) {
 	for _, companion := range plan.companions {
 		result.Files = append(result.Files, FileChange{Path: companion.metadata.Path, Action: "remove"})
 	}
-	if dryRun {
+	if dryRun || confirm != nil {
 		result.Status, result.Diff = Planned, plan.diff()
-		return result, nil
+		if dryRun || !confirm(result) {
+			return result, nil
+		}
+		result.Status, result.Diff = "", ""
+		current, currentErr := os.Stat(dir)
+		opened, openedErr := root.Stat(".")
+		if currentErr != nil || openedErr != nil || !os.SameFile(current, opened) {
+			return result, &Failure{Kind: ApplyFailure, Err: errors.New("the Compose project directory changed after the undo preview")}
+		}
 	}
-	applied, err := apply(root, plan.target, nil, plan.restored, nil, false, historyEntry(history.Undo, plan.target, len(result.Files), nil), plan.id)
+	applied, err := apply(root, plan.target, nil, plan.restored, nil, false, historyEntry(history.Undo, plan.target, len(result.Files), nil), &plan.entry)
 	if applied {
 		result.Status = Applied
 	}
@@ -61,7 +85,7 @@ func Undo(path string, dryRun bool) (UndoResult, error) {
 }
 
 type undoPlan struct {
-	id         int64
+	entry      history.Entry
 	target     composeSnapshot
 	restored   []byte // nil means the original operation created the file.
 	edits      []composeEdit
@@ -114,7 +138,7 @@ func planUndoEntry(root *os.Root, journal *history.Journal, entry history.Entry)
 	if !matches {
 		return undoPlan{}, fmt.Errorf("the recorded Compose file %q changed, was replaced, or has additional hard links. Review it before making manual edits", entry.Target)
 	}
-	plan := undoPlan{id: entry.ID, target: target}
+	plan := undoPlan{entry: entry, target: target}
 	if len(entry.Before) == 0 && len(entry.Inverse) == 0 {
 		return plan.checkCompanions(root, journal, entry)
 	}

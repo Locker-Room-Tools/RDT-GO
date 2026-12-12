@@ -165,7 +165,7 @@ func TestUndoRechecksPreparedPlanUnderLock(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := historyEntry(history.Undo, plan.target, 1, nil)
-			applied, err := apply(root, plan.target, nil, plan.restored, nil, false, entry, plan.id)
+			applied, err := apply(root, plan.target, nil, plan.restored, nil, false, entry, &plan.entry)
 			if err == nil || applied {
 				t.Fatalf("stale plan was applied: %v, %v", applied, err)
 			}
@@ -318,6 +318,71 @@ func TestUndoRefusesMissingUnsupportedAndInterruptedHistory(t *testing.T) {
 	}
 	if _, err := Undo(path, false); err == nil || !strings.Contains(err.Error(), "interrupted") {
 		t.Fatalf("interrupted undo was accepted: %v", err)
+	}
+}
+
+func TestUndoConfirmationRejectsDifferentOperationWithSameID(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "compose.yaml")
+	if _, err := Run(ComposeFiles{Output: path}, "redis", "", nil, Options{}, false); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	journal, err := history.Open(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer journal.Close()
+	entries, err := journal.Entries()
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("read single operation: %+v, %v", entries, err)
+	}
+	recorded := entries[0]
+	undo, err := UndoConfirmed(path, recorded.ID, func(plan UndoResult) bool {
+		if plan.Status != Planned || plan.OperationID != recorded.ID {
+			t.Fatalf("unexpected undo plan: %+v", plan)
+		}
+		db, err := sql.Open("sqlite", filepath.Join(journal.Directory, "history.sqlite3"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec("DELETE FROM operations; UPDATE sqlite_sequence SET seq = 0 WHERE name = 'operations'"); err != nil {
+			t.Fatal(err)
+		}
+		replacement := history.Entry{
+			Operation: history.Batch, Target: recorded.Target, FileCount: recorded.FileCount,
+			Reversible: true, Before: recorded.Before, After: recorded.After, Inverse: recorded.Inverse,
+		}
+		if err := journal.Begin(&replacement); err != nil || replacement.ID != recorded.ID {
+			t.Fatalf("replace with same ID: %+v, %v", replacement, err)
+		}
+		file, err := root.Open(replacement.Target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if err := journal.BindPublication(replacement, file); err != nil {
+			t.Fatal(err)
+		}
+		if err := journal.Finish(replacement.ID, history.Committed); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	})
+	if undo.Status == Applied || err == nil || !strings.Contains(err.Error(), "changed while preparing undo") {
+		t.Fatalf("approved a different operation with the same ID: %+v, %v", undo, err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("stale confirmation changed Compose: %q, %v", after, err)
 	}
 }
 
