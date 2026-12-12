@@ -25,7 +25,7 @@ func readStackDraft(path, dir string) (tuiStackDraft, error) {
 		return tuiStackDraft{}, err
 	}
 	defer file.Close()
-	base, profiles, err := add.ParseBundleDraft(file)
+	base, profiles, err := add.ParseCatalogDraft(file, dir)
 	if err != nil {
 		return tuiStackDraft{}, err
 	}

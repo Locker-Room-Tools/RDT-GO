@@ -47,6 +47,8 @@ The same commands work as `rdt preset list` and `rdt add redis --dry-run` after 
 
 To generate a Compose file without a local SQLite history entry, run `rdt add redis --no-history`. The resulting project works with Docker Compose on its own. See [history and undo](docs/guide/history.md#generate-without-history) for the trade-offs.
 
+To try a named stack with your own presets, see the [local catalog example](examples/local-stack/stack.yaml) and [authoring guide](docs/guide/preset-authoring.md#named-instances-in-a-local-catalog). It links a Redis client to one of two named servers and uses a profile to select the internal port.
+
 ## Documentation
 
 Read the [user guides](https://locker-room-tools.github.io/RDT-GO/) for Compose workflows, the preset catalog, custom presets, and JSON, MCP, and gRPC integrations.

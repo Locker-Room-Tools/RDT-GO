@@ -72,8 +72,8 @@ func runPresetDiscovery(args []string) (commandResult, error) {
 		return nil, &add.Failure{Kind: add.PresetFailure, Err: err}
 	}
 	result := presetDescriptionResult{Preset: id, Parameters: parameters}
-	if loaded.IsBuiltin() {
-		result.instance, err = preset.BuiltinInstance(id)
+	if loaded.SupportsInstances() && !strings.Contains(id, "/") {
+		result.instances, err = preset.Instances(*dir)
 		if err != nil {
 			return nil, &add.Failure{Kind: add.PresetFailure, Err: err}
 		}
@@ -118,7 +118,7 @@ func catalogCell(value string) string {
 }
 
 type presetDescriptionResult struct {
-	instance   preset.InstanceInfo
+	instances  *preset.InstanceCatalog
 	Preset     string                 `json:"preset"`
 	Parameters []preset.ParameterInfo `json:"parameters"`
 }
@@ -139,14 +139,18 @@ func (r presetDescriptionResult) writeText(out io.Writer) error {
 		_ = table.Flush()
 	}
 
-	if err := writeNamedUsage(&text, r.instance); err != nil {
+	if err := writeNamedUsage(&text, r.instances, r.Preset); err != nil {
 		return err
 	}
 	_, err := out.Write(text.Bytes())
 	return err
 }
 
-func writeNamedUsage(text *bytes.Buffer, info preset.InstanceInfo) error {
+func writeNamedUsage(text *bytes.Buffer, catalog *preset.InstanceCatalog, id string) error {
+	if catalog == nil {
+		return nil
+	}
+	info := catalog.Lookup(id)
 	if info.Storage == "" {
 		return nil
 	}
@@ -163,10 +167,7 @@ func writeNamedUsage(text *bytes.Buffer, info preset.InstanceInfo) error {
 	fmt.Fprintf(text, "  %s reference   references.%s\n", required, ref.Parameter)
 	text.WriteString("  PROVIDER             INTERNAL ADDRESS\n")
 	for _, id := range ref.Providers {
-		provider, err := preset.BuiltinInstance(id)
-		if err != nil {
-			return err
-		}
+		provider := catalog.Lookup(id)
 		port, err := provider.ServicePort(nil)
 		if err != nil {
 			return err

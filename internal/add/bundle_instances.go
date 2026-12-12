@@ -17,19 +17,55 @@ type instanceBinding struct {
 	stateless  bool
 }
 
-func resolveInstanceBindings(requests []PresetRequest) (map[string]instanceBinding, error) {
+// withInstanceCatalog keeps local definitions scoped to one bundle operation.
+// Drafts and legacy requests can be reused without mutating caller data.
+func withInstanceCatalog(requests []PresetRequest, dir string) ([]PresetRequest, error) {
+	if len(requests) == 0 || requests[0].Name == "" {
+		return requests, nil
+	}
+	catalog := requests[0].instances
+	var err error
+	if catalog == nil {
+		catalog, err = preset.Instances(dir)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		root := ""
+		if dir != "" {
+			root, err = canonicalBundlePath(dir)
+		}
+		if err != nil || root != catalog.Directory() {
+			return nil, errors.New("named preset catalog changed")
+		}
+	}
+	named := slices.Clone(requests)
+	for i, request := range named {
+		if request.CatalogDir != "" || request.SourceURL != "" || !preset.ValidID(request.ID) || request.instances != requests[0].instances {
+			return nil, errors.New("named instances require unqualified preset IDs from one catalog")
+		}
+		named[i].instances = catalog
+	}
+	return named, nil
+}
+
+func resolveInstanceBindings(requests []PresetRequest, dir string) ([]PresetRequest, map[string]instanceBinding, error) {
 	if !slices.ContainsFunc(requests, func(request PresetRequest) bool {
 		return request.Name != "" || len(request.References) != 0
 	}) {
-		return nil, nil
+		return requests, nil, nil
+	}
+	requests, err := withInstanceCatalog(requests, dir)
+	if err != nil {
+		return nil, nil, err
 	}
 	byName := make(map[string]PresetRequest, len(requests))
 	for i, request := range requests {
 		if !preset.ValidInstanceName(request.Name) {
-			return nil, fmt.Errorf("bundle preset %d needs a valid instance name", i+1)
+			return nil, nil, fmt.Errorf("bundle preset %d needs a valid instance name", i+1)
 		}
 		if _, duplicate := byName[request.Name]; duplicate {
-			return nil, fmt.Errorf("bundle repeats instance name %q", request.Name)
+			return nil, nil, fmt.Errorf("bundle repeats instance name %q", request.Name)
 		}
 		byName[request.Name] = request
 	}
@@ -37,17 +73,17 @@ func resolveInstanceBindings(requests []PresetRequest) (map[string]instanceBindi
 	for _, request := range requests {
 		binding, err := bindInstance(request, byName)
 		if err != nil {
-			return nil, fmt.Errorf("bundle instance %q: %w", request.Name, err)
+			return nil, nil, fmt.Errorf("bundle instance %q: %w", request.Name, err)
 		}
 		bindings[request.Name] = binding
 	}
-	return bindings, nil
+	return requests, bindings, nil
 }
 
 func bindInstance(request PresetRequest, byName map[string]PresetRequest) (instanceBinding, error) {
-	info, err := preset.BuiltinInstance(request.ID)
-	if err != nil {
-		return instanceBinding{}, err
+	info := request.instances.Lookup(request.ID)
+	if info.Storage == "" {
+		return instanceBinding{}, fmt.Errorf("preset %q does not support named instances in the selected catalog", request.ID)
 	}
 	binding := instanceBinding{overrides: request.Overrides, stateless: info.Storage == "none"}
 	ref := info.Reference
@@ -78,10 +114,7 @@ func bindInstance(request PresetRequest, byName map[string]PresetRequest) (insta
 	if !slices.Contains(ref.Providers, source.ID) {
 		return binding, referenceError(ref, byName, "references.%s must name a %s instance in the bundle")
 	}
-	provider, err := preset.BuiltinInstance(source.ID)
-	if err != nil {
-		return binding, err
-	}
+	provider := request.instances.Lookup(source.ID)
 	port, err := provider.ServicePort(source.Overrides)
 	if err != nil {
 		return binding, err

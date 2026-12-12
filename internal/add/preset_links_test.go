@@ -31,7 +31,7 @@ func TestNamedLinkBindings(t *testing.T) {
 				expected["db_port"] = tc.port
 			}
 			for range 2 {
-				bindings, err := resolveInstanceBindings(requests)
+				_, bindings, err := resolveInstanceBindings(requests, "")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -61,23 +61,23 @@ func TestProfileLinkPortAndCandidates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		bindings, err := resolveInstanceBindings(selected)
+		_, bindings, err := resolveInstanceBindings(selected, "")
 		if err != nil || bindings["ui"].overrides["bootstrap_servers"] != tc.want {
 			t.Fatalf("endpoint for %q: %+v, %v", tc.profile, bindings, err)
 		}
 	}
 	requests[1].Overrides = map[string]any{"internal_port": preset.TextValue("DO_NOT_PRINT")}
-	if _, err := resolveInstanceBindings(requests); err == nil || strings.Contains(err.Error(), "DO_NOT_PRINT") {
+	if _, _, err := resolveInstanceBindings(requests, ""); err == nil || strings.Contains(err.Error(), "DO_NOT_PRINT") {
 		t.Fatalf("wrong listener diagnostic: %v", err)
 	}
 	for _, refs := range []map[string]string{nil, {"unknown": "east"}, {"bootstrap_servers": "unrelated"}, {"bootstrap_servers": "missing"}} {
 		requests[0].References = refs
-		_, err := resolveInstanceBindings(requests)
+		_, _, err := resolveInstanceBindings(requests, "")
 		if err == nil || !strings.Contains(err.Error(), "references.bootstrap_servers") || !strings.Contains(err.Error(), "east, west") || strings.Contains(err.Error(), "unrelated") {
 			t.Fatalf("wrong candidates: %v", err)
 		}
 	}
-	if _, err := resolveInstanceBindings(requests[:2]); err == nil || !strings.Contains(err.Error(), "Compatible instances: west") {
+	if _, _, err := resolveInstanceBindings(requests[:2], ""); err == nil || !strings.Contains(err.Error(), "Compatible instances: west") {
 		t.Fatalf("sole candidate must remain explicit: %v", err)
 	}
 }
@@ -97,7 +97,7 @@ profiles:
 	} {
 		requests, err := ParseBundleWithProfile(strings.NewReader(base+tc.fields), tc.profile)
 		if err == nil {
-			_, err = resolveInstanceBindings(requests)
+			_, _, err = resolveInstanceBindings(requests, "")
 		}
 		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "DO_NOT_PRINT") {
 			t.Errorf("profile %q: %v", tc.profile, err)

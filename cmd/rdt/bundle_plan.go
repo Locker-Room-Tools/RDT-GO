@@ -63,7 +63,7 @@ func parseBundleInput(flags *flag.FlagSet, args []string) (add.BundleInput, erro
 	}
 	input.Profile = *profile
 	input.Load = func(path string) ([]add.PresetRequest, error) {
-		requests, err := readBundle(path, input.Profile)
+		requests, err := readBundle(path, input.Profile, input.PresetDir)
 		if err != nil {
 			return nil, err
 		}

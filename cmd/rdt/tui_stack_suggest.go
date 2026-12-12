@@ -11,12 +11,21 @@ import (
 )
 
 func (s *tuiStack) suggest() {
-	if s.dir != "" {
+	if s.dir != "" && !s.named {
 		return
+	}
+	var catalog *preset.InstanceCatalog
+	if s.named {
+		var err error
+		catalog, err = preset.Instances(s.dir)
+		if err != nil {
+			s.ui.status.SetText(err.Error())
+			return
+		}
 	}
 	list := tview.NewList().ShowSecondaryText(false)
 	for _, provider := range s.requests {
-		for _, candidate := range stackCompanions(provider) {
+		for _, candidate := range stackCompanions(provider, catalog) {
 			source := provider.ID
 			if s.named {
 				source = provider.Name
@@ -39,11 +48,11 @@ func (s *tuiStack) suggest() {
 	s.ui.show("Stack · Suggested companions", "Enter Configure   Esc Stack", list, list, s.show)
 }
 
-func stackCompanions(source add.PresetRequest) []add.PresetRequest {
+func stackCompanions(source add.PresetRequest, catalog *preset.InstanceCatalog) []add.PresetRequest {
 	if source.Name != "" {
 		var candidates []add.PresetRequest
-		for _, id := range preset.InstanceConsumers(source.ID) {
-			info, _ := preset.BuiltinInstance(id)
+		for _, id := range catalog.Consumers(source.ID) {
+			info := catalog.Lookup(id)
 			candidates = append(candidates, add.PresetRequest{ID: id, References: map[string]string{info.Reference.Parameter: source.Name}})
 		}
 		return candidates

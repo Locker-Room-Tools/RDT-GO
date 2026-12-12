@@ -8,25 +8,20 @@ import (
 )
 
 func TestBuiltinInstanceCatalog(t *testing.T) {
-	ids, err := List("")
+	catalog, err := Instances("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var named []string
-	for _, id := range ids {
-		if SupportsInstances(id) {
-			named = append(named, id)
-		}
-	}
+	named := catalog.IDs()
 	want := []string{"grafana", "kafka", "kafka-ui", "mariadb", "mongo-express", "mongodb", "mysql", "pgadmin", "phpmyadmin", "postgres", "prometheus", "rabbitmq", "redis", "valkey"}
 	if !slices.Equal(named, want) {
 		t.Fatalf("named presets: %v", named)
 	}
 	for id, consumer := range map[string]string{"postgres": "pgadmin", "mysql": "phpmyadmin", "mariadb": "phpmyadmin", "mongodb": "mongo-express", "kafka": "kafka-ui", "prometheus": "grafana"} {
-		if got := InstanceConsumers(id); !slices.Equal(got, []string{consumer}) {
+		if got := catalog.Consumers(id); !slices.Equal(got, []string{consumer}) {
 			t.Errorf("%s consumers: %v", id, got)
 		}
-		provider, err := LoadInstance(id, "", "source")
+		provider, err := catalog.Load(id, "source")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,12 +31,9 @@ func TestBuiltinInstanceCatalog(t *testing.T) {
 			t.Errorf("%s must render a healthcheck: %v", id, err)
 		}
 	}
-	info, err := BuiltinInstance("phpmyadmin")
-	if err != nil {
-		t.Fatal(err)
-	}
+	info := catalog.Lookup("phpmyadmin")
 	info.Reference.Providers[0] = "changed"
-	if !slices.Equal(InstanceConsumers("mysql"), []string{"phpmyadmin"}) {
+	if !slices.Equal(catalog.Consumers("mysql"), []string{"phpmyadmin"}) {
 		t.Fatal("caller mutated the embedded catalog")
 	}
 }
@@ -84,13 +76,9 @@ instance:
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := fstest.MapFS{"preset.yaml": &fstest.MapFile{Data: []byte(tc.decl)}}
-			m, err := readManifest(source, "client", true)
+			m, err := readManifest(source, "client")
 			if err == nil {
-				var info InstanceInfo
-				info, err = instanceInfo(m)
-				if err == nil {
-					err = validateProviders(map[string]InstanceInfo{"client": info})
-				}
+				err = validateProviders(map[string]InstanceInfo{"client": m.named})
 			}
 			if err == nil || !strings.Contains(err.Error(), tc.field) || strings.Contains(err.Error(), "DO_NOT_PRINT") {
 				t.Fatalf("expected safe %s diagnostic, got %v", tc.field, err)
@@ -98,7 +86,7 @@ instance:
 		})
 	}
 	source := fstest.MapFS{"preset.yaml": &fstest.MapFile{Data: []byte(header + link)}}
-	if _, err := readManifest(source, "client", false); err == nil || !strings.Contains(err.Error(), "built-in") {
-		t.Fatalf("local declaration: %v", err)
+	if _, err := readManifest(source, "client"); err != nil {
+		t.Fatal(err)
 	}
 }
