@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strconv"
 	"strings"
@@ -72,7 +73,10 @@ func ExportBundle(path string) ([]PresetRequest, error) {
 		request.Name = ""
 		legacy[i] = request
 	}
-	if legacy != nil && matchesBundle(legacy, original) {
+	if legacy != nil && !matchesBundle(legacy, original) {
+		legacy = recoverKafkaUI(legacy, original)
+	}
+	if legacy != nil {
 		if named {
 			return nil, errors.New("ambiguous preset instance identity")
 		}
@@ -81,7 +85,31 @@ func ExportBundle(path string) ([]PresetRequest, error) {
 	if named {
 		return requests, nil
 	}
-	return nil, errors.New("unsupported service settings or project resources: no complete built-in bundle reproduces this file")
+	return nil, errors.New("no built-in bundle reproduces the complete Compose file. Check custom settings, service endpoints and extra resources. No partial bundle was exported")
+}
+
+// Version 1 has no references. Derive a second candidate only from the
+// local broker's numeric listener, never from arbitrary client credentials.
+func recoverKafkaUI(legacy []PresetRequest, original map[string]any) []PresetRequest {
+	var port int64
+	var ui *PresetRequest
+	for i, request := range legacy {
+		switch request.ID {
+		case "kafka":
+			port, _ = request.Overrides["internal_port"].(int64)
+		case "kafka-ui":
+			ui = &legacy[i]
+		}
+	}
+	if ui == nil || port == 0 {
+		return nil
+	}
+	ui.Overrides = maps.Clone(ui.Overrides)
+	ui.Overrides["bootstrap_servers"] = fmt.Sprintf("kafka:%d", port)
+	if !matchesBundle(legacy, original) {
+		return nil
+	}
+	return legacy
 }
 
 func matchesBundle(requests []PresetRequest, original map[string]any) bool {
@@ -117,7 +145,7 @@ func exportService(name string, service *yaml.Node, images map[string]string) (P
 	}
 	id, known := images[fields.Image]
 	if !known {
-		return PresetRequest{}, errors.New("unrecognized built-in image or custom image tag")
+		return PresetRequest{}, errors.New("image is outside the export catalog or uses a custom tag. Keep the original bundle for presets with generated files")
 	}
 	if id == "" {
 		return PresetRequest{}, errors.New("image matches multiple preset candidates")
