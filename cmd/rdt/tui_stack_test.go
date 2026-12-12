@@ -295,16 +295,49 @@ func TestServiceTUIStackSQLReference(t *testing.T) {
 	if frame := chooseStackPreset(ui, "phpmyadmin"); !strings.Contains(frame, "Compatible instances: mysql, mariadb") {
 		t.Fatalf("missing compatible instances in %q", frame)
 	}
-	ui.press(tcell.KeyTab)
-	ui.typeText("mariadb")
-	saveStackEntry(ui, "3. phpmyadmin (phpmyadmin)")
+	replaceStackText(ui, len("phpmyadmin"), "admin")
+	ui.press(tcell.KeyF3)
+	ui.waitFor("Selected mysql for db_host")
+	ui.press(tcell.KeyF3)
+	ui.waitFor("Selected mariadb for db_host")
+	ui.press(tcell.KeyF3)
+	ui.waitFor("Selected mysql for db_host")
+	ui.press(tcell.KeyF3)
+	ui.waitFor("Selected mariadb for db_host")
+	saveStackEntry(ui, "3. admin (phpmyadmin)")
 	ui.typeText("w")
 	ui.waitFor("Save bundle YAML")
 	ui.press(tcell.KeyEnter)
 	ui.waitFor(`Saved "bundle.yaml".`)
 	requests := readStackTestBundle(t, "bundle.yaml")
-	if len(requests) != 3 || requests[2].References["db_host"] != "mariadb" {
+	if len(requests) != 3 || requests[2].Name != "admin" || requests[2].References["db_host"] != "mariadb" {
 		t.Fatalf("SQL references: %+v", requests)
+	}
+	ui.press(tcell.KeyEscape, tcell.KeyEscape)
+	ui.waitForExit()
+}
+
+func TestStackForwardReference(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ui := startTUITest(t)
+	ui.waitFor("Presets · Built-in")
+	ui.typeText("sn")
+	ui.waitFor("Stack builder · v2")
+	if frame := chooseStackPreset(ui, "grafana"); !strings.Contains(frame, "Reference a prometheus instance by name.") {
+		t.Fatal("missing forward reference hint")
+	}
+	ui.press(tcell.KeyF3, tcell.KeyTab)
+	ui.typeText("metrics")
+	saveStackEntry(ui, "1. grafana (grafana)")
+	chooseStackPreset(ui, "prometheus")
+	replaceStackText(ui, len("prometheus"), "metrics")
+	saveStackEntry(ui, "2. metrics (prometheus)")
+	ui.typeText("w")
+	ui.waitFor("Save bundle YAML")
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("Saved \"bundle.yaml\".")
+	if got := readStackTestBundle(t, "bundle.yaml")[0].References["prometheus_url"]; got != "metrics" {
+		t.Fatalf("forward reference = %q", got)
 	}
 	ui.press(tcell.KeyEscape, tcell.KeyEscape)
 	ui.waitForExit()
