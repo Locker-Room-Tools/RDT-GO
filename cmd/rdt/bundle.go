@@ -12,7 +12,7 @@ import (
 )
 
 const bundleUsage = `Usage:
-  rdt bundle validate <file> [--preset-dir <dir>]`
+  rdt bundle validate <file> [--preset-dir <dir>] [--profile <name>]`
 
 func runBundleCommand(args []string) (commandResult, error) {
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "-h")) {
@@ -30,6 +30,7 @@ func runBundleCommand(args []string) (commandResult, error) {
 	flags := flag.NewFlagSet("bundle validate", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	presetDir := flags.String("preset-dir", "", "local preset catalog")
+	profile := bundleProfileFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return helpResult{bundleUsage}, nil
@@ -40,7 +41,7 @@ func runBundleCommand(args []string) (commandResult, error) {
 		return nil, invalidArguments("bundle validate requires one file. " + bundleUsage)
 	}
 
-	requests, err := readBundle(path)
+	requests, err := readBundle(path, *profile)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +73,7 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 		return nil
 	})
 	presetDir := flags.String("preset-dir", "", "local preset catalog")
+	profile := bundleProfileFlag(flags)
 	paths := add.ComposeFiles{Output: defaultComposePath}
 	flags.StringVar(&paths.Output, "f", paths.Output, "path to the Compose output file")
 	flags.StringVar(&paths.Base, "base", "", "existing Compose file to check before writing an override")
@@ -91,7 +93,7 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 		return nil, err
 	}
 
-	requests, err := readBundle(path)
+	requests, err := readBundle(path, *profile)
 	if err != nil {
 		return nil, err
 	}
@@ -105,13 +107,25 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 	return mutationResult(change, err)
 }
 
-func readBundle(path string) ([]add.PresetRequest, error) {
+func bundleProfileFlag(flags *flag.FlagSet) *string {
+	var profile string
+	flags.Func("profile", "select a bundle profile", func(name string) error {
+		if profile != "" || name == "" {
+			return errors.New("expected one bundle profile name")
+		}
+		profile = name
+		return nil
+	})
+	return &profile
+}
+
+func readBundle(path, profile string) ([]add.PresetRequest, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, invalidArguments("open bundle: " + err.Error())
 	}
 	defer file.Close()
-	requests, err := add.ParseBundle(file)
+	requests, err := add.ParseBundleWithProfile(file, profile)
 	if err != nil {
 		return nil, invalidArguments(err.Error())
 	}

@@ -245,7 +245,7 @@ func TestApplyRollsBackWhenComposeCreationFails(t *testing.T) {
 		{Compose: []string{"compose.yaml"}, Services: []string{"other"}, Files: []ownedFile{{Path: files[1].Path}}},
 	}
 	target := composeSnapshot{name: "compose.yaml"}
-	if applied, err := apply(root, target, nil, []byte("replacement"), files, false, historyEntry(history.Add, target, 3, nil), 0, records...); applied || !errors.Is(err, os.ErrExist) {
+	if applied, err := apply(root, target, nil, []byte("replacement"), files, false, historyEntry(history.Add, target, 3, nil), nil, records...); applied || !errors.Is(err, os.ErrExist) {
 		t.Fatalf("want failed Compose write, got %v", err)
 	}
 

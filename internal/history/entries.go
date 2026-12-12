@@ -105,6 +105,11 @@ func (j *Journal) proof(e Entry) []byte {
 	return mac.Sum(nil)
 }
 
+// SameOperation compares all authenticated operation and publication metadata.
+func (j *Journal) SameOperation(a, b Entry) bool {
+	return hmac.Equal(j.proof(a), j.proof(b))
+}
+
 func (e Entry) encodeInverse() (any, error) {
 	var value any
 	switch {

@@ -197,7 +197,7 @@ func (ui *serviceTUI) openCatalog(dir string) error {
 				show()
 			})
 		} else {
-			ui.show(title, navigation+"   / Search   Esc Exit", list, list, ui.app.Stop)
+			ui.show(title, navigation+"   H History   / Search   Esc Exit", list, list, ui.app.Stop)
 		}
 		updateStatus()
 	}
@@ -213,6 +213,10 @@ func (ui *serviceTUI) openCatalog(dir string) error {
 		}
 		if event.Key() == tcell.KeyCtrlO {
 			ui.chooseCatalog(dir, show)
+			return nil
+		}
+		if !searching && event.Key() == tcell.KeyRune && event.Rune() == 'H' {
+			ui.openProjectHistory(show)
 			return nil
 		}
 		if !searching && event.Key() == tcell.KeyRune && event.Rune() == '/' {

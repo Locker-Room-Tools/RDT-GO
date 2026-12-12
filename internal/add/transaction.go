@@ -69,7 +69,7 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undoID int64, records ...cleanupRecord) (applied bool, err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undo *history.Entry, records ...cleanupRecord) (applied bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
@@ -81,7 +81,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	var companions []undoCompanion
 	var companionStages []stagedCompanion
 	var stagingDirs []string
-	deleting := undoID != 0 && merged == nil
+	deleting := undo != nil && merged == nil
 	defer func() {
 		if !applied {
 			companionErr := finishUndoCompanions(root, companionStages, stagingDirs, false)
@@ -97,7 +97,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 				if abortErr := journal.Abort(entry.ID); abortErr != nil {
 					err = errors.Join(err, fmt.Errorf("record project rollback in history: %w", abortErr))
 				}
-			} else if !rolledBack && undoID != 0 && entry.ID != 0 {
+			} else if !rolledBack && undo != nil && entry.ID != 0 {
 				if finishErr := journal.Finish(entry.ID, history.Interrupted); finishErr != nil {
 					err = errors.Join(err, fmt.Errorf("record interrupted undo in history: %w", finishErr))
 				}
@@ -142,7 +142,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			return false, err
 		}
 	}
-	journal, err = history.Open(root, undoID == 0)
+	journal, err = history.Open(root, undo == nil)
 	if err != nil {
 		return false, fmt.Errorf("open project history: %w", err)
 	}
@@ -156,7 +156,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	if err := recoverHistory(root, journal); err != nil {
 		return false, fmt.Errorf("recover project history: %w", err)
 	}
-	if undoID != 0 {
+	if undo != nil {
 		latest, err = reversibleEntry(journal, target.name)
 		if err != nil {
 			return false, err
@@ -165,7 +165,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		if err != nil {
 			return false, err
 		}
-		if latest.ID != undoID || !matches {
+		if !journal.SameOperation(latest, *undo) || !matches {
 			return false, errors.New("the project changed while preparing undo")
 		}
 		if latest.Companions != nil {
@@ -195,7 +195,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		return nil
 	}
 
-	if undoID != 0 {
+	if undo != nil {
 		if len(companions) != 0 {
 			if err := stageUndoCompanions(root, journal, companions, &companionStages, &stagingDirs); err != nil {
 				return false, err
