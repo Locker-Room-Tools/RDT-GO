@@ -49,6 +49,10 @@ func runBundleCommand(args []string) (commandResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	requests, err = resolveCatalogRequests(*presetDir, requests)
+	if err != nil {
+		return nil, err
+	}
 	if err := add.ValidateBundle(*presetDir, requests); err != nil {
 		return nil, err
 	}
@@ -98,6 +102,10 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 	}
 
 	requests, err := readBundle(path, *profile)
+	if err != nil {
+		return nil, err
+	}
+	requests, err = resolveCatalogRequests(*presetDir, requests)
 	if err != nil {
 		return nil, err
 	}

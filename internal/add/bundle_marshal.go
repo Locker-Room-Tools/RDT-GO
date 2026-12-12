@@ -60,6 +60,9 @@ func MarshalCatalogBundle(presetDir string, requests []PresetRequest) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
+	for i := range parsed {
+		parsed[i].CatalogDir = requests[i].CatalogDir
+	}
 	if err := ValidateBundle(presetDir, parsed); err != nil {
 		return nil, err
 	}

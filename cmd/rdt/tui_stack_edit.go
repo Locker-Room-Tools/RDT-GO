@@ -12,7 +12,7 @@ import (
 )
 
 func (s *tuiStack) edit(index int, request add.PresetRequest) {
-	loaded, err := preset.Load(request.ID, s.dir)
+	loaded, err := loadCatalogPreset(request.ID, s.dir)
 	if err != nil {
 		s.ui.status.SetText(err.Error())
 		return

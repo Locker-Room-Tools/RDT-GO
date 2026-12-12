@@ -48,6 +48,52 @@ rdt preset validate example-web --preset-dir ./examples/presets --set port=8181
 
 Validation checks the manifest, parameter values, artifact paths, rendering and Compose fragment structure. For the full Docker Compose check, generate the project in a temporary directory and run `docker compose -f <compose-file> config --quiet` on it. Use `rdt add --dry-run` with the target project to check conflicts.
 
+## Register a team catalog
+
+Register a local checkout or directory once to use its presets from any project.
+
+```sh
+rdt catalog add company ./examples/presets
+rdt catalog list
+rdt preset show company/example-web
+rdt preset validate company/example-web
+rdt add company/example-web -f example.yaml --dry-run
+```
+
+The catalog name must start with a lowercase ASCII letter and contain up to 63 lowercase letters, digits, or hyphens. It must end with a letter or digit. The name `builtin` is reserved and each registered name is unique. The preset's directory and manifest still use the bare ID, such as `example-web`.
+
+The CLI stores an absolute path in your user configuration and reads templates directly from that directory. You can list, complete, validate, and use the registered presets offline. The default catalog view combines built-in IDs with qualified registered IDs. Unqualified IDs select built-ins. An explicit `--preset-dir` selects that directory exclusively and takes bare IDs. MCP and gRPC use their own configured catalog directories.
+
+Registration checks the manifests, declared template files, and template syntax. Runtime validation checks rendered templates and output paths with the actual parameter values. RDT treats templates as data and never runs catalog scripts. Review a generated Compose plan before you start its services.
+
+Run `rdt catalog remove <name>` to unregister a catalog. The command removes the registration and keeps the source directory, any cached snapshots, and any generated project files. If you move a catalog, unregister it and register its new location.
+
+## Pin a remote catalog
+
+Obtain the exact Git commit ID and SHA-256 of the corresponding ZIP from a trusted publisher. Supply the digest as 64 lowercase hexadecimal digits and verify it through a trusted channel before registering it. Catalog verification compares the archive to the supplied digest, checks its revision marker, and validates the preset definitions. The publisher is responsible for making the ZIP from the advertised commit and for the content it publishes. Review Compose templates and their effects before starting the generated services.
+
+```bash
+rdt catalog add-remote company --url https://catalogs.example.org/company \
+  --revision "$CATALOG_REVISION" --sha256 "$CATALOG_SHA256"
+rdt preset validate company/team-db
+rdt add company/team-db --dry-run
+```
+
+The source URL is a credential-free HTTPS base path. RDT requests `<base>/<revision>.zip` directly using system TLS verification. The base URL must omit user information, query strings, and fragments. Use a URL with no secrets in its path. Redirects require configuring the final host as the source.
+
+Publish a ZIP with `catalog.revision` at its root. This text file contains only the full lowercase Git commit ID followed by a single newline. Place the same catalog layout used by local registrations under `presets/`. Use portable paths with ASCII letters, digits, periods, underscores and hyphens. The ZIP can contain directories and non-executable regular files. RDT treats templates as data and has no catalog script hooks. Limits are 16 MiB for the ZIP, 64 MiB after extraction, and 1,024 entries.
+
+To rotate a pin, obtain the next trusted revision and digest and set both together. The active pin changes only after the new snapshot passes verification. `rdt catalog list` shows the active revision. Preview and add verify and read the private local snapshot, including when the source is offline.
+
+```bash
+rdt catalog update company --revision "$NEXT_REVISION" --sha256 "$NEXT_SHA256"
+rdt catalog update company --revision "$CATALOG_REVISION" --sha256 "$CATALOG_SHA256"
+```
+
+Previously verified snapshots are kept by digest, so the second command can roll back offline. Running `rdt catalog update company` verifies the active cache and fetches its pinned ZIP if that snapshot is missing. To change the source URL, run `rdt catalog remove company` and register the replacement source with a trusted pin. Removal waits for an in-progress update of the same catalog.
+
+The ZIP and extracted presets live in `catalog-cache/<sha256>/` beside the registry directory. RDT rechecks both against the pin and rejects missing, additional, or altered snapshot entries. Keep the local registry under your control because it defines which pin is trusted. If a snapshot is damaged, find its directory using the path shown by `rdt catalog list`, move the whole digest directory out of the cache, and run `rdt catalog update <name>` to restore the same pin. Keep old snapshots you want available for offline rollback.
+
 ## Manifest and templates
 
 A v1 manifest declares `format_version: 1`, a matching `id`, a `compose` template, an optional `category`, optional `parameters`, and optional `files`. Parameters declare `type: string|integer|boolean` and may have a typed YAML `default`, `required: true`, or `secret: true`. Required parameters need a value when no default is declared. Optional parameters without a default use the zero value of their type. Overrides use repeated `--set key=value` flags, with the last value winning for a key. Boolean overrides are `true` or `false`. Integers are base 10.

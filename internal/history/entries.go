@@ -18,6 +18,7 @@ const (
 	Batch       Operation = "add_batch"
 	Remove      Operation = "remove"
 	Override    Operation = "compose_override"
+	ImageDigest Operation = "compose_image_digest"
 	Environment Operation = "compose_env"
 	Undo        Operation = "undo"
 )

@@ -71,12 +71,12 @@ func TestComposeCompletionFromUsage(t *testing.T) {
 	}
 
 	const extra = `
-  rdt compose lint -f <compose-file> [-f <override-file>]...
+  rdt compose example -f <compose-file> [-f <override-file>]...
   rdt compose image-updates -f <compose-file>`
-	if got := composeSubcommands(base + extra); !slices.Equal(got, []string{"check", "lint", "image-updates"}) {
-		t.Fatalf("extended usage commands = %v, want [check lint image-updates]", got)
+	if got := composeSubcommands(base + extra); !slices.Equal(got, []string{"check", "example", "image-updates"}) {
+		t.Fatalf("extended usage commands = %v, want [check example image-updates]", got)
 	}
-	for _, command := range []string{"compose lint", "compose image-updates"} {
+	for _, command := range []string{"compose example", "compose image-updates"} {
 		if _, ok := completionContextFor(command, base); ok {
 			t.Errorf("%s unexpectedly found in base usage", command)
 		}
@@ -111,6 +111,7 @@ func TestCompletionCandidates(t *testing.T) {
 		{"compose status subcommand", "1", []string{"sta", "compose"}, []string{"status"}},
 		{"compose status project name", "2", []string{"--pro", "compose", "status"}, []string{"--project-name"}},
 		{"compose graph subcommand", "1", []string{"gr", "compose"}, []string{"graph"}},
+		{"compose lint format flag", "4", []string{"--fo", "compose", "lint", "-f", "compose.yaml"}, []string{"--format"}},
 		{"compose graph format flag", "4", []string{"--fo", "compose", "graph", "-f", "compose.yaml"}, []string{"--format"}},
 		{"compose subcommand", "1", []string{"cl", "compose"}, []string{"cleanup-preview"}},
 		{"json command", "1", []string{"pre", "--json"}, []string{"preset"}},

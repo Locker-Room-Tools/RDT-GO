@@ -60,6 +60,8 @@ func TestDefaultComposeTarget(t *testing.T) {
 }
 
 func TestWizardAndTUIBackendSelection(t *testing.T) {
+	skipHostPortProbes(t)
+
 	for _, tc := range []struct{ id, image, expected string }{
 		{"phpmyadmin", "mariadb:11", "PMA_HOST: \"beta\""},
 		{"pgadmin", "postgres:17", `"Host":"beta"`},

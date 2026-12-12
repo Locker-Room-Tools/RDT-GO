@@ -11,6 +11,7 @@ import (
 
 	"rdt/internal/add"
 	"rdt/internal/preset"
+	"rdt/internal/teamcatalog"
 	"rdt/internal/version"
 )
 
@@ -31,11 +32,16 @@ const usage = `Usage:
   rdt undo [-f <compose-file>] [--dry-run]
   rdt doctor [-f <compose-file>]
   rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
+  rdt catalog add <name> <dir>
+  rdt catalog add-remote <name> --url <https-base> --revision <commit-id> --sha256 <digest>
+  rdt catalog update <name> [--revision <commit-id> --sha256 <digest>]
+  rdt catalog remove <name>
+  rdt catalog list
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
   rdt preset init <id> --preset-dir <dir>
-  rdt compose lint -f <compose-file> [-f <override-file>]...
+  rdt compose lint -f <compose-file> [-f <override-file>]... [--format <text|sarif>]
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose cleanup-preview -f <compose-file> [-f <override-file>]...
@@ -43,6 +49,8 @@ const usage = `Usage:
   rdt compose status -f <compose-file> [-f <override-file>]... [--project-name <name>]
   rdt compose graph -f <compose-file> [-f <override-file>] [--format <text|mermaid>]
   rdt compose image-updates -f <compose-file>
+  rdt compose image-digests -f <compose-file> [--service <name>] [--resolve]
+                   or -f <compose-file> --service <name> --expect-image <ref> [--expect-platform <platform>] --apply <digest>
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
   rdt update [--check | --yes]
   rdt completion <bash|zsh|fish|powershell>
@@ -108,9 +116,12 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	if len(args) > 0 && args[0] == "bundle" {
 		return runBundleCommand(args[1:])
 	}
+	if len(args) > 0 && args[0] == "catalog" {
+		return runCatalog(args[1:])
+	}
 
 	if len(args) > 0 && args[0] == "compose" {
-		return runCompose(args[1:])
+		return runCompose(args[1:], jsonMode)
 	}
 
 	if len(args) > 0 && args[0] == "remove" {
@@ -310,13 +321,6 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		overrides = params
 	}
 
-	if command == "validate" {
-		if err := add.ValidatePreset(args[1], *presetDir, overrides); err != nil {
-			return nil, err
-		}
-		return validationResult{Preset: args[1], Valid: true}, nil
-	}
-
 	var change add.ChangeResult
 	var err error
 	if batch {
@@ -324,9 +328,23 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		for _, id := range args[1:flagStart] {
 			requests = append(requests, add.PresetRequest{ID: id, AutoPort: options.AutoPort})
 		}
+		requests, err = resolveCatalogRequests(*presetDir, requests)
+		if err != nil {
+			return nil, err
+		}
 		change, err = add.RunBatch(paths, *presetDir, requests, dryRun)
 	} else {
-		change, err = add.Run(paths, args[1], *presetDir, overrides, options, dryRun)
+		id, dir, resolveErr := teamcatalog.Resolve(args[1], *presetDir)
+		if resolveErr != nil {
+			return nil, &add.Failure{Kind: add.PresetFailure, Err: resolveErr}
+		}
+		if command == "validate" {
+			if err := add.ValidatePreset(id, dir, overrides); err != nil {
+				return nil, err
+			}
+			return validationResult{Preset: args[1], Valid: true}, nil
+		}
+		change, err = add.Run(paths, id, dir, overrides, options, dryRun)
 	}
 	if showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {
 		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil

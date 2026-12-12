@@ -444,6 +444,19 @@ func validHostname(name string) bool {
 const templateName = "preset"
 
 func execute(source string, values templateData) ([]byte, error) {
+	tmpl, err := parseTemplate(source, values)
+	if err != nil {
+		return nil, err
+	}
+
+	var output bytes.Buffer
+	if err := tmpl.Execute(&output, values); err != nil {
+		return nil, safeTemplateError("cannot execute template", err)
+	}
+	return output.Bytes(), nil
+}
+
+func parseTemplate(source string, values templateData) (*template.Template, error) {
 	functions := template.FuncMap{
 		"instanceService": func(defaultName string) string {
 			if values.Instance == "" {
@@ -485,11 +498,7 @@ func execute(source string, values templateData) ([]byte, error) {
 		return nil, safeTemplateError("invalid template syntax", err)
 	}
 
-	var output bytes.Buffer
-	if err := tmpl.Execute(&output, values); err != nil {
-		return nil, safeTemplateError("cannot execute template", err)
-	}
-	return output.Bytes(), nil
+	return tmpl, nil
 }
 
 type rejectedParameter struct {

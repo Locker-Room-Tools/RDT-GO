@@ -92,7 +92,7 @@ files:
 	openPreview := func(ui *tuiTestDriver) {
 		ui.waitFor("Presets · Built-in")
 		ui.press(tcell.KeyCtrlO)
-		ui.waitFor("Catalog directory (blank for built-in presets)")
+		ui.waitFor("Catalog directory (blank for default catalogs)")
 		ui.typeText("presets")
 		ui.press(tcell.KeyEnter)
 		ui.waitFor("Presets · presets")
@@ -184,7 +184,7 @@ func TestServiceTUICatalogSearch(t *testing.T) {
 	}
 
 	ui.press(tcell.KeyCtrlO)
-	ui.waitFor("Catalog directory (blank for built-in presets)")
+	ui.waitFor("Catalog directory (blank for default catalogs)")
 	ui.typeText("presets")
 	ui.press(tcell.KeyEnter)
 	ui.waitFor("Presets · presets")
@@ -302,6 +302,7 @@ func startTUITest(t *testing.T) *tuiTestDriver {
 
 func startTUITestWithOutput(t *testing.T, output io.Writer, width, height int) *tuiTestDriver {
 	t.Helper()
+	skipHostPortProbes(t)
 	screen := tcell.NewSimulationScreen("UTF-8")
 	app := tview.NewApplication().SetScreen(screen)
 	screen.SetSize(width, height)
@@ -327,6 +328,13 @@ func startTUITestWithOutput(t *testing.T, output io.Writer, width, height int) *
 	go func() { done <- ui.run(output) }()
 	t.Cleanup(app.Stop)
 	return &tuiTestDriver{t: t, app: app, service: ui, screen: screen, frames: frames, done: done}
+}
+
+func skipHostPortProbes(t *testing.T) {
+	t.Helper()
+	// A nonlocal endpoint keeps Compose port conflict checks independent of Docker and local listeners.
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "tcp://example.invalid:2376")
 }
 
 func (d *tuiTestDriver) press(keys ...tcell.Key) {

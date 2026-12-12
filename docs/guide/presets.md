@@ -15,6 +15,8 @@ rdt preset show nginx-proxy
 
 `list` prints one ID per line in alphabetical order. `show` reads the manifest and prints parameter types, required values, declared defaults, and integer bounds. A dash in the default column means the manifest declares no default. Secret defaults are redacted. Both commands work without a Compose project or Docker.
 
+The CLI also lists [registered team presets](preset-authoring.md#register-a-team-catalog) under names such as `company/internal-api`.
+
 The embedded catalog includes 35 presets.
 
 | Category | Presets |
