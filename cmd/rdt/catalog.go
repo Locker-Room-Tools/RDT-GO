@@ -138,6 +138,7 @@ func resolveCatalogRequests(dir string, requests []add.PresetRequest) ([]add.Pre
 		}
 		resolved[i].CatalogDir = source.Path
 		if source.Remote != nil {
+			resolved[i].SourceURL = source.Remote.URL
 			resolved[i].Revision = source.Remote.Revision
 			resolved[i].Integrity = source.Remote.SHA256
 		}

@@ -61,7 +61,7 @@ func TestPinnedRemoteCatalogCLIPreviewsAndAddsOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if requests[0].Revision != revision || requests[0].Integrity != digest || requests[0].CatalogDir == "" ||
+	if requests[0].SourceURL != server.URL+"/catalog" || requests[0].Revision != revision || requests[0].Integrity != digest || requests[0].CatalogDir == "" ||
 		requests[1].Revision != "" || requests[1].Integrity != "" {
 		t.Fatal("remote pin metadata must follow only the resolved registration")
 	}
