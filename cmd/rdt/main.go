@@ -108,7 +108,7 @@ func run(args []string, input io.Reader, out io.Writer) error {
 		if jsonMode {
 			return writeJSONResponse(out, nil, invalidArguments("wizard uses interactive text output"))
 		}
-		return runWizard(args[1:], input, out)
+		return explainError(runWizard(args[1:], input, out))
 	}
 
 	result, err := execute(args, input, out, jsonMode)
@@ -120,7 +120,10 @@ func run(args []string, input io.Reader, out io.Writer) error {
 		case composeDiagnostics, composeLintResult, doctorResult, bundlePlanResult:
 			return errors.Join(err, result.writeText(out))
 		}
-		return err
+		return explainError(err)
+	}
+	if help, ok := result.(helpResult); ok {
+		return commandHelp(args, help).writeText(out)
 	}
 	return result.writeText(out)
 }
@@ -368,10 +371,10 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		}
 		change, err = add.Run(paths, id, dir, overrides, options, dryRun)
 	}
-	if showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {
-		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil
+	if err != nil || jsonMode || change.Status != add.Applied {
+		return mutationResult(change, err)
 	}
-	return mutationResult(change, err)
+	return appliedAdd(change, paths, args[1:flagStart], showLaunchCommand), nil
 }
 
 const defaultComposePath = "compose.yaml"

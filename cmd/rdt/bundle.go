@@ -129,10 +129,17 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 		requests[i].AutoPort = *autoPort
 	}
 	change, err := add.RunBundle(paths, *presetDir, requests, *dryRun)
-	if *showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {
-		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil
+	if err != nil || jsonMode || change.Status != add.Applied {
+		return mutationResult(change, err)
 	}
-	return mutationResult(change, err)
+	names := make([]string, len(requests))
+	for i, request := range requests {
+		names[i] = request.ID
+		if request.Name != "" {
+			names[i] = request.Name + " (" + request.ID + ")"
+		}
+	}
+	return appliedAdd(change, paths, names, *showLaunchCommand), nil
 }
 
 func bundleProfileFlag(flags *flag.FlagSet) *string {
