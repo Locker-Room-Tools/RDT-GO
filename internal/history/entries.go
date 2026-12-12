@@ -191,9 +191,12 @@ func (j *Journal) insertEntry(tx *sql.Tx, e *Entry) error {
 }
 
 func (j *Journal) BindPublication(e Entry, file *os.File) error {
-	proof, _, err := j.publicationProof(file)
+	proof, links, err := j.publicationProof(file)
 	if err != nil {
 		return err
+	}
+	if e.Operation == BundleApply && links != 1 {
+		return errors.New("the new managed Compose file does not have a single link")
 	}
 	e.publication = proof
 	inverse, err := e.encodeInverse()

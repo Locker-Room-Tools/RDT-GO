@@ -131,6 +131,10 @@ func (project composeProject) planBundle(input ManagedBundleInput, journal *hist
 	if err != nil || !before.Mode().IsRegular() {
 		return compiledBundlePlan{}, errors.New("the bundle source must be a regular file")
 	}
+	if (project.target.info != nil && os.SameFile(before, project.target.info)) ||
+		(project.base != nil && os.SameFile(before, project.base.info)) {
+		return compiledBundlePlan{}, &Failure{Kind: InputFailure, Err: errors.New("the bundle source and Compose files must be distinct")}
+	}
 	requests, err := input.Load(source)
 	if err != nil {
 		return compiledBundlePlan{}, err

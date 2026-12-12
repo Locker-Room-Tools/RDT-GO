@@ -69,11 +69,29 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 	return nil
 }
 
-func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undo *history.Entry, records ...cleanupRecord) (applied bool, err error) {
+func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undo *history.Entry, records ...cleanupRecord) (bool, error) {
+	return withProjectWriteLock(root, func() (bool, error) {
+		return applyLocked(root, target, base, merged, files, secret, entry, undo, nil, records...)
+	})
+}
+
+func withProjectWriteLock(root *os.Root, run func() (bool, error)) (applied bool, err error) {
 	if err := root.Mkdir(lockName, 0o700); err != nil {
 		return false, fmt.Errorf("lock Compose project: %w", err)
 	}
+	defer func() {
+		if unlockErr := root.Remove(lockName); unlockErr != nil {
+			if err == nil && applied {
+				err = fmt.Errorf("changes applied, but could not remove project lock: %w", unlockErr)
+			} else {
+				err = errors.Join(err, fmt.Errorf("remove project lock: %w", unlockErr))
+			}
+		}
+	}()
+	return run()
+}
 
+func applyLocked(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, undo *history.Entry, managed *managedWrite, records ...cleanupRecord) (applied bool, err error) {
 	var created []string
 	var journal *history.Journal
 	var latest history.Entry
@@ -81,6 +99,7 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	var companions []undoCompanion
 	var companionStages []stagedCompanion
 	var stagingDirs []string
+	var writtenManagedFiles map[string]history.Companion
 	deleting := undo != nil && merged == nil
 	defer func() {
 		if !applied {
@@ -88,6 +107,13 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			err = errors.Join(err, companionErr)
 			rolledBack := !keptUndoFile && companionErr == nil
 			for _, name := range slices.Backward(created) {
+				if companion, ok := writtenManagedFiles[name]; ok {
+					if verifyErr := verifyManagedCompanion(root, journal, companion, name); verifyErr != nil {
+						rolledBack = false
+						err = errors.Join(err, verifyErr)
+						continue
+					}
+				}
 				if cleanupErr := root.Remove(name); cleanupErr != nil {
 					rolledBack = false
 					err = errors.Join(err, fmt.Errorf("roll back %s: %w", name, cleanupErr))
@@ -97,9 +123,9 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 				if abortErr := journal.Abort(entry.ID); abortErr != nil {
 					err = errors.Join(err, fmt.Errorf("record project rollback in history: %w", abortErr))
 				}
-			} else if !rolledBack && undo != nil && entry.ID != 0 {
+			} else if !rolledBack && (undo != nil || managed != nil) && entry.ID != 0 {
 				if finishErr := journal.Finish(entry.ID, history.Interrupted); finishErr != nil {
-					err = errors.Join(err, fmt.Errorf("record interrupted undo in history: %w", finishErr))
+					err = errors.Join(err, fmt.Errorf("record interrupted project write in history: %w", finishErr))
 				}
 			}
 		} else if finishErr := journal.Finish(entry.ID, history.Committed); finishErr != nil {
@@ -119,14 +145,6 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		if journal != nil {
 			_ = journal.Close()
 		}
-
-		if unlockErr := root.Remove(lockName); unlockErr != nil {
-			if err == nil {
-				err = fmt.Errorf("changes applied, but could not remove project lock: %w", unlockErr)
-			} else {
-				err = errors.Join(err, fmt.Errorf("remove project lock: %w", unlockErr))
-			}
-		}
 	}()
 
 	if base != nil {
@@ -139,6 +157,11 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	}
 	if target.info != nil {
 		if err := checkUnchanged(root, target); err != nil {
+			return false, err
+		}
+	}
+	if managed != nil {
+		if err := managed.verify(); err != nil {
 			return false, err
 		}
 	}
@@ -176,6 +199,14 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 			companions = verified.companions
 			entry.Companions = latest.Companions
 		}
+	} else if managed != nil {
+		if len(files) != 0 {
+			entry.Companions = companionManifest(journal, base, files)
+			if entry.Companions == nil {
+				return false, errors.New("cannot verify generated companion files")
+			}
+			writtenManagedFiles = make(map[string]history.Companion, len(files))
+		}
 	} else if entry.Reversible && len(files) != 0 {
 		entry.Companions = companionManifest(journal, base, files)
 		entry.Reversible = entry.Companions != nil
@@ -185,7 +216,12 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 	}
 	entry.Before = journal.Fingerprint(target.name, target.data, target.info != nil)
 	entry.After = journal.Fingerprint(target.name, merged, !deleting)
-	if err := journal.Begin(&entry); err != nil {
+	if managed != nil {
+		err = journal.BeginManaged(&entry, managed.baseline, managed.ownership(journal))
+	} else {
+		err = journal.Begin(&entry)
+	}
+	if err != nil {
 		return false, fmt.Errorf("start project history record: %w", err)
 	}
 	bind := func(file *os.File) error {
@@ -230,6 +266,9 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		if err := writeNew(root, name, artifact.Data, mode, &created, prepare); err != nil {
 			return false, fmt.Errorf("write artifact %q: %w", artifact.Path, err)
 		}
+		if writtenManagedFiles != nil {
+			writtenManagedFiles[name] = entry.Companions.Files[i]
+		}
 	}
 
 	for _, record := range records {
@@ -238,7 +277,22 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		}
 	}
 
+	verifyManagedPublication := func() error {
+		if managed == nil {
+			return nil
+		}
+		if err := managed.verify(); err != nil {
+			return err
+		}
+		if _, err := readUndoCompanions(root, journal, entry); err != nil {
+			return errors.New("cannot verify the newly written companion files")
+		}
+		return nil
+	}
 	if target.info == nil {
+		if err := verifyManagedPublication(); err != nil {
+			return false, err
+		}
 		if err := writeNew(root, target.name, merged, mode, &created, bind); err != nil {
 			return false, fmt.Errorf("create Compose: %w", err)
 		}
@@ -254,6 +308,9 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		return false, fmt.Errorf("stage Compose: %w", err)
 	}
 
+	if err := verifyManagedPublication(); err != nil {
+		return false, err
+	}
 	if err := checkUnchanged(root, target); err != nil {
 		return false, err
 	}
@@ -261,6 +318,17 @@ func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged 
 		return false, fmt.Errorf("publish Compose: %w", err)
 	}
 	return true, nil
+}
+
+func verifyManagedCompanion(root *os.Root, journal *history.Journal, companion history.Companion, name string) error {
+	if !projectReference(root, companion.Path) {
+		return errors.New("a generated companion changed during rollback and was left in place")
+	}
+	file, err := readCompose(root, name)
+	if err != nil || file.info == nil || verifyUndoCompanion(root, journal, companion, file) != nil {
+		return errors.New("a generated companion changed during rollback and was left in place")
+	}
+	return nil
 }
 
 func checkUnchanged(root *os.Root, expected composeSnapshot) error {
