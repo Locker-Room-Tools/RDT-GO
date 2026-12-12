@@ -15,7 +15,9 @@ func TestParseBundleRejectsInvalidInput(t *testing.T) {
 		name, input, want string
 	}{
 		{"empty", "", "YAML mapping"},
-		{"version", "format_version: 2\npresets: [{id: redis}]", "format_version"},
+		{"version", "format_version: 3\npresets: [{id: redis}]", "format_version"},
+		{"version 1 name", prefix + "    name: named", "unknown preset key"},
+		{"version 1 references", prefix + "    references: {}", "unknown preset key"},
 		{"root key", prefix + "other: ignored", "unknown bundle key"},
 		{"item key", prefix + "    other: ignored", "unknown preset key"},
 		{"no presets", "format_version: 1\npresets: []", "non-empty list"},

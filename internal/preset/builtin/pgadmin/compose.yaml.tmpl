@@ -1,23 +1,24 @@
+{{- $resource := or .Instance "pgadmin" -}}
 services:
-  pgadmin:
+  {{ instanceService "pgadmin" }}:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:80" .Params.port | quote }}
     {{- end }}
     environment:
-      PGADMIN_DEFAULT_EMAIL: '${PGADMIN_EMAIL:?set PGADMIN_EMAIL}'
-      PGADMIN_DEFAULT_PASSWORD: '${PGADMIN_PASSWORD:?set PGADMIN_PASSWORD}'
+      PGADMIN_DEFAULT_EMAIL: '{{ requiredEnv "PGADMIN_EMAIL" }}'
+      PGADMIN_DEFAULT_PASSWORD: '{{ requiredEnv "PGADMIN_PASSWORD" }}'
     volumes:
-      - pgadmin-data:/var/lib/pgadmin
+      - {{ $resource }}-data:/var/lib/pgadmin
     {{- if .Params.db_host }}
     configs:
-      - source: pgadmin-servers
+      - source: {{ $resource }}-servers
         target: /pgadmin4/servers.json
 configs:
-  pgadmin-servers:
+  {{ $resource }}-servers:
     content: |
       {"Servers":{"1":{"Name":{{ hostname "db_host" | quote }},"Group":"Servers","Host":{{ hostname "db_host" | quote }},"Port":{{ .Params.db_port }},"MaintenanceDB":"postgres","Username":{{ .Params.db_user | quote }},"SSLMode":"prefer"}}}
 {{- end }}
 volumes:
-  pgadmin-data: {}
+  {{ $resource }}-data: {}
