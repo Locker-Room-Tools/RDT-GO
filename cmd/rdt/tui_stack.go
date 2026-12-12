@@ -58,6 +58,11 @@ func (s *tuiStack) show() {
 	list.AddItem("Preview stack", "", 0, s.preview)
 	list.AddItem("Save bundle YAML", "", 0, s.export)
 	list.AddItem("Compose files", "", 0, func() { s.ui.chooseComposeFiles(s.show) })
+	keys := "u/d Reorder   Del Remove"
+	if s.named {
+		list.AddItem("Show dependencies", "", 0, s.dependencies)
+		keys += "   g Dependencies"
+	}
 	list.SetCurrentItem(min(s.cursor, list.GetItemCount()-1))
 	list.SetChangedFunc(func(index int, _, _ string, _ rune) { s.cursor = index })
 	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
@@ -76,6 +81,10 @@ func (s *tuiStack) show() {
 				s.move(-1)
 			case 'd':
 				s.move(1)
+			case 'g':
+				if s.named {
+					s.dependencies()
+				}
 			case 'p':
 				s.preview()
 			case 'w':
@@ -89,7 +98,7 @@ func (s *tuiStack) show() {
 		}
 		return event
 	})
-	s.ui.show("Stack builder · "+version, "u/d Reorder   Del Remove\nEnter Select   Esc Back", list, list, s.back)
+	s.ui.show("Stack builder · "+version, keys+"\nEnter Select   Esc Back", list, list, s.back)
 }
 
 func (s *tuiStack) move(delta int) {
@@ -230,4 +239,57 @@ func (s *tuiStack) apply(paths add.ComposeFiles) {
 func (s *tuiStack) message(title, text string, back func()) {
 	view := tview.NewTextView().SetText(text)
 	s.ui.showWithTarget(title, "↑/↓ Scroll   Esc Stack", view, view, back)
+}
+
+// Show draft references even when the bundle is incomplete and cannot be rendered.
+func (s *tuiStack) dependencies() {
+	if len(s.requests) == 0 {
+		s.ui.status.SetText("Add a named preset to inspect dependencies.")
+		return
+	}
+	ids := make(map[string]string, len(s.requests))
+	for _, request := range s.requests {
+		ids[request.Name] = request.ID
+	}
+	list := tview.NewList()
+	problems := 0
+	for i, request := range s.requests {
+		edge, valid := stackReference(request, ids)
+		label := request.Name + " (" + request.ID + ")"
+		if !valid {
+			label = "! " + label
+			problems++
+		}
+		list.AddItem(label, edge, 0, func() {
+			s.cursor = i
+			s.edit(i, request)
+		})
+	}
+	if s.cursor < len(s.requests) {
+		list.SetCurrentItem(s.cursor)
+	}
+	s.ui.show("Stack · Dependencies", "Enter Edit preset   Esc Stack", list, list, s.show)
+	s.ui.status.SetText(fmt.Sprintf("%d instances · %d unresolved references", len(s.requests), problems))
+}
+
+func stackReference(request add.PresetRequest, ids map[string]string) (string, bool) {
+	key, providers, required := add.BundleInstanceReference(request.ID)
+	if key == "" {
+		return "No outgoing references", true
+	}
+	target := request.References[key]
+	expected := strings.Join(providers, " or ")
+	edge := key + " → " + target
+	switch {
+	case target == "" && !required:
+		return key + " (optional, unlinked)", true
+	case target == "":
+		return edge + "required: " + expected, false
+	case ids[target] == "":
+		return edge + " (missing)", false
+	case !slices.Contains(providers, ids[target]):
+		return edge + " (expected " + expected + ")", false
+	default:
+		return edge + " (" + ids[target] + ")", true
+	}
 }

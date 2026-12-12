@@ -342,3 +342,53 @@ func TestStackForwardReference(t *testing.T) {
 	ui.press(tcell.KeyEscape, tcell.KeyEscape)
 	ui.waitForExit()
 }
+
+func TestStackDependencyNavigation(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ui := startTUITest(t)
+	ui.waitFor("Presets · Built-in")
+	ui.typeText("sng")
+	ui.waitFor("Add a named preset")
+	chooseStackPreset(ui, "postgres")
+	saveStackEntry(ui, "1. postgres (postgres)")
+	chooseStackPreset(ui, "grafana")
+	saveStackEntry(ui, "2. grafana (grafana)")
+	ui.typeText("g")
+	if frame := ui.waitFor("prometheus_url → required: prometheus"); !strings.Contains(frame, "! grafana") ||
+		!strings.Contains(frame, "1 unresolved") || !strings.Contains(frame, "No outgoing references") {
+		t.Fatalf("incomplete draft: %s", frame)
+	}
+	ui.press(tcell.KeyEnter)
+	ui.waitFor("Stack · grafana parameters")
+	ui.press(tcell.KeyTab)
+	ui.typeText("postgres")
+	saveStackEntry(ui, "2. grafana (grafana)")
+	ui.typeText("g")
+	ui.waitFor("postgres (expected prometheus)")
+	ui.press(tcell.KeyEscape)
+	ui.waitFor("Stack builder · v2")
+	chooseStackPreset(ui, "prometheus")
+	saveStackEntry(ui, "3. prometheus (prometheus)")
+	ui.typeText("g")
+	ui.waitFor("Stack · Dependencies")
+	ui.press(tcell.KeyUp, tcell.KeyEnter)
+	ui.waitFor("Stack · grafana parameters")
+	ui.press(tcell.KeyF3)
+	ui.waitFor("Selected prometheus")
+	saveStackEntry(ui, "2. grafana (grafana)")
+	ui.typeText("g")
+	if frame := ui.waitFor("prometheus_url → prometheus (prometheus)"); !strings.Contains(frame, "0 unresolved") {
+		t.Fatal("expected a resolved reference")
+	}
+	ui.press(tcell.KeyEscape, tcell.KeyDown, tcell.KeyDelete)
+	ui.typeText("g")
+	ui.waitFor("prometheus_url → prometheus (missing)")
+	ui.press(tcell.KeyEscape)
+	chooseStackPreset(ui, "pgadmin")
+	saveStackEntry(ui, "3. pgadmin (pgadmin)")
+	ui.typeText("g")
+	ui.waitFor("db_host (optional, unlinked)")
+	ui.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)
+	ui.waitForExit()
+	checkNoTUIFiles(t)
+}
