@@ -9,10 +9,17 @@ import (
 )
 
 func (j *Journal) Lock(try bool) (bool, error) {
+	return j.lock(try, true)
+}
+
+func (j *Journal) lock(try, exclusive bool) (bool, error) {
 	if j.keyFile == nil {
 		return false, nil
 	}
-	flags := uint32(windows.LOCKFILE_EXCLUSIVE_LOCK)
+	var flags uint32
+	if exclusive {
+		flags = windows.LOCKFILE_EXCLUSIVE_LOCK
+	}
 	if try {
 		flags |= windows.LOCKFILE_FAIL_IMMEDIATELY
 	}

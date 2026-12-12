@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"rdt/internal/add"
 )
 
 func TestAddBundleJSON(t *testing.T) {
@@ -64,4 +68,76 @@ func TestAddBundleAutoPortRespectsParameters(t *testing.T) {
 		t.Fatalf("bundle port should remain explicit, got %v\n%s", err, &out)
 	}
 	checkTUIFile(t, "compose.yaml", compose)
+}
+
+func TestBundleValidateOffline(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const existing = "invalid Compose input"
+	writeTUIFile(t, "compose.yaml", existing)
+	writeTUIFile(t, "grafana", "existing path that would block the generated artifact")
+	writeTUIFile(t, "bundle.yaml", `format_version: 1
+presets:
+  - id: prometheus
+    params: {publish: false}
+  - id: grafana
+    params: {prometheus_url: 'http://prometheus:9090'}
+`)
+	args := []string{"bundle", "validate", "bundle.yaml"}
+	response, err := callJSON(t, args...)
+	result := decodeResult[bundleValidationResult](t, response, err)
+	if !result.Valid || result.PresetCount != 2 {
+		t.Fatalf("unexpected validation result: %s", response.Result)
+	}
+	var text bytes.Buffer
+	if err := run(args, nil, &text); err != nil || text.String() != "Bundle is valid.\n" {
+		t.Fatalf("unexpected text validation result: %q, %v", &text, err)
+	}
+
+	writeTUIFile(t, "bundle.yaml", "format_version: 1\npresets: [{id: redis}, {id: postgres, params: {port: '5432'}}]")
+	response, err = callJSON(t, args...)
+	if err == nil || response.Error == nil || response.Error.Code != add.PresetFailure ||
+		!strings.Contains(response.Error.Message, "must be an integer") {
+		t.Fatalf("expected a typed error for the later preset: %+v, %v", response.Error, err)
+	}
+	checkTUIFile(t, "compose.yaml", existing)
+	checkTUIFile(t, "grafana", "existing path that would block the generated artifact")
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if !slices.Equal(names, []string{"bundle.yaml", "compose.yaml", "grafana"}) {
+		t.Fatalf("unexpected project contents: %v", names)
+	}
+}
+
+func TestBundleValidateRedactsSecret(t *testing.T) {
+	catalog := t.TempDir()
+	writeJSONFixture(t, filepath.Join(catalog, "private", "preset.yaml"), `format_version: 1
+id: private
+compose: compose.tmpl
+parameters:
+  token: {type: string, required: true, secret: true}
+`)
+	writeJSONFixture(t, filepath.Join(catalog, "private", "compose.tmpl"), `services:
+  private: {image: alpine}
+{{ quote .Params.token }}: {}
+`)
+	const secret = "bundle-private-marker"
+	bundle := filepath.Join(t.TempDir(), "bundle.yaml")
+	writeJSONFixture(t, bundle, "format_version: 1\npresets: [{id: private, params: {token: "+secret+"}}]")
+	args := []string{"bundle", "validate", bundle, "--preset-dir", catalog}
+	response, err := callJSON(t, args...)
+	if err == nil || response.Error == nil || response.Error.Code != add.PresetFailure ||
+		!strings.Contains(response.Error.Message, "secret-bearing preset") ||
+		strings.Contains(response.Error.Message, secret) {
+		t.Fatalf("expected a redacted error: %+v, %v", response.Error, err)
+	}
+	var text bytes.Buffer
+	if err := run(args, nil, &text); err == nil || strings.Contains(err.Error(), secret) || text.Len() != 0 {
+		t.Fatalf("expected a redacted text error: %v, %q", err, &text)
+	}
 }

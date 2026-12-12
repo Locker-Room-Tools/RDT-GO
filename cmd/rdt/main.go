@@ -21,20 +21,25 @@ const usage = `Usage:
                    [--depends-on <service>[=<condition>]]...
   rdt add <preset> <preset>... [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
   rdt add --bundle <file> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
+  rdt bundle validate <file> [--preset-dir <dir>]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
   rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
   rdt history [-f <compose-file>]
+  rdt history show <id> [-f <compose-file>]
   rdt undo [-f <compose-file>] [--dry-run]
+  rdt doctor [-f <compose-file>]
   rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
+  rdt preset init <id> --preset-dir <dir>
   rdt compose lint -f <compose-file> [-f <override-file>]...
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose cleanup-preview -f <compose-file> [-f <override-file>]...
   rdt compose env -f <compose-file> [-f <override-file>]... [--write-example | --generate <variable> ...]
+  rdt compose graph -f <compose-file> [-f <override-file>] [--format <text|mermaid>]
   rdt compose image-updates -f <compose-file>
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
   rdt update [--check | --yes]
@@ -85,7 +90,7 @@ func run(args []string, input io.Reader, out io.Writer) error {
 	}
 	if err != nil {
 		switch result.(type) {
-		case composeDiagnostics, composeLintResult:
+		case composeDiagnostics, composeLintResult, doctorResult:
 			return errors.Join(err, result.writeText(out))
 		}
 		return err
@@ -96,6 +101,10 @@ func run(args []string, input io.Reader, out io.Writer) error {
 func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (commandResult, error) {
 	if len(args) == 1 && args[0] == "--version" {
 		return versionResult{Version: version.Value}, nil
+	}
+
+	if len(args) > 0 && args[0] == "bundle" {
+		return runBundleCommand(args[1:])
 	}
 
 	if len(args) > 0 && args[0] == "compose" {
@@ -112,6 +121,9 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	if len(args) > 0 && args[0] == "undo" {
 		return runUndo(args[1:])
 	}
+	if len(args) > 0 && args[0] == "doctor" {
+		return runDoctor(args[1:])
+	}
 
 	if len(args) > 0 && args[0] == "uninstall" {
 		return runUninstall(args[1:])
@@ -125,6 +137,8 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		switch args[1] {
 		case "list", "show":
 			return runPresetDiscovery(args[1:])
+		case "init":
+			return runPresetInit(args[2:])
 		}
 	}
 

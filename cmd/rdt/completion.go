@@ -71,18 +71,23 @@ const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --dry-run --
 var completionContexts = map[string]completionContext{
 	"add":                     {"<preset>", batchCompletionFlags + " --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},
 	"add batch":               {"", batchCompletionFlags},
+	"bundle validate":         {"<file>", "--preset-dir="},
 	"wizard":                  {"<preset>", "--preset-dir= -f= --base="},
 	"remove":                  {"<service>", "-f= --base= --dry-run"},
 	"history":                 {"", "-f="},
+	"history show":            {"<id>", "-f="},
 	"undo":                    {"", "-f= --dry-run"},
+	"doctor":                  {"", "-f="},
 	"uninstall":               {"rdt rdt-mcp rdt-grpc all", "--bin-dir="},
 	"preset list":             {"", "--details --preset-dir="},
 	"preset show":             {"<preset>", "--preset-dir="},
 	"preset validate":         {"<preset>", "--preset-dir= --set= --params-stdin"},
+	"preset init":             {"<id>", "--preset-dir="},
 	"compose check":           {"", "-f= --env-file="},
 	"compose diagnose":        {"", "-f= --env-file="},
 	"compose cleanup-preview": {"", "-f="},
 	"compose env":             {"", "-f= --write-example --generate="},
+	"compose graph":           {"", "-f= --format="},
 	"compose override":        {"<service>", "--base= -f= --image= --clear-ports --replace --dry-run"},
 	"update":                  {"", "--check --yes"},
 	"completion":              {completionShells, ""},
@@ -114,7 +119,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 		before = before[1:]
 	}
 	if len(before) == 0 {
-		commands := "add remove history undo uninstall preset compose update --version --help -h"
+		commands := "add bundle remove history undo doctor uninstall preset compose update --version --help -h"
 		if !jsonMode {
 			commands += " wizard completion --json"
 		}
@@ -123,6 +128,13 @@ func completionCandidates(before, after []string, prefix string) []string {
 
 	command, args := before[0], before[1:]
 	switch command {
+	case "history":
+		if len(args) == 0 {
+			return strings.Fields("show -f --help -h")
+		}
+		if args[0] == "show" {
+			command, args = "history show", args[1:]
+		}
 	case "add":
 		if len(args) != 0 {
 			name, path, inline := strings.Cut(args[0], "=")
@@ -145,10 +157,13 @@ func completionCandidates(before, after []string, prefix string) []string {
 				}
 			}
 		}
-	case "preset", "compose":
+	case "bundle", "preset", "compose":
 		if len(args) == 0 {
+			if command == "bundle" {
+				return strings.Fields("validate --help -h")
+			}
 			if command == "preset" {
-				return strings.Fields("list show validate --help -h")
+				return strings.Fields("list show validate init --help -h")
 			}
 			return append(composeSubcommands(usage), "--help", "-h")
 		}
@@ -175,7 +190,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 					ids, _ := preset.List(dir)
 					choices = append(choices, ids...)
 				}
-			case "<service>":
+			case "<file>", "<service>", "<id>":
 			default:
 				choices = append(choices, strings.Fields(context.positional)...)
 			}

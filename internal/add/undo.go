@@ -43,11 +43,14 @@ func Undo(path string, dryRun bool) (UndoResult, error) {
 	if plan.restored == nil {
 		result.Files[0].Action = "remove"
 	}
+	for _, companion := range plan.companions {
+		result.Files = append(result.Files, FileChange{Path: companion.metadata.Path, Action: "remove"})
+	}
 	if dryRun {
 		result.Status, result.Diff = Planned, plan.diff()
 		return result, nil
 	}
-	applied, err := apply(root, plan.target, nil, plan.restored, nil, false, historyEntry(history.Undo, plan.target, 1, nil), plan.id)
+	applied, err := apply(root, plan.target, nil, plan.restored, nil, false, historyEntry(history.Undo, plan.target, len(result.Files), nil), plan.id)
 	if applied {
 		result.Status = Applied
 	}
@@ -58,16 +61,15 @@ func Undo(path string, dryRun bool) (UndoResult, error) {
 }
 
 type undoPlan struct {
-	id       int64
-	target   composeSnapshot
-	restored []byte // nil means the original operation created the file.
-	edits    []composeEdit
+	id         int64
+	target     composeSnapshot
+	restored   []byte // nil means the original operation created the file.
+	edits      []composeEdit
+	companions []undoCompanion
 }
 
 func planUndo(root *os.Root, requested string) (undoPlan, error) {
-	if _, err := root.Lstat(lockName); err == nil {
-		return undoPlan{}, errors.New("the Compose project has an active or interrupted write")
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := checkUndoLock(root); err != nil {
 		return undoPlan{}, err
 	}
 	journal, err := history.Open(root, false)
@@ -79,6 +81,22 @@ func planUndo(root *os.Root, requested string) (undoPlan, error) {
 	if err != nil {
 		return undoPlan{}, err
 	}
+	return planUndoEntry(root, journal, entry)
+}
+
+func checkUndoLock(root *os.Root) error {
+	if _, err := root.Lstat(lockName); err == nil {
+		if info, err := root.Lstat(undoCompanionDir); err == nil && info.IsDir() {
+			return fmt.Errorf("the Compose project has an active or interrupted write. Check for a running RDT writer and preserve staged companions at %q for recovery", filepath.Join(root.Name(), undoCompanionDir))
+		}
+		return errors.New("the Compose project has an active or interrupted write. Wait for active writes to finish or follow the project lock recovery instructions")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func planUndoEntry(root *os.Root, journal *history.Journal, entry history.Entry) (undoPlan, error) {
 	if err := checkArtifacts(root, entry.Target, nil); err != nil {
 		return undoPlan{}, err
 	}
@@ -87,18 +105,18 @@ func planUndo(root *os.Root, requested string) (undoPlan, error) {
 		return undoPlan{}, err
 	}
 	if target.info == nil {
-		return undoPlan{}, errors.New("the Compose file from the history entry is missing")
+		return undoPlan{}, fmt.Errorf("the recorded Compose file %q is missing. Check the project files", entry.Target)
 	}
 	matches, err := publicationMatches(root, journal, entry, target, true)
 	if err != nil {
 		return undoPlan{}, err
 	}
 	if !matches {
-		return undoPlan{}, errors.New("the Compose file or its identity changed after the recorded operation")
+		return undoPlan{}, fmt.Errorf("the recorded Compose file %q changed, was replaced, or has additional hard links. Review it before making manual edits", entry.Target)
 	}
 	plan := undoPlan{id: entry.ID, target: target}
 	if len(entry.Before) == 0 && len(entry.Inverse) == 0 {
-		return plan, nil
+		return plan.checkCompanions(root, journal, entry)
 	}
 	if len(entry.Inverse) == 0 {
 		return undoPlan{}, errors.New("the history entry has no inverse edits")
@@ -117,7 +135,22 @@ func planUndo(root *os.Root, requested string) (undoPlan, error) {
 	if !hmac.Equal(journal.Fingerprint(target.name, plan.restored, true), entry.Before) {
 		return undoPlan{}, errors.New("the inverse does not match the previous Compose file")
 	}
-	return plan, nil
+	return plan.checkCompanions(root, journal, entry)
+}
+
+func (p undoPlan) checkCompanions(root *os.Root, j *history.Journal, entry history.Entry) (undoPlan, error) {
+	if entry.Companions == nil {
+		return p, nil
+	}
+	companions, err := readUndoCompanions(root, j, entry)
+	if err != nil {
+		return undoPlan{}, err
+	}
+	if err := checkCompanionReferences(root, entry.Target, entry.Companions.Base, p.restored, companions); err != nil {
+		return undoPlan{}, err
+	}
+	p.companions = companions
+	return p, nil
 }
 
 func reversibleEntry(journal *history.Journal, requested string) (history.Entry, error) {
@@ -126,32 +159,57 @@ func reversibleEntry(journal *history.Journal, requested string) (history.Entry,
 		return history.Entry{}, err
 	}
 	if len(entries) == 0 {
-		return history.Entry{}, errors.New("the project has no recorded operations")
+		return history.Entry{}, errors.New("the project has no recorded operations. Use rdt history -f <file> to check another project")
 	}
 	latest := entries[0]
-	if latest.Status != history.Committed {
-		return history.Entry{}, fmt.Errorf("history entry %d is %s", latest.ID, latest.Status)
-	}
-	if !latest.Reversible || latest.FileCount != 1 || (latest.Operation != history.Add && latest.Operation != history.Batch) {
-		return history.Entry{}, fmt.Errorf("history entry %d (%s) cannot be undone", latest.ID, latest.Operation)
+	if err := checkUndoEntry(latest); err != nil {
+		return history.Entry{}, err
 	}
 	if requested != "" && requested != latest.Target {
-		return history.Entry{}, fmt.Errorf("history entry %d targets %q", latest.ID, latest.Target)
+		return history.Entry{}, fmt.Errorf("history entry %d targets %q. Rerun undo with that file", latest.ID, latest.Target)
 	}
 	return latest, nil
+}
+
+func checkUndoEntry(entry history.Entry) error {
+	switch {
+	case entry.Status == history.Pending:
+		return fmt.Errorf("history entry %d is pending. Wait for active writes to finish and run rdt history to check again", entry.ID)
+	case entry.Status == history.Interrupted:
+		if entry.Operation == history.Undo && entry.Companions != nil {
+			return fmt.Errorf("history entry %d is an interrupted companion undo. Inspect the project files and any copies under %q before manual recovery", entry.ID, undoCompanionDir)
+		}
+		return fmt.Errorf("history entry %d is interrupted. Inspect the project files and follow the recovery instructions", entry.ID)
+	case entry.Status != history.Committed:
+		return fmt.Errorf("history entry %d is %s", entry.ID, entry.Status)
+	case entry.Operation != history.Add && entry.Operation != history.Batch:
+		return fmt.Errorf("history entry %d (%s) cannot be undone. Undo supports add and add batch", entry.ID, entry.Operation)
+	case entry.FileCount != 1 && (entry.Companions == nil || len(entry.Companions.Files) != entry.FileCount-1):
+		return fmt.Errorf("history entry %d (%s) cannot be undone. No complete companion ownership record was saved", entry.ID, entry.Operation)
+	case !entry.Reversible:
+		return fmt.Errorf("history entry %d (%s) cannot be undone. No inverse was recorded", entry.ID, entry.Operation)
+	}
+	return nil
 }
 
 func (p undoPlan) diff() string {
 	var out bytes.Buffer
 	if p.restored == nil {
-		fmt.Fprintf(&out, "--- %s\n+++ /dev/null\n", diffPath("a/"+p.target.name))
-		lines := diffLines(p.target.data)
-		fmt.Fprintf(&out, "@@ -1,%d +0,0 @@\n", len(lines))
-		printLines(&out, '-', lines, true)
+		writeUndoDelete(&out, p.target.name, p.target.data)
 	} else {
 		writeDiff(&out, p.target.name, p.target.data, p.edits, true, true)
 	}
+	for _, companion := range p.companions {
+		writeUndoDelete(&out, companion.metadata.Path, companion.file.data)
+	}
 	return out.String()
+}
+
+func writeUndoDelete(out *bytes.Buffer, name string, data []byte) {
+	fmt.Fprintf(out, "--- %s\n+++ /dev/null\n", diffPath("a/"+name))
+	lines := diffLines(data)
+	fmt.Fprintf(out, "@@ -1,%d +0,0 @@\n", len(lines))
+	printLines(out, '-', lines, true)
 }
 
 func publishUndo(root *os.Root, target composeSnapshot, restored []byte, journal *history.Journal, latest history.Entry, bind func(*os.File) error, created *[]string) (applied, kept bool, err error) {
@@ -237,14 +295,18 @@ func publishUndo(root *os.Root, target composeSnapshot, restored []byte, journal
 }
 
 func restoreUndoFile(root *os.Root, target string) error {
-	info, err := root.Lstat(undoStagingPath)
+	return restoreMovedFile(root, undoStagingPath, target)
+}
+
+func restoreMovedFile(root *os.Root, source, target string) error {
+	info, err := root.Lstat(source)
 	if err != nil {
 		return err
 	}
 	if !info.Mode().IsRegular() {
 		return errNonRegularCompose
 	}
-	if err := root.Link(undoStagingPath, target); err != nil {
+	if err := root.Link(source, target); err != nil {
 		return err
 	}
 	published, err := root.Lstat(target)
@@ -254,5 +316,5 @@ func restoreUndoFile(root *os.Root, target string) error {
 	if !os.SameFile(info, published) {
 		return errors.New("the restored path changed during rollback")
 	}
-	return root.Remove(undoStagingPath)
+	return root.Remove(source)
 }
