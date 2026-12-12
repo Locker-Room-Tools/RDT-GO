@@ -109,6 +109,9 @@ func (s *tuiStack) edit(index int, request add.PresetRequest) {
 		}
 	}
 	s.ui.show("Stack · "+request.ID+" parameters", keys+"\nF4 Save   Esc Cancel", form, form, back)
+	if s.profile != "" {
+		s.ui.status.SetText("Editing base settings. Profile " + s.profile + " applies during preview.")
+	}
 	if len(choices) > 0 {
 		s.ui.status.SetText("Compatible instances: " + strings.Join(choices, ", "))
 	} else if referenceField != nil {
@@ -153,6 +156,12 @@ func (s *tuiStack) saveEntry(index int, updated add.PresetRequest) {
 	s.requests[index] = updated
 	if oldName == "" || oldName == updated.Name {
 		return
+	}
+	for _, targets := range s.profiles {
+		if values, ok := targets[oldName]; ok {
+			targets[updated.Name] = values
+			delete(targets, oldName)
+		}
 	}
 	for _, entry := range s.requests {
 		for parameter, target := range entry.References {

@@ -16,6 +16,8 @@ import (
 
 type tuiStackDraft struct {
 	requests []add.PresetRequest
+	profiles add.BundleProfiles
+	profile  string
 	named    bool
 	cursor   int
 }
@@ -58,7 +60,17 @@ func (s *tuiStack) show() {
 	list.AddItem("Preview stack", "", 0, s.preview)
 	list.AddItem("Save bundle YAML", "", 0, s.export)
 	list.AddItem("Compose files", "", 0, func() { s.ui.chooseComposeFiles(s.show) })
-	keys := "u/d Reorder   Del Remove"
+	list.AddItem("Open bundle YAML", "", 0, s.openBundle)
+	keys := "o Open   u/d Reorder   Del Remove"
+	if len(s.profiles) > 0 {
+		label := "Base settings"
+		if s.profile != "" {
+			label = s.profile
+		}
+		list.AddItem("Preview profile: "+label, "", 0, s.chooseProfile)
+		keys += "   P Profile"
+		version += " · " + label
+	}
 	if s.named {
 		list.AddItem("Show dependencies", "", 0, s.dependencies)
 		keys += "   g Dependencies"
@@ -68,13 +80,23 @@ func (s *tuiStack) show() {
 	list.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if event.Key() == tcell.KeyDelete || event.Key() == tcell.KeyBackspace2 {
 			if s.cursor < len(s.requests) {
+				for _, targets := range s.profiles {
+					delete(targets, s.requests[s.cursor].Name)
+				}
 				s.requests = slices.Delete(s.requests, s.cursor, s.cursor+1)
+				if len(s.requests) == 0 {
+					s.profiles, s.profile = nil, ""
+				}
 				s.show()
 			}
 			return nil
 		}
 		if event.Key() == tcell.KeyRune {
 			switch event.Rune() {
+			case 'o':
+				s.openBundle()
+			case 'P':
+				s.chooseProfile()
 			case 'a':
 				s.pick()
 			case 'u':
@@ -196,7 +218,10 @@ func (s *tuiStack) preview() {
 		return
 	}
 	paths := s.ui.paths
-	requests, err := resolveCatalogRequests(s.dir, s.requests)
+	requests, err := s.profiles.Select(s.requests, s.profile)
+	if err == nil {
+		requests, err = resolveCatalogRequests(s.dir, requests)
+	}
 	if err != nil {
 		s.message("Stack · Preview failed", err.Error(), s.show)
 		return
@@ -208,7 +233,11 @@ func (s *tuiStack) preview() {
 		s.message("Stack · Preview failed", err.Error(), s.show)
 		return
 	}
-	s.ui.showChangePreview("Stack · Preview", plan, "Stack", func() { s.apply(paths) }, s.show)
+	title := "Stack · Preview"
+	if s.profile != "" {
+		title += " · " + s.profile
+	}
+	s.ui.showChangePreview(title, plan, "Stack", func() { s.apply(paths) }, s.show)
 }
 
 func (s *tuiStack) apply(paths add.ComposeFiles) {
