@@ -127,3 +127,50 @@ func TestManagedBundleDigestWorkflow(t *testing.T) {
 		t.Fatalf("manual edit: %s %v", result.Result, err)
 	}
 }
+
+func TestManagedSQLProfile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("RDT_SALES_DB_MYSQL_ROOT_PASSWORD", "private-value")
+	writeTUIFile(t, "stack.yaml", `format_version: 2
+presets:
+  - {id: phpmyadmin, name: sales-ui, references: {db_host: sales-db}}
+  - {id: mysql, name: sales-db}
+  - {id: mysql, name: users-db}
+  - {id: mariadb, name: reports-db}
+profiles:
+  local:
+    sales-db: {publish: true, port: 13306}
+`)
+	apply := []string{"bundle", "apply", "stack.yaml", "--profile", "local"}
+	plan := []string{"bundle", "plan", "stack.yaml", "--profile", "local"}
+	if _, err := callJSON(t, plan...); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("compose.yaml"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("preview created output: %v", err)
+	}
+	if _, err := callJSON(t, apply...); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"sales-db-data:/var/lib/mysql", "reports-db-data:/var/lib/mysql", "users-db-data:/var/lib/mysql", "RDT_SALES_DB_MYSQL_ROOT_PASSWORD", "RDT_USERS_DB_MYSQL_ROOT_PASSWORD", "RDT_REPORTS_DB_MARIADB_ROOT_PASSWORD", "127.0.0.1:13306:3306", `PMA_HOST: "sales-db"`, `PMA_PORT: "3306"`, "condition: service_healthy"} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, bad := range []string{"private-value", "sales-ui-data", "PMA_PASSWORD", "PMA_USER"} {
+		if bytes.Contains(data, []byte(bad)) {
+			t.Errorf("unexpected %q", bad)
+		}
+	}
+	if _, err := callJSON(t, append(plan, "--check")...); err != nil {
+		t.Fatal(err)
+	}
+	if response, err := callJSON(t, apply...); err != nil || !bytes.Contains(response.Result, []byte(`"status":"unchanged"`)) {
+		t.Fatalf("replay: %s %v", response.Result, err)
+	}
+	checkTUIFile(t, "compose.yaml", string(data))
+}

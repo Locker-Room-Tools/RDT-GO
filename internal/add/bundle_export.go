@@ -34,7 +34,7 @@ func ExportBundle(path string) ([]PresetRequest, error) {
 	// Only expose presets with a single service, one optional publication
 	// and no generated companion files. Match the catalog's own default image.
 	images := make(map[string]string)
-	for _, id := range []string{"postgres", "pgadmin", "redis", "mysql", "mariadb", "mongodb"} {
+	for _, id := range []string{"postgres", "pgadmin", "redis", "valkey", "mysql", "mariadb", "phpmyadmin", "mongodb", "mongo-express"} {
 		image := preset.DescribeMetadata(id, "").Image
 		if _, exists := images[image]; exists {
 			images[image] = ""
@@ -134,11 +134,12 @@ func exportService(name string, service *yaml.Node, images map[string]string) (P
 		params["port"] = port
 	}
 	if len(fields.Depends) > 0 {
-		if id != "pgadmin" || len(fields.Depends) != 1 {
+		parameter, _, _ := BundleInstanceReference(id)
+		if parameter != "db_host" || len(fields.Depends) != 1 {
 			return PresetRequest{}, errors.New("unsupported or ambiguous service dependency")
 		}
 		for target := range fields.Depends {
-			request.References = map[string]string{"db_host": target}
+			request.References = map[string]string{parameter: target}
 		}
 	}
 	return request, nil

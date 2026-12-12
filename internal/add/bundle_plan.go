@@ -267,7 +267,7 @@ func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir strin
 			return nil, fmt.Errorf("invalid Compose resources in bundle preset %d", index+1)
 		}
 		if instances != nil {
-			if err := instances.record(request.Name, binding.dependency, incoming); err != nil {
+			if err := instances.record(request, binding.dependency, incoming); err != nil {
 				return nil, fmt.Errorf("invalid named instance in bundle preset %d", index+1)
 			}
 		}

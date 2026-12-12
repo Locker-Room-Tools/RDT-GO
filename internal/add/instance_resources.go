@@ -17,7 +17,8 @@ type instanceResources struct {
 	volumeKeys        []string
 }
 
-func (r *instanceResources) record(name, dependency string, fragment *yaml.Node) error {
+func (r *instanceResources) record(request PresetRequest, dependency string, fragment *yaml.Node) error {
+	name := request.Name
 	services, err := lookup(fragment, "services")
 	if err != nil || services == nil {
 		return errors.New("named preset requires a service section")
@@ -32,14 +33,21 @@ func (r *instanceResources) record(name, dependency string, fragment *yaml.Node)
 		}
 	}
 
-	// Supported templates use one project-scoped volume, with no explicit engine name.
-	volume := name + "-data"
 	volumes, err := lookup(fragment, "volumes")
-	if err != nil || volumes == nil || len(volumes.Content) != 2 || volumes.Content[0].Value != volume ||
-		volumes.Content[1].Kind != yaml.MappingNode || len(volumes.Content[1].Content) != 0 {
-		return errors.New("named preset requires a single instance-scoped data volume")
+	if request.ID == "phpmyadmin" {
+		// phpMyAdmin is stateless and must not claim a data volume.
+		mounts, mountErr := lookup(service, "volumes")
+		if err != nil || volumes != nil || mountErr != nil || mounts != nil {
+			return errors.New("named phpMyAdmin must not declare storage")
+		}
+	} else {
+		volume := name + "-data"
+		if err != nil || volumes == nil || len(volumes.Content) != 2 || volumes.Content[0].Value != volume ||
+			volumes.Content[1].Kind != yaml.MappingNode || len(volumes.Content[1].Content) != 0 {
+			return errors.New("named preset requires a single instance-scoped data volume")
+		}
+		r.volumeKeys = append(r.volumeKeys, volume)
 	}
-	r.volumeKeys = append(r.volumeKeys, volume)
 
 	environment, err := lookup(service, "environment")
 	if err != nil {

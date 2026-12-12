@@ -2,6 +2,7 @@ package add
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,13 @@ func TestExportBundleRoundTrip(t *testing.T) {
 	}{
 		{"v1", []PresetRequest{{ID: "redis", Overrides: map[string]any{"publish": true, "port": int64(16379)}}, {ID: "postgres"}, {ID: "mysql"}, {ID: "mariadb"}, {ID: "mongodb"}, {ID: "pgadmin"}}},
 		{"v2", []PresetRequest{{ID: "postgres", Name: "orders-db", Overrides: map[string]any{"port": int64(15432)}}, {ID: "postgres", Name: "reports-db", Overrides: map[string]any{"publish": false}}, {ID: "pgadmin", Name: "reports-ui", References: map[string]string{"db_host": "reports-db"}}}},
+		{"extra defaults", []PresetRequest{{ID: "phpmyadmin"}, {ID: "mysql"}, {ID: "mongo-express"}, {ID: "valkey", Overrides: map[string]any{"port": int64(16380), "publish": true}}}},
+		{"SQL references", []PresetRequest{
+			{ID: "phpmyadmin", Name: "admin", References: map[string]string{"db_host": "reports"}},
+			{ID: "mysql", Name: "orders"},
+			{ID: "mariadb", Name: "reports"},
+			{ID: "phpmyadmin", Name: "orders-admin", References: map[string]string{"db_host": "orders"}, Overrides: map[string]any{"publish": false}},
+		}},
 		{"same-name", []PresetRequest{{ID: "postgres", Name: "postgres"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -39,7 +47,7 @@ func TestExportBundleRoundTrip(t *testing.T) {
 				t.Fatal(requests)
 			}
 			for i, request := range requests {
-				if request.ID != tc.input[i].ID || request.Name != tc.input[i].Name {
+				if request.ID != tc.input[i].ID || request.Name != tc.input[i].Name || !maps.Equal(request.References, tc.input[i].References) {
 					t.Fatalf("identity changed at %d: %+v", i, request)
 				}
 			}
@@ -119,5 +127,33 @@ func TestExportBundleRejectsSymlink(t *testing.T) {
 	}
 	if _, err := ExportBundle(link); err == nil {
 		t.Fatal("followed a symlink")
+	}
+}
+
+func TestExportRejectsEditedSQLReferences(t *testing.T) {
+	requests := []PresetRequest{
+		{ID: "mysql", Name: "orders"},
+		{ID: "mariadb", Name: "reports"},
+		{ID: "phpmyadmin", Name: "ui", References: map[string]string{"db_host": "reports"}},
+	}
+	path := filepath.Join(t.TempDir(), "compose.yaml")
+	if _, err := RunBundle(ComposeFiles{Output: path, NoHistory: true}, "", requests, false); err != nil {
+		t.Fatal(err)
+	}
+	original := readFixture(t, path)
+	for _, edit := range [][2]string{
+		{`PMA_HOST: "reports"`, `PMA_HOST: "orders"`},
+		{`PMA_PORT: "3306"`, `PMA_PORT: "13306"`},
+		{"service_healthy", "service_started"},
+		{"${RDT_REPORTS_MARIADB_PASSWORD:?set RDT_REPORTS_MARIADB_PASSWORD}", "private-value"},
+	} {
+		changed := strings.Replace(original, edit[0], edit[1], 1)
+		if changed == original {
+			t.Fatalf("missing fixture field %q", edit[0])
+		}
+		writeFixture(t, path, changed)
+		if result, err := ExportBundle(path); err == nil || result != nil || strings.Contains(err.Error(), "private-value") {
+			t.Fatalf("unsafe export: %v %v", result, err)
+		}
 	}
 }

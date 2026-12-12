@@ -115,3 +115,38 @@ func TestWizardJSONIsRejected(t *testing.T) {
 		t.Fatalf("expected one JSON error without prompts: %s", &out)
 	}
 }
+
+func TestWizardSuggestsAdminAfterConfirmation(t *testing.T) {
+	for _, confirm := range []string{"n", "y"} {
+		t.Run(confirm, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "compose.yaml")
+			loaded, err := preset.Load("mysql", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer loaded.Close()
+			var out bytes.Buffer
+			err = configurePreset(add.ComposeFiles{Output: path}, loaded, &out, func(prompt string, _ bool) (string, error) {
+				if strings.HasPrefix(prompt, "Apply this plan?") {
+					return confirm, nil
+				}
+				return "", nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			hint := strings.Contains(out.String(), "rdt wizard phpmyadmin")
+			if hint != (confirm == "y") {
+				t.Fatalf("wizard hint after %q: %s", confirm, &out)
+			}
+			data, err := os.ReadFile(path)
+			if confirm == "n" {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("cancel wrote output: %v", err)
+				}
+			} else if err != nil || bytes.Contains(data, []byte("phpmyadmin")) || !bytes.Contains(data, []byte("mysql:")) {
+				t.Fatalf("unexpected generated services: %s %v", data, err)
+			}
+		})
+	}
+}

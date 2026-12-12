@@ -88,3 +88,24 @@ func TestUniqueDataTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestedAdmin(t *testing.T) {
+	for _, tc := range []struct{ database, network, services, want string }{
+		{"mysql", "", "mysql: {image: mysql:8.4}", "phpmyadmin"},
+		{"mariadb", "", "mariadb: {image: mariadb:11}", "phpmyadmin"},
+		{"postgres", "", "postgres: {image: postgres:17}", "pgadmin"},
+		{"mongodb", "shared", "mongodb: {image: mongo, networks: [shared]}", "mongo-express"},
+		{"mongodb", "", "mongodb: {image: mongo, networks: [shared]}", ""},
+		{"postgres", "", "postgres: {image: postgres}, console: {image: dpage/pgadmin4:9}", ""},
+		{"mysql", "", "mysql: {image: mysql}, phpmyadmin: {image: alpine}", ""},
+		{"mysql", "", "mysql: {image: scratch}, other: {image: mysql}", ""},
+		{"mariadb", "", "mariadb: {image: mariadb}, other: {image: '${UNKNOWN}'}", ""},
+		{"redis", "", "redis: {image: redis}", ""},
+	} {
+		path := ComposeFiles{Output: filepath.Join(t.TempDir(), "compose.yaml")}
+		writeFixture(t, path.Output, "services: {"+tc.services+"}\nnetworks: {shared: {}}\n")
+		if got := SuggestedAdmin(path, tc.database, tc.network); got != tc.want {
+			t.Errorf("%s on %q: got %q, want %q", tc.services, tc.network, got, tc.want)
+		}
+	}
+}
