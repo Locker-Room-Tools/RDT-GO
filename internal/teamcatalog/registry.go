@@ -69,7 +69,7 @@ func Get(name string) (Entry, error) {
 	}
 	entry, err := readEntry(dir, name)
 	if errors.Is(err, os.ErrNotExist) {
-		return Entry{}, fmt.Errorf("catalog %q is not registered; see rdt catalog list", name)
+		return Entry{}, fmt.Errorf("catalog %q is not registered (see rdt catalog list)", name)
 	}
 	return entry, err
 }
@@ -105,7 +105,7 @@ func List() ([]Entry, error) {
 }
 
 func invalidName(name string) error {
-	return fmt.Errorf("invalid catalog name %q: use a lowercase name starting with a letter, up to 63 characters; builtin is reserved", name)
+	return fmt.Errorf("invalid catalog name %q (use a lowercase name starting with a letter, up to 63 characters, excluding builtin)", name)
 }
 
 func readEntry(dir, name string) (Entry, error) {
@@ -142,7 +142,7 @@ func register(entry Entry) error {
 	// Link publishes the complete entry and fails if the name was registered concurrently.
 	err = os.Link(staged, filepath.Join(dir, entry.Name+".json"))
 	if errors.Is(err, os.ErrExist) {
-		return fmt.Errorf("catalog %q is already registered; see rdt catalog list", entry.Name)
+		return fmt.Errorf("catalog %q is already registered (see rdt catalog list)", entry.Name)
 	}
 	if err != nil {
 		return fmt.Errorf("register catalog %q: %w", entry.Name, err)

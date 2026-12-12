@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"rdt/internal/preset"
+	"rdt/internal/teamcatalog"
 )
 
 //go:embed completions/*
@@ -74,6 +74,8 @@ var completionContexts = map[string]completionContext{
 	"add bundle":              {"", batchCompletionFlags + " --profile="},
 	"bundle export":           {"", "-f="},
 	"bundle validate":         {"<file>", "--preset-dir= --profile="},
+	"catalog add":             {},
+	"catalog list":            {},
 	"wizard":                  {"<preset>", "--preset-dir= -f= --base="},
 	"remove":                  {"<service>", "-f= --base= --dry-run"},
 	"history":                 {"", "-f="},
@@ -123,7 +125,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 		before = before[1:]
 	}
 	if len(before) == 0 {
-		commands := "add bundle remove history undo doctor uninstall preset compose update --version --help -h"
+		commands := "add bundle remove history undo doctor uninstall catalog preset compose update --version --help -h"
 		if !jsonMode {
 			commands += " wizard completion --json"
 		}
@@ -156,15 +158,23 @@ func completionCandidates(before, after []string, prefix string) []string {
 				for count < len(args) && !strings.HasPrefix(args[count], "-") {
 					count++
 				}
+				if count == len(args) && prefix != "" && !strings.HasPrefix(prefix, "-") {
+					dir, _ := scanCompletionFlags(strings.Fields(batchCompletionFlags), after)
+					ids, _ := teamcatalog.PresetIDs(dir)
+					return ids
+				}
 				if count > 1 {
 					command, args = "add batch", args[count:]
 				}
 			}
 		}
-	case "bundle", "preset", "compose":
+	case "bundle", "catalog", "preset", "compose":
 		if len(args) == 0 {
 			if command == "bundle" {
 				return strings.Fields("export validate --help -h")
+			}
+			if command == "catalog" {
+				return strings.Fields("add list --help -h")
 			}
 			if command == "preset" {
 				return strings.Fields("list show validate init --help -h")
@@ -191,7 +201,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 				}
 				if !strings.HasPrefix(prefix, "-") {
 					dir, _ := scanCompletionFlags(strings.Fields(context.flags), after)
-					ids, _ := preset.List(dir)
+					ids, _ := teamcatalog.PresetIDs(dir)
 					choices = append(choices, ids...)
 				}
 			case "<file>", "<service>", "<id>":

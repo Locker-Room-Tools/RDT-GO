@@ -15,6 +15,7 @@ import (
 
 	"rdt/internal/add"
 	"rdt/internal/preset"
+	"rdt/internal/teamcatalog"
 )
 
 func isTerminal(stream any) bool {
@@ -153,7 +154,7 @@ func (ui *serviceTUI) showWithTarget(title, keys string, body, focus tview.Primi
 }
 
 func (ui *serviceTUI) openCatalog(dir string) error {
-	ids, err := preset.List(dir)
+	ids, err := teamcatalog.PresetIDs(dir)
 	if err != nil {
 		return err
 	}
@@ -161,6 +162,8 @@ func (ui *serviceTUI) openCatalog(dir string) error {
 	title := "Presets · Built-in"
 	if dir != "" {
 		title = "Presets · " + dir
+	} else if slices.ContainsFunc(ids, func(id string) bool { return strings.Contains(id, "/") }) {
+		title = "Presets · Built-in and registered catalogs"
 	}
 	search := tview.NewInputField().SetLabel("Search ID: ")
 	body := tview.NewFlex().SetDirection(tview.FlexRow).
@@ -252,7 +255,7 @@ func (ui *serviceTUI) chooseCatalog(dir string, back func()) {
 		}
 	})
 	body := tview.NewFlex().SetDirection(tview.FlexRow).AddItem(field, 1, 0, true)
-	ui.show("Catalog directory (blank for built-in presets)", "Enter Open catalog   Esc Back", body, field, back)
+	ui.show("Catalog directory (blank for default catalogs)", "Enter Open catalog   Esc Back", body, field, back)
 }
 
 func (ui *serviceTUI) closePreset() {
@@ -263,7 +266,7 @@ func (ui *serviceTUI) closePreset() {
 }
 
 func (ui *serviceTUI) openPreset(id, dir string, back func()) {
-	loaded, err := preset.Load(id, dir)
+	loaded, err := loadCatalogPreset(id, dir)
 	if err != nil {
 		ui.status.SetText(err.Error())
 		return

@@ -42,7 +42,7 @@ func ValidateCatalog(dir string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("cannot inspect manifest for preset %q", id)
 		}
-		if !presetID.MatchString(id) || !filepath.IsLocal(id) {
+		if !ValidID(id) {
 			return nil, fmt.Errorf("invalid preset ID %q", id)
 		}
 		source, closePreset, err := c.open(id)
