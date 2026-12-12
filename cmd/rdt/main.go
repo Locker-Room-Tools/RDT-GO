@@ -11,6 +11,7 @@ import (
 
 	"rdt/internal/add"
 	"rdt/internal/preset"
+	"rdt/internal/teamcatalog"
 	"rdt/internal/version"
 )
 
@@ -31,6 +32,8 @@ const usage = `Usage:
   rdt undo [-f <compose-file>] [--dry-run]
   rdt doctor [-f <compose-file>]
   rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
+  rdt catalog add <name> <dir>
+  rdt catalog list
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
@@ -109,6 +112,9 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 
 	if len(args) > 0 && args[0] == "bundle" {
 		return runBundleCommand(args[1:])
+	}
+	if len(args) > 0 && args[0] == "catalog" {
+		return runCatalog(args[1:])
 	}
 
 	if len(args) > 0 && args[0] == "compose" {
@@ -312,13 +318,6 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		overrides = params
 	}
 
-	if command == "validate" {
-		if err := add.ValidatePreset(args[1], *presetDir, overrides); err != nil {
-			return nil, err
-		}
-		return validationResult{Preset: args[1], Valid: true}, nil
-	}
-
 	var change add.ChangeResult
 	var err error
 	if batch {
@@ -326,9 +325,23 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		for _, id := range args[1:flagStart] {
 			requests = append(requests, add.PresetRequest{ID: id, AutoPort: options.AutoPort})
 		}
+		requests, err = resolveCatalogRequests(*presetDir, requests)
+		if err != nil {
+			return nil, err
+		}
 		change, err = add.RunBatch(paths, *presetDir, requests, dryRun)
 	} else {
-		change, err = add.Run(paths, args[1], *presetDir, overrides, options, dryRun)
+		id, dir, resolveErr := teamcatalog.Resolve(args[1], *presetDir)
+		if resolveErr != nil {
+			return nil, &add.Failure{Kind: add.PresetFailure, Err: resolveErr}
+		}
+		if command == "validate" {
+			if err := add.ValidatePreset(id, dir, overrides); err != nil {
+				return nil, err
+			}
+			return validationResult{Preset: args[1], Valid: true}, nil
+		}
+		change, err = add.Run(paths, id, dir, overrides, options, dryRun)
 	}
 	if showLaunchCommand && !jsonMode && err == nil && change.Status == add.Applied {
 		return changeResult{ChangeResult: change, launchCommand: composeLaunchCommand(paths)}, nil

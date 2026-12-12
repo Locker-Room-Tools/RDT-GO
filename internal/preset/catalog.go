@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 )
 
@@ -50,8 +51,13 @@ func (c catalog) open(id string) (fs.FS, func(), error) {
 	return root.FS(), func() { _ = root.Close() }, nil
 }
 
+// ValidID reports whether id is a valid local preset directory name.
+func ValidID(id string) bool {
+	return presetID.MatchString(id) && filepath.IsLocal(id)
+}
+
 func openPreset(id, dir string) (fs.FS, func(), error) {
-	if !presetID.MatchString(id) {
+	if !ValidID(id) {
 		return nil, nil, errors.New("invalid preset ID")
 	}
 
@@ -86,7 +92,7 @@ func List(dir string) ([]string, error) {
 	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		id := entry.Name()
-		if !presetID.MatchString(id) || !(entry.IsDir() || entry.Type()&fs.ModeSymlink != 0) {
+		if !ValidID(id) || !(entry.IsDir() || entry.Type()&fs.ModeSymlink != 0) {
 			continue
 		}
 

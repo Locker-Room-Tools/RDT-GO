@@ -25,6 +25,8 @@ To add to an existing base using an override, pass
 `--base compose.yaml -f compose.override.yaml` on both invocations. Use
 `--preset-dir` to select a local catalog.
 
+A format version 1 bundle can combine built-in IDs with [registered team presets](preset-authoring.md#register-a-team-catalog) such as `company/internal-api`. Each machine that uses the bundle must register the referenced catalog names. For a bundle that uses `--preset-dir`, use bare IDs from that directory.
+
 ## Export a supported Compose file
 
 Run `rdt bundle export -f compose.yaml` to print editable YAML. Use a new

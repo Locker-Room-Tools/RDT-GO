@@ -13,7 +13,12 @@ import (
 )
 
 func (s *tuiStack) export() {
-	data, err := add.MarshalCatalogBundle(s.dir, s.requests)
+	requests, err := resolveCatalogRequests(s.dir, s.requests)
+	if err != nil {
+		s.message("Stack · Cannot save bundle", err.Error(), s.show)
+		return
+	}
+	data, err := add.MarshalCatalogBundle(s.dir, requests)
 	if err != nil {
 		s.message("Stack · Cannot save bundle", err.Error(), s.show)
 		return

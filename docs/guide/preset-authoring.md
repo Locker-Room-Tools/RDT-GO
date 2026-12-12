@@ -48,6 +48,26 @@ rdt preset validate example-web --preset-dir ./examples/presets --set port=8181
 
 Validation checks the manifest, parameter values, artifact paths, rendering and Compose fragment structure. For the full Docker Compose check, generate the project in a temporary directory and run `docker compose -f <compose-file> config --quiet` on it. Use `rdt add --dry-run` with the target project to check conflicts.
 
+## Register a team catalog
+
+Register a local checkout or directory once to use its presets from any project.
+
+```sh
+rdt catalog add company ./examples/presets
+rdt catalog list
+rdt preset show company/example-web
+rdt preset validate company/example-web
+rdt add company/example-web -f example.yaml --dry-run
+```
+
+The catalog name must start with a lowercase ASCII letter and contain up to 63 lowercase letters, digits, or hyphens. It must end with a letter or digit. The name `builtin` is reserved and each registered name is unique. The preset's directory and manifest still use the bare ID, such as `example-web`.
+
+The CLI stores an absolute path in your user configuration and reads templates directly from that directory. You can list, complete, validate, and use the registered presets offline. The default catalog view combines built-in IDs with qualified registered IDs. Unqualified IDs select built-ins. An explicit `--preset-dir` selects that directory exclusively and takes bare IDs. MCP and gRPC use their own configured catalog directories.
+
+Registration checks the manifests, declared template files, and template syntax. Runtime validation checks rendered templates and output paths with the actual parameter values. RDT treats templates as data and never runs catalog scripts. Review a generated Compose plan before you start its services.
+
+To unregister a catalog, delete its `<name>.json` entry from the configuration directory printed by `rdt catalog list`. This leaves the source directory and any generated project files in place. If you move a catalog, unregister it and register its new location.
+
 ## Manifest and templates
 
 A v1 manifest declares `format_version: 1`, a matching `id`, a `compose` template, an optional `category`, optional `parameters`, and optional `files`. Parameters declare `type: string|integer|boolean` and may have a typed YAML `default`, `required: true`, or `secret: true`. Required parameters need a value when no default is declared. Optional parameters without a default use the zero value of their type. Overrides use repeated `--set key=value` flags, with the last value winning for a key. Boolean overrides are `true` or `false`. Integers are base 10.

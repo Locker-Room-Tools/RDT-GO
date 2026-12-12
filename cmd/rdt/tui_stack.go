@@ -11,6 +11,7 @@ import (
 
 	"rdt/internal/add"
 	"rdt/internal/preset"
+	"rdt/internal/teamcatalog"
 )
 
 type tuiStackDraft struct {
@@ -115,7 +116,7 @@ func (s *tuiStack) toggleFormat() {
 }
 
 func (s *tuiStack) pick() {
-	ids, err := preset.List(s.dir)
+	ids, err := teamcatalog.PresetIDs(s.dir)
 	if err != nil {
 		s.ui.status.SetText(err.Error())
 		return
@@ -186,8 +187,13 @@ func (s *tuiStack) preview() {
 		return
 	}
 	paths := s.ui.paths
+	requests, err := resolveCatalogRequests(s.dir, s.requests)
+	if err != nil {
+		s.message("Stack · Preview failed", err.Error(), s.show)
+		return
+	}
 	plan, err := s.ui.awaitPreview(func(confirm func(add.ChangeResult) (bool, error)) (add.ChangeResult, error) {
-		return add.RunBundleConfirmed(paths, s.dir, s.requests, confirm)
+		return add.RunBundleConfirmed(paths, s.dir, requests, confirm)
 	})
 	if err != nil {
 		s.message("Stack · Preview failed", err.Error(), s.show)

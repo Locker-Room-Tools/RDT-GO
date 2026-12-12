@@ -39,6 +39,8 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 
 | Command | Result fields |
 | --- | --- |
+| `catalog add` | `name` and the absolute source directory in `path`. |
+| `catalog list` | `directory` is the configuration directory for registry entries. `catalogs` is an alphabetical array of objects with `name` and `path`. |
 | `preset list` | `presets` is an alphabetical array of IDs. With `--details`, `details` contains one object per preset in the same order, with string fields `id`, `category`, `image`, `ports`, and `healthcheck`. Metadata that cannot be shown is `unavailable`. |
 | `preset show` | `preset` and `parameters`. Each parameter has `name`, `type`, `required`, `secret`, and `has_default`. Public declared defaults have a typed `default`. Public integer bounds appear as `min` and `max` when declared. |
 | `preset validate` | `preset` and `valid: true`. |
@@ -56,7 +58,7 @@ Failures have `ok: false` and an `error` with a stable `code` and a human-readab
 | Error code | Meaning |
 | --- | --- |
 | `invalid_arguments` | The command, flags, or argument combination is invalid. |
-| `catalog_error` | The preset catalog could not be opened or read. |
+| `catalog_error` | Catalog registration or discovery failed. |
 | `preset_error` | Preset lookup, inspection, rendering or validation failed. |
 | `project_error` | The Compose project could not be read or the requested change could not be planned. This includes conflicts found before writing. |
 | `apply_error` | The transaction failed while acquiring the lock, writing, or cleaning up. Inspect the project before retrying. If Compose was committed and lock cleanup failed, the failure also includes `result.status: "applied"`. |

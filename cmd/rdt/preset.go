@@ -13,6 +13,7 @@ import (
 
 	"rdt/internal/add"
 	"rdt/internal/preset"
+	"rdt/internal/teamcatalog"
 )
 
 func runPresetDiscovery(args []string) (commandResult, error) {
@@ -41,7 +42,7 @@ func runPresetDiscovery(args []string) (commandResult, error) {
 	}
 
 	if command == "list" {
-		ids, err := preset.List(*dir)
+		ids, err := teamcatalog.PresetIDs(*dir)
 		if err != nil {
 			return nil, &add.Failure{Kind: add.CatalogFailure, Err: err}
 		}
@@ -49,7 +50,10 @@ func runPresetDiscovery(args []string) (commandResult, error) {
 		if details {
 			result.Details = make(presetDetailsResult, 0, len(ids))
 			for _, id := range ids {
-				result.Details = append(result.Details, preset.DescribeMetadata(id, *dir))
+				key, source, _ := teamcatalog.Resolve(id, *dir)
+				metadata := preset.DescribeMetadata(key, source)
+				metadata.ID = id
+				result.Details = append(result.Details, metadata)
 			}
 		}
 		return result, nil
@@ -58,7 +62,12 @@ func runPresetDiscovery(args []string) (commandResult, error) {
 		return nil, invalidArguments("preset show requires a preset ID. " + usage)
 	}
 
-	parameters, err := preset.Describe(id, *dir)
+	loaded, err := loadCatalogPreset(id, *dir)
+	if err != nil {
+		return nil, &add.Failure{Kind: add.PresetFailure, Err: err}
+	}
+	defer loaded.Close()
+	parameters, err := loaded.Describe()
 	if err != nil {
 		return nil, &add.Failure{Kind: add.PresetFailure, Err: err}
 	}

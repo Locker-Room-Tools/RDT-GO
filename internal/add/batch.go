@@ -20,6 +20,7 @@ type PresetRequest struct {
 	Overrides  map[string]any
 	References map[string]string
 	AutoPort   bool
+	CatalogDir string // Resolved directory for a namespaced ID.
 }
 
 // RunBatch plans or applies ordered preset requests as one project update.
@@ -167,10 +168,15 @@ func (project composeProject) planBatch(presetDir string, requests []PresetReque
 }
 
 func loadBatchPreset(request PresetRequest, dir string) (*preset.Loaded, error) {
-	if request.Name != "" {
-		return preset.LoadInstance(request.ID, dir, request.Name)
+	id := request.ID
+	if request.CatalogDir != "" {
+		dir = request.CatalogDir
+		_, id, _ = strings.Cut(id, "/")
 	}
-	return preset.Load(request.ID, dir)
+	if request.Name != "" {
+		return preset.LoadInstance(id, dir, request.Name)
+	}
+	return preset.Load(id, dir)
 }
 
 func appendBatchFragment(combined *yaml.Node, sections map[string]*yaml.Node, incoming *yaml.Node) error {

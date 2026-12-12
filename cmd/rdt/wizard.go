@@ -47,7 +47,7 @@ func runWizard(args []string, input io.Reader, out io.Writer) (err error) {
 		return err
 	}
 
-	loaded, err := preset.Load(args[0], *dir)
+	loaded, err := loadCatalogPreset(args[0], *dir)
 	if err != nil {
 		return err
 	}
