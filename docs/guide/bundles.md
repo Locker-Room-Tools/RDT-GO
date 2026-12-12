@@ -127,6 +127,48 @@ aliases on the default network, and volume names that could refer to the same
 storage. These checks use the Compose files as written, so existing aliases
 and explicit volume names must be literal values.
 
+## Select a bundle profile
+
+A version 2 bundle can define a top-level `profiles` mapping. Each profile
+maps instance names to parameter overrides. Profile names use the same
+lowercase format as instance names.
+
+```yaml
+profiles:
+  development:
+    inventory-db:
+      image: 'postgres:${PROFILE_POSTGRES_TAG:-16-alpine}'
+      port: 25432
+    inventory-admin:
+      publish: false
+  demo:
+    inventory-db:
+      port: 35432
+    inventory-admin:
+      port: 15050
+```
+
+With a copy of the example saved as `bundle.yaml`, select the same profile
+for validation, preview, and apply. [Inventory profiles example](../../examples/bundles/inventory-profiles.yaml)
+
+```sh
+rdt bundle validate bundle.yaml --profile development
+rdt add --bundle bundle.yaml --profile development -f compose.yaml --dry-run
+rdt add --bundle bundle.yaml --profile development -f compose.yaml
+```
+
+The selected profile's values take precedence over each instance's `params`.
+The preset fills remaining parameters with its defaults. Omitting `--profile`
+uses the base parameters. The instance order, names, and references are fixed
+for every profile. All profiles must use declared instance names and preset
+parameter keys. Validation checks the selected values against preset types and
+bounds. Compose expressions remain in rendered values for Docker Compose to
+resolve at runtime.
+
+Compose profiles control service activation independently. RDT selects a bundle
+profile only through the CLI flag. MCP `stack_preview` and gRPC `PreviewBundle`
+accept bundles with profile definitions and preview the base parameters.
+
 ## Validate a bundle in CI
 
 ```sh

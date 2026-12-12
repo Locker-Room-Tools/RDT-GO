@@ -194,6 +194,10 @@ field. Omit `compose_file` to preview changes to `compose.yaml`, or supply
 `base_file` and `compose_file` to preview an override. The read-only method
 returns ordered file actions and the redacted diff. [MCP stack preview example](#preview-a-stack)
 
+MCP `stack_preview` and gRPC `PreviewBundle` preview base parameters when a
+version 2 bundle defines profiles. Use `rdt add --bundle ... --profile <name>
+--dry-run` to preview a selected profile. [Bundle profiles](bundles.md#select-a-bundle-profile)
+
 ## Shared preview contract
 
 `make preview-smoke` exercises the compiled CLI, MCP, and gRPC binaries with the same embedded and custom catalog fixtures. It runs in `make check` and needs no Docker installation.

@@ -71,8 +71,9 @@ const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --dry-run --
 var completionContexts = map[string]completionContext{
 	"add":                     {"<preset>", batchCompletionFlags + " --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},
 	"add batch":               {"", batchCompletionFlags},
+	"add bundle":              {"", batchCompletionFlags + " --profile="},
 	"bundle export":           {"", "-f="},
-	"bundle validate":         {"<file>", "--preset-dir="},
+	"bundle validate":         {"<file>", "--preset-dir= --profile="},
 	"wizard":                  {"<preset>", "--preset-dir= -f= --base="},
 	"remove":                  {"<service>", "-f= --base= --dry-run"},
 	"history":                 {"", "-f="},
@@ -148,7 +149,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 				if !inline {
 					args = args[1:]
 				}
-				command = "add batch"
+				command = "add bundle"
 			} else {
 				count := 0
 				for count < len(args) && !strings.HasPrefix(args[count], "-") {
