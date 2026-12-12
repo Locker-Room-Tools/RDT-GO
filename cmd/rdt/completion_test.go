@@ -126,6 +126,7 @@ func TestCompletionCandidates(t *testing.T) {
 		{"batch auto-port flag", "3", []string{"--au", "add", "redis", "postgres"}, []string{"--auto-port"}},
 		{"bundle command", "0", []string{"bun"}, []string{"bundle"}},
 		{"bundle subcommand", "1", []string{"val", "bundle"}, []string{"validate"}},
+		{"bundle export", "1", []string{"exp", "bundle"}, []string{"export"}},
 		{"bundle catalog flag", "3", []string{"--pre", "bundle", "validate", "stack.yaml"}, []string{"--preset-dir"}},
 		{"bundle flag", "1", []string{"--bu", "add"}, []string{"--bundle"}},
 		{"bundle file value", "2", []string{"--au", "add", "--bundle"}, nil},

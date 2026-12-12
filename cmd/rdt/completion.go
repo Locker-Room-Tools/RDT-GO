@@ -71,6 +71,7 @@ const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --dry-run --
 var completionContexts = map[string]completionContext{
 	"add":                     {"<preset>", batchCompletionFlags + " --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},
 	"add batch":               {"", batchCompletionFlags},
+	"bundle export":           {"", "-f="},
 	"bundle validate":         {"<file>", "--preset-dir="},
 	"wizard":                  {"<preset>", "--preset-dir= -f= --base="},
 	"remove":                  {"<service>", "-f= --base= --dry-run"},
@@ -161,7 +162,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 	case "bundle", "preset", "compose":
 		if len(args) == 0 {
 			if command == "bundle" {
-				return strings.Fields("validate --help -h")
+				return strings.Fields("export validate --help -h")
 			}
 			if command == "preset" {
 				return strings.Fields("list show validate init --help -h")
