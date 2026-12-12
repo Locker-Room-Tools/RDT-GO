@@ -60,6 +60,10 @@ func TestDefaultComposeTarget(t *testing.T) {
 }
 
 func TestWizardAndTUIBackendSelection(t *testing.T) {
+	// Backend selection uses the Compose files. Skip unrelated Docker context and host port probes.
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "tcp://example.invalid:2376")
+
 	for _, tc := range []struct{ id, image, expected string }{
 		{"phpmyadmin", "mariadb:11", "PMA_HOST: \"beta\""},
 		{"pgadmin", "postgres:17", `"Host":"beta"`},
