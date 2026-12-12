@@ -16,7 +16,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 1
+const (
+	singleFileSchemaVersion = 1
+	companionSchemaVersion  = 2
+)
 
 const schema = `
 CREATE TABLE operations (
@@ -85,7 +88,7 @@ func Open(root *os.Root, create bool) (_ *Journal, err error) {
 			_ = j.Close()
 		}
 	}()
-	if err := j.migrate(); err != nil {
+	if err := j.openSchema(create); err != nil {
 		return nil, err
 	}
 	return j, nil
@@ -184,7 +187,11 @@ func openPrivate(path string, create bool) (*os.File, error) {
 	return os.OpenFile(path, flags, 0o600)
 }
 
-func (j *Journal) migrate() error {
+func supportedSchema(version int) bool {
+	return version == singleFileSchemaVersion || version == companionSchemaVersion
+}
+
+func (j *Journal) openSchema(create bool) error {
 	tx, err := j.db.Begin()
 	if err != nil {
 		return err
@@ -194,7 +201,10 @@ func (j *Journal) migrate() error {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version != 0 && version != schemaVersion {
+	if version == 0 && !create {
+		return errors.New("history schema is uninitialized")
+	}
+	if version != 0 && !supportedSchema(version) {
 		return fmt.Errorf("unsupported history schema version %d", version)
 	}
 	keyPath := filepath.Join(j.Directory, "fingerprint.key")

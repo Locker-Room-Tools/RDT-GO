@@ -104,7 +104,7 @@ func inspectJournal(dir string) Inspection {
 	if err := j.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return Inspection{Status: "unavailable", Guidance: "Check access to history.sqlite3 and preserve it for recovery."}
 	}
-	if version != schemaVersion {
+	if !supportedSchema(version) {
 		return Inspection{Status: "incompatible", Guidance: "Use an RDT version that supports this history schema, or restore a compatible backup."}
 	}
 	entries, err := j.Entries()
