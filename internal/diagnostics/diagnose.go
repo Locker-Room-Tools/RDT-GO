@@ -164,24 +164,27 @@ func diagnoseBindMounts(services map[string]diagnosticService) DiagnosticCheck {
 
 // LocalDockerEndpoint returns the selected endpoint when it uses a local socket.
 func LocalDockerEndpoint(ctx context.Context, docker string) string {
-	host := ""
+	host, err := selectedDockerEndpoint(ctx, docker)
+	if err != nil || !isLocalDockerEndpoint(host) {
+		return ""
+	}
+	return host
+}
+
+func selectedDockerEndpoint(ctx context.Context, docker string) (string, error) {
 	if os.Getenv("DOCKER_CONTEXT") == "" {
-		host = os.Getenv("DOCKER_HOST")
-	}
-	if host == "" {
-		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(probe, docker, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
-		cmd.WaitDelay = 2 * time.Second
-		cmd.Stderr = io.Discard
-		data, err := cmd.Output()
-		if err != nil {
-			return ""
+		if host := os.Getenv("DOCKER_HOST"); host != "" {
+			return host, nil
 		}
-		host = strings.TrimSpace(string(data))
 	}
-	if strings.HasPrefix(host, "unix://") || strings.HasPrefix(host, "npipe:////./") {
-		return host
-	}
-	return ""
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(probe, docker, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+	cmd.WaitDelay = 2 * time.Second
+	data, err := readDockerOutput(cmd, 4*1024)
+	return strings.TrimSpace(string(data)), err
+}
+
+func isLocalDockerEndpoint(host string) bool {
+	return strings.HasPrefix(host, "unix://") || strings.HasPrefix(host, "npipe:////./")
 }
