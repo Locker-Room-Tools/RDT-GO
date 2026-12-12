@@ -34,10 +34,15 @@ function Remove-PortableFile([string]$Path) {
         throw "Cannot remove '${Path}': expected a regular file."
     }
     try {
-        # shortcut: only known release contracts are recognized, add hashes when the shipped contract changes.
-        if ($item.Name -eq 'rdt.proto' -and
-            (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne '53017171a8331a9d16883b5ca3e92d4e734d5efb1a62e8c21d919178b951b06f') {
-            throw 'Expected an unmodified RDT release contract.'
+        if ($item.Name -eq 'rdt.proto') {
+            # Keep the hashes of shipped contracts so older installs can be removed.
+            $knownContracts = @(
+                '53017171a8331a9d16883b5ca3e92d4e734d5efb1a62e8c21d919178b951b06f'
+                '4be0116ad205078bd09d8ee8ddb3e20510ec813b1c09250af6ac13334897e940'
+            )
+            if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -notin $knownContracts) {
+                throw 'Expected an unmodified RDT release contract.'
+            }
         }
         [System.IO.File]::Delete($Path)
     } catch {

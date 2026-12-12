@@ -3,3 +3,6 @@
 /docs/_layouts export-ignore
 /docs/index.md export-ignore
 /docs/guide export-ignore
+
+# Installers recognize the exact bytes shipped in release archives.
+/api/rdt/v1/rdt.proto text eol=lf

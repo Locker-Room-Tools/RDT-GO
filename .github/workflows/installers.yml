@@ -45,8 +45,8 @@ jobs:
           go-version-file: go.mod
       - name: Test the portable updater
         run: go test ./internal/update
-      - name: Test the update command
-        run: go test ./cmd/rdt -run '^TestUpdate'
+      - name: Test the update and uninstall commands
+        run: go test ./cmd/rdt -run '^Test(Update|Uninstall)'
 
   shell:
     name: Shell installer
