@@ -21,6 +21,7 @@ type PresetRequest struct {
 	References map[string]string
 	AutoPort   bool
 	CatalogDir string // Resolved directory for a namespaced ID.
+	SourceURL  string // Stable remote catalog identity, independent of its pin.
 	Revision   string // Resolved source revision, when available.
 	Integrity  string // Resolved source integrity proof, when available.
 }
@@ -84,30 +85,17 @@ func (project composeProject) planBatch(presetDir string, requests []PresetReque
 	aliases := batchAliasBudget{nodes: 10_000, bytes: 1 << 20}
 	var instances instanceResources
 	for _, request := range requests {
-		loaded, err := loadBatchPreset(request, presetDir)
-		if err != nil {
-			return batchPlan{}, &Failure{Kind: PresetFailure, Err: err}
-		}
 		binding := bindings[request.Name]
 		overrides := request.Overrides
 		if bindings != nil {
 			overrides = binding.overrides
 		}
-		result, err := loaded.Render(overrides)
-		guidance := loaded.PostAdd()
-		if err == nil && request.AutoPort && options.portPlan != nil {
-			result, err = options.portPlan.selectPort(loaded, overrides, result, true, nil)
-		}
-		loaded.Close()
+		result, guidance, err := renderBatchPreset(request, presetDir, overrides, options.portPlan)
 		if err != nil {
 			return batchPlan{}, &Failure{Kind: PresetFailure, Err: err}
 		}
 		plan.secret = plan.secret || result.HasSecrets
-		incoming, err := validateFragment(result.Compose)
-		if err != nil {
-			return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
-		}
-		incoming, err = aliases.expand(incoming)
+		incoming, err := batchPresetFragment(result.Compose, &aliases)
 		if err != nil {
 			return batchPlan{}, &Failure{Kind: PresetFailure, Err: safeComposeError(err, plan.secret)}
 		}
@@ -167,6 +155,27 @@ func (project composeProject) planBatch(presetDir string, requests []PresetReque
 
 	plan.merged, plan.edits = merged, edits
 	return plan, nil
+}
+
+func renderBatchPreset(request PresetRequest, presetDir string, overrides map[string]any, ports *portPlanner) (preset.Result, string, error) {
+	loaded, err := loadBatchPreset(request, presetDir)
+	if err != nil {
+		return preset.Result{}, "", err
+	}
+	defer loaded.Close()
+	result, err := loaded.Render(overrides)
+	if err == nil && request.AutoPort && ports != nil {
+		result, err = ports.selectPort(loaded, overrides, result, true, nil)
+	}
+	return result, loaded.PostAdd(), err
+}
+
+func batchPresetFragment(fragment []byte, aliases *batchAliasBudget) (*yaml.Node, error) {
+	incoming, err := validateFragment(fragment)
+	if err != nil {
+		return nil, err
+	}
+	return aliases.expand(incoming)
 }
 
 func loadBatchPreset(request PresetRequest, dir string) (*preset.Loaded, error) {
