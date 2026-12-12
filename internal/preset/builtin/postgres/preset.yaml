@@ -2,6 +2,9 @@ format_version: 1
 id: postgres
 category: database
 compose: compose.yaml.tmpl
+instance:
+  storage: data
+  service_port: 5432
 parameters:
   image:
     type: string

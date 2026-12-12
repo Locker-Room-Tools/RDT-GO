@@ -17,7 +17,7 @@ type instanceResources struct {
 	volumeKeys        []string
 }
 
-func (r *instanceResources) record(request PresetRequest, dependency string, fragment *yaml.Node) error {
+func (r *instanceResources) record(request PresetRequest, binding instanceBinding, fragment *yaml.Node) error {
 	name := request.Name
 	services, err := lookup(fragment, "services")
 	if err != nil || services == nil {
@@ -27,14 +27,14 @@ func (r *instanceResources) record(request PresetRequest, dependency string, fra
 	if err != nil || service == nil {
 		return errors.New("named preset did not render the requested service name")
 	}
-	if dependency != "" {
+	if dependency := binding.dependency; dependency != "" {
 		if err := setStartupDependencies(service, []StartupDependency{{dependency, types.ServiceConditionHealthy}}); err != nil {
 			return err
 		}
 	}
 
 	volumes, err := lookup(fragment, "volumes")
-	if request.ID == "phpmyadmin" || request.ID == "mongo-express" || request.ID == "kafka-ui" {
+	if binding.stateless {
 		// Stateless clients must not claim storage.
 		mounts, mountErr := lookup(service, "volumes")
 		if err != nil || volumes != nil || mountErr != nil || mounts != nil {

@@ -2,6 +2,14 @@ format_version: 1
 id: mongo-express
 category: database-admin
 compose: compose.yaml.tmpl
+instance:
+  storage: none
+  reference:
+    parameter: db_host
+    providers: [mongodb]
+    required: true
+    value: host
+    port_parameter: db_port
 parameters:
   image:
     type: string

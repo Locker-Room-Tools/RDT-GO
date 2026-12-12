@@ -2,6 +2,9 @@ format_version: 1
 id: prometheus
 category: observability
 compose: compose.yaml.tmpl
+instance:
+  storage: data
+  service_port: 9090
 parameters:
   image:
     type: string

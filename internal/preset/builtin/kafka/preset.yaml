@@ -2,6 +2,9 @@ format_version: 1
 id: kafka
 category: messaging
 compose: compose.yaml.tmpl
+instance:
+  storage: data
+  service_port_parameter: internal_port
 parameters:
   image:
     type: string
