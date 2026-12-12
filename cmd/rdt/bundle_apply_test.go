@@ -1,0 +1,71 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestManagedBundleCLIReapply(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const stack = "format_version: 1\npresets: [{id: redis, params: {image: redis:7-alpine}}]\n"
+	writeTUIFile(t, "stack.yaml", stack)
+	const original = "# my settings\nservices:\n  app:\n    image: alpine\n"
+	writeTUIFile(t, "compose.yml", original)
+	apply := []string{"bundle", "apply", "stack.yaml"}
+	result, err := callJSON(t, apply...)
+	first := decodeResult[bundlePlanResult](t, result, err)
+	if first.Status != "applied" || !first.HasDrift() {
+		t.Fatalf("first apply: %s", result.Result)
+	}
+	data, err := os.ReadFile("compose.yml")
+	if err != nil || !bytes.Contains(data, []byte("redis:7-alpine")) || !bytes.Contains(data, []byte("# my settings\nservices:\n")) ||
+		!bytes.Contains(data, []byte("  app:\n    image: alpine\n")) {
+		t.Fatalf("unexpected first write: %s, %v", data, err)
+	}
+	before, err := callJSON(t, "history", "-f", "compose.yml")
+	if err != nil || !bytes.Contains(before.Result, []byte("bundle_apply")) {
+		t.Fatalf("missing managed history: %+v", before)
+	}
+	var text bytes.Buffer
+	if err := run(apply, nil, &text); err != nil || !strings.Contains(text.String(), "No changes.") {
+		t.Fatalf("unexpected second apply: %s, %v", &text, err)
+	}
+	if _, err := callJSON(t, "bundle", "plan", "stack.yaml", "--check"); err != nil {
+		t.Fatalf("same bundle should pass --check: %v", err)
+	}
+	if _, err := callJSON(t, "add", "--bundle", "stack.yaml"); err == nil {
+		t.Fatal("legacy add should still reject existing services")
+	}
+	writeTUIFile(t, "stack.yaml", strings.Replace(stack, "redis:7", "redis:8", 1))
+	if out, err := callJSON(t, apply...); err == nil || !bytes.Contains(out.Result, []byte(`"status":"update"`)) {
+		t.Fatalf("expected update opt-in refusal with plan: %+v, %v", out, err)
+	}
+	checkTUIFile(t, "compose.yml", string(data))
+	after, err := callJSON(t, "history", "-f", "compose.yml")
+	if err != nil || !bytes.Equal(before.Result, after.Result) {
+		t.Fatalf("no-op or refusal changed history: %s, %v", after.Result, err)
+	}
+	text.Reset()
+	if err := run(append(apply, "--update"), nil, &text); err != nil || !strings.Contains(text.String(), "Bundle applied.") {
+		t.Fatalf("update failed: %s, %v", &text, err)
+	}
+	checkTUIFile(t, "compose.yml", strings.Replace(string(data), "redis:7", "redis:8", 1))
+	if _, err := os.Stat("compose.yaml"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected default target: %v", err)
+	}
+}
+
+func TestManagedApplyRejectsInvalidInput(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{}, {"stack.yaml", "--check"}, {"stack.yaml", "--base", "a.yaml"}, {"x", "y"}} {
+		if _, err := callJSON(t, append([]string{"bundle", "apply"}, args...)...); err == nil {
+			t.Fatalf("accepted %q", args)
+		}
+	}
+	if result, err := callJSON(t, "bundle", "apply", "-h"); err != nil || !bytes.Contains(result.Result, []byte("--update")) {
+		t.Fatalf("invalid help: %+v, %v", result, err)
+	}
+}

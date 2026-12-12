@@ -130,12 +130,13 @@ func recoverHistory(root *os.Root, journal *history.Journal) error {
 			return fmt.Errorf("read history target for entry %d: %w", entry.ID, err)
 		}
 		if current.info != nil {
-			matches, err := publicationMatches(root, journal, entry, current, false)
+			matches, err := publicationMatches(root, journal, entry, current, entry.Operation == history.BundleApply)
 			if err != nil {
 				return fmt.Errorf("verify history target for entry %d: %w", entry.ID, err)
 			}
 			_, companionErr := readUndoCompanions(root, journal, entry)
-			if matches && companionErr == nil {
+			hasCompanionProof := entry.Operation != history.BundleApply || entry.FileCount == 1 || entry.Companions != nil
+			if matches && companionErr == nil && hasCompanionProof {
 				status = history.Committed
 			}
 		}
