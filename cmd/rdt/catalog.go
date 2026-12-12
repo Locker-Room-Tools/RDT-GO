@@ -15,6 +15,7 @@ import (
 )
 
 const catalogUsage = `Usage:
+  rdt catalog validate <dir>
   rdt catalog add <name> <dir>
   rdt catalog add-remote <name> --url <https-base> --revision <commit-id> --sha256 <digest>
   rdt catalog update <name> [--revision <commit-id> --sha256 <digest>]
@@ -26,6 +27,15 @@ func runCatalog(args []string) (commandResult, error) {
 		return helpResult{catalogUsage}, nil
 	}
 	switch args[0] {
+	case "validate":
+		if len(args) != 2 || strings.HasPrefix(args[1], "-") || strings.TrimSpace(args[1]) == "" {
+			return nil, invalidArguments("catalog validate requires a local directory. " + catalogUsage)
+		}
+		ids, err := preset.ValidateCatalog(args[1])
+		if err != nil {
+			return nil, &add.Failure{Kind: add.CatalogFailure, Err: err}
+		}
+		return catalogValidationResult{Valid: true, Presets: ids}, nil
 	case "add":
 		if len(args) != 3 || strings.HasPrefix(args[1], "-") || strings.HasPrefix(args[2], "-") {
 			return nil, invalidArguments("catalog add requires a name and a local directory. " + catalogUsage)
@@ -59,8 +69,22 @@ func runCatalog(args []string) (commandResult, error) {
 		}
 		return catalogListResult{Directory: dir, Catalogs: entries}, nil
 	default:
-		return nil, invalidArguments("expected catalog add, add-remote, update, remove or list. " + catalogUsage)
+		return nil, invalidArguments("expected catalog validate, add, add-remote, update, remove or list. " + catalogUsage)
 	}
+}
+
+type catalogValidationResult struct {
+	Valid   bool     `json:"valid"`
+	Presets []string `json:"presets"`
+}
+
+func (r catalogValidationResult) writeText(out io.Writer) error {
+	if len(r.Presets) == 1 {
+		_, err := fmt.Fprintln(out, "Catalog is valid (1 preset).")
+		return err
+	}
+	_, err := fmt.Fprintf(out, "Catalog is valid (%d presets).\n", len(r.Presets))
+	return err
 }
 
 type registeredCatalogResult struct {

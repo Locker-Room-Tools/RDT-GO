@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RDT stack",
+  "description": "Use version 1 for a list of presets or version 2 for named instances and profiles.",
+  "type": "object",
+  "required": ["format_version", "presets"],
+  "additionalProperties": false,
+  "properties": {
+    "format_version": { "enum": [1, 2] },
+    "presets": { "type": "array", "minItems": 1 },
+    "profiles": {
+      "type": "object",
+      "description": "Per-instance overrides selected with --profile.",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": { "$ref": "#/$defs/name" },
+        "additionalProperties": { "$ref": "#/$defs/params" }
+      }
+    }
+  },
+  "if": { "properties": { "format_version": { "const": 2 } } },
+  "then": { "properties": { "presets": { "items": { "$ref": "#/$defs/named" } } } },
+  "else": { "properties": { "profiles": false, "presets": { "items": { "$ref": "#/$defs/legacy" } } } },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "maxLength": 63,
+      "pattern": "^[a-z]([a-z0-9-]*[a-z0-9])?$"
+    },
+    "params": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z_0-9]*$" },
+      "additionalProperties": {
+        "type": ["boolean", "string", "integer"],
+        "minimum": -9223372036854775808,
+        "maximum": 9223372036854775807
+      }
+    },
+    "legacy": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^([a-z]([a-z0-9-]{0,61}[a-z0-9])?/)?[a-z][a-z0-9-]*$", "not": { "pattern": "^builtin/" } },
+        "params": { "$ref": "#/$defs/params" }
+      }
+    },
+    "named": {
+      "type": "object",
+      "required": ["id", "name"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "name": { "$ref": "#/$defs/name", "description": "Unique Compose service name." },
+        "params": { "$ref": "#/$defs/params" },
+        "references": {
+          "type": "object",
+          "maxProperties": 1,
+          "description": "Map the consumer reference key to the provider instance name.",
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z_0-9]*$" },
+          "additionalProperties": { "$ref": "#/$defs/name" }
+        }
+      }
+    }
+  }
+}
