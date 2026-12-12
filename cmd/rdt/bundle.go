@@ -13,6 +13,7 @@ import (
 
 const bundleUsage = `Usage:
   rdt bundle export -f <compose-file>
+  rdt bundle verify <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>]
   rdt bundle plan <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--check] [--diff]
   rdt bundle apply <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--update]
   rdt bundle validate <file> [--preset-dir <dir>] [--profile <name>]`
@@ -24,6 +25,9 @@ func runBundleCommand(args []string) (commandResult, error) {
 	if args[0] == "export" {
 		return runBundleExport(args[1:])
 	}
+	if args[0] == "verify" {
+		return runBundleVerify(args[1:])
+	}
 	if args[0] == "plan" {
 		return runBundlePlan(args[1:])
 	}
@@ -31,7 +35,7 @@ func runBundleCommand(args []string) (commandResult, error) {
 		return runBundleApply(args[1:])
 	}
 	if args[0] != "validate" {
-		return nil, invalidArguments("expected bundle validate, export, plan or apply. " + bundleUsage)
+		return nil, invalidArguments("expected bundle validate, export, verify, plan or apply. " + bundleUsage)
 	}
 	args = args[1:]
 	var path string

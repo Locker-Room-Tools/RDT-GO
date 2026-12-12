@@ -114,6 +114,8 @@ message PreviewBundleRequest {
   string bundle = 1;
   string compose_file = 2;
   string base_file = 3;
+  // Select a version 2 profile. Empty uses the base parameters.
+  string profile = 4;
 }
 
 message PreviewBundleResponse {

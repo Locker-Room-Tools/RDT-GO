@@ -318,7 +318,43 @@ if grep -Eq '^  (cache|oneoff):' "$remove_project/override.yaml"; then
 fi
 grep -Fxq '  cache:' "$remove_project/before.yaml"
 
+# Simulate a clean checkout containing only the bundle and its outputs.
+portable="$workspace/portable"
+checkout="$workspace/checkout"
+mkdir "$portable" "$checkout"
+cat > "$portable/stack.yaml" <<'YAML'
+format_version: 1
+presets:
+  - id: redis
+    params:
+      image: redis:8-alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  - id: prometheus
+    params: {publish: false}
+YAML
+rdt_clean add --bundle "$portable/stack.yaml" --no-history -f "$portable/compose.yaml" >/dev/null
+cp "$portable/stack.yaml" "$portable/compose.yaml" "$checkout/"
+cp -R "$portable/prometheus" "$checkout/"
+verify_checkout() {
+    env -i PATH= XDG_STATE_HOME="$checkout/stack.yaml" "$rdt" --json bundle verify \
+        "$checkout/stack.yaml" -f "$checkout/compose.yaml"
+}
+verify_checkout > "$workspace/verified.json"
+grep -Fq '"ok":true' "$workspace/verified.json"
+printf '%s\n' '# private drift marker' >> "$checkout/prometheus/prometheus.yml"
+status=0
+verify_checkout > "$workspace/changed.json" || status=$?
+test "$status" -eq 1
+grep -Fq '"status":"changed"' "$workspace/changed.json"
+if grep -Fq 'private drift marker' "$workspace/changed.json"; then
+    echo 'Verification exposed generated file contents.' >&2
+    exit 1
+fi
+cmp "$portable/compose.yaml" "$checkout/compose.yaml"
+cmp "$portable/stack.yaml" "$checkout/stack.yaml"
+test ! -e "$checkout/.rdt-cleanup"
+
 if docker compose version >/dev/null 2>&1; then
+    docker compose -f "$portable/compose.yaml" config --no-interpolate --quiet
     docker compose -f "$remove_project/before.yaml" -f "$remove_project/override.yaml" config --services \
         > "$remove_project/effective.txt"
     grep -Fxq 'cache' "$remove_project/effective.txt"

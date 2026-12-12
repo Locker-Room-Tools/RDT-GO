@@ -51,7 +51,7 @@ type previewContractResult struct {
 
 type previewContractCase struct {
 	name, tool, preset, service, compose, base string
-	bundle                                     string
+	bundle, profile                            string
 	params                                     map[string]any
 	want                                       previewContractResult
 	diffContains                               []string
@@ -68,6 +68,7 @@ func TestPreviewContracts(t *testing.T) {
 	t.Setenv("RDT_GRPC_TEST_BIN", filepath.Join(bin, "rdt-grpc"))
 	minPort, maxPort, count := int64(1), int64(65535), largeInteger
 	const bundle = "format_version: 1\npresets: [{id: redis}, {id: postgres}]\n#"
+	const profiled = "format_version: 2\npresets: [{id: postgres, name: demo-db, params: {port: 15432}}]\nprofiles: {demo: {demo-db: {port: 25432}}}"
 	atBundleLimit := bundle + strings.Repeat("x", 64*1024-len(bundle))
 	for _, catalog := range []struct {
 		name, dir string
@@ -89,9 +90,16 @@ func TestPreviewContracts(t *testing.T) {
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
 				diffContains: []string{"+++ b/compose.yaml", "+    redis:", "+    postgres:"}},
 			{name: "profiled stack defaults to base", tool: "stack_preview",
-				bundle:       "format_version: 2\npresets: [{id: postgres, name: demo-db, params: {port: 15432}}]\nprofiles: {demo: {demo-db: {port: 25432}}}",
+				bundle:       profiled,
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
 				diffContains: []string{`+    "demo-db":`, "127.0.0.1:15432:5432"}},
+			{name: "stack selects profile", tool: "stack_preview", bundle: profiled, profile: "demo",
+				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
+				diffContains: []string{"127.0.0.1:25432:5432"}},
+			{name: "stack rejects unknown profile", tool: "stack_preview", bundle: profiled, profile: "unknown",
+				cliError: "invalid_arguments", grpcError: codes.InvalidArgument, errorContains: "unknown bundle profile"},
+			{name: "stack rejects profile on version one", tool: "stack_preview", bundle: bundle, profile: "demo",
+				cliError: "invalid_arguments", grpcError: codes.InvalidArgument, errorContains: "require format_version 2"},
 			{name: "stack late port conflict", tool: "stack_preview",
 				bundle:   "format_version: 1\npresets: [{id: redis, params: {port: 55432, publish: true}}, {id: postgres, params: {port: 55432}}]",
 				cliError: "project_error", grpcError: codes.FailedPrecondition, errorContains: "fixed published port 55432/tcp"},
@@ -356,6 +364,9 @@ func callContractCLI(t *testing.T, binary, project, catalog string, fixture prev
 		bundle := filepath.Join(t.TempDir(), "bundle.yaml")
 		write(t, bundle, fixture.bundle)
 		args = append(args, "add", "--bundle", bundle, "--dry-run")
+		if fixture.profile != "" {
+			args = append(args, "--profile", fixture.profile)
+		}
 	case "remove_preview":
 		args = append(args, "remove", fixture.service, "--dry-run")
 	}
@@ -452,7 +463,7 @@ func contractMCPClient(t *testing.T, binary, project, catalog string, stderr io.
 func callContractMCP(t *testing.T, session *mcp.ClientSession, project string, fixture previewContractCase) previewContractResult {
 	t.Helper()
 	args := make(map[string]any)
-	for key, value := range map[string]string{"preset": fixture.preset, "service": fixture.service, "compose_file": fixture.compose, "base_file": fixture.base, "bundle": fixture.bundle} {
+	for key, value := range map[string]string{"preset": fixture.preset, "service": fixture.service, "compose_file": fixture.compose, "base_file": fixture.base, "bundle": fixture.bundle, "profile": fixture.profile} {
 		if value != "" {
 			args[key] = value
 		}
@@ -563,7 +574,7 @@ func callContractGRPC(t *testing.T, client rpc.RdtPreviewClient, fixture preview
 	case "add_preview":
 		reply, err = client.PreviewAdd(ctx, &rpc.PreviewAddRequest{PresetId: fixture.preset, Parameters: parameters, ComposeFile: fixture.compose, BaseFile: fixture.base})
 	case "stack_preview":
-		reply, err = client.PreviewBundle(ctx, &rpc.PreviewBundleRequest{Bundle: fixture.bundle, ComposeFile: fixture.compose, BaseFile: fixture.base})
+		reply, err = client.PreviewBundle(ctx, &rpc.PreviewBundleRequest{Bundle: fixture.bundle, Profile: fixture.profile, ComposeFile: fixture.compose, BaseFile: fixture.base})
 	case "remove_preview":
 		reply, err = client.PreviewRemove(ctx, &rpc.PreviewRemoveRequest{Service: fixture.service, ComposeFile: fixture.compose, BaseFile: fixture.base})
 	}
