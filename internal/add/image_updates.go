@@ -53,8 +53,21 @@ type ImageUpdate struct {
 
 // CheckImageUpdates checks literal tags in one local Compose file using public metadata.
 func CheckImageUpdates(ctx context.Context, path string) ([]ImageUpdate, error) {
-	transport := &http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: 64 << 10}
-	return checkImageUpdates(ctx, path, transport)
+	return checkImageUpdates(ctx, path, publicImageTransport())
+}
+
+func publicImageTransport() *http.Transport {
+	return &http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: 64 << 10}
+}
+
+func publicImageClient(transport http.RoundTripper) *http.Client {
+	return &http.Client{
+		Transport: transport,
+		Timeout:   4 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 func checkImageUpdates(ctx context.Context, path string, transport http.RoundTripper) ([]ImageUpdate, error) {
@@ -65,13 +78,7 @@ func checkImageUpdates(ctx context.Context, path string, transport http.RoundTri
 
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	client := &http.Client{
-		Transport: transport,
-		Timeout:   4 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	client := publicImageClient(transport)
 	requests := imageTagRequests
 	rateLimited := false
 	listings := make(map[string]imageTagListing)
@@ -152,8 +159,7 @@ func inspectServiceImage(name string, service *yaml.Node) (result ImageUpdate) {
 		result.Reason = "unsupported registry"
 		return result
 	}
-	repository, officialNamespace := strings.CutPrefix(result.Image, "library/")
-	if !officialNamespace || !slices.Contains(officialImageNames, repository) {
+	if !publicImageRepository(result.Image) {
 		result.Reason = "image is outside the public Docker Official Images allowlist"
 		return result
 	}
@@ -163,6 +169,11 @@ func inspectServiceImage(name string, service *yaml.Node) (result ImageUpdate) {
 	}
 	result.Status = "no_update_found"
 	return result
+}
+
+func publicImageRepository(image string) bool {
+	repository, officialNamespace := strings.CutPrefix(image, "library/")
+	return officialNamespace && slices.Contains(officialImageNames, repository)
 }
 
 type imageTagListing struct {

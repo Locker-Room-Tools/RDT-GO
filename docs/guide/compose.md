@@ -123,6 +123,32 @@ The check reads up to three pages per repository and 18 pages in total, with a 1
 
 Review the suggested diff and the upstream release notes before applying an override. For stateful services, verify compatibility with the data on disk and plan for any migration, backup, and rollback.
 
+## Pin or refresh an image digest
+
+Inspect one Compose file offline, then explicitly resolve a service's current tag and review the reported `current_image`, `platform`, `proposed_image`, and `resolved_digest`.
+
+```sh
+rdt compose image-digests -f compose.yaml
+rdt --json compose image-digests -f compose.yaml --service app --resolve
+```
+
+Resolution currently covers explicitly tagged images in the public Docker Official Images allowlist used by `image-updates`. An existing `image:tag@sha256:…` pin keeps its tag as the source for refreshes. The preview reports when the tag still points to the current digest. A digest-only reference stays pinned and has no refresh tag. References with omitted tags, unsupported registries, interpolation, build or extends fields, and shared YAML are skipped with a reason. RDT reads the selected file alone. Use the file that declares the effective image and platform when running Compose with overrides.
+
+With no `platform`, RDT pins the OCI image index or Docker manifest list digest when present. Compose can still select a platform from that immutable index. A tag that resolves directly to a single image manifest uses that manifest's digest. With a literal `platform: linux/architecture[/variant]`, RDT pins the one matching image manifest in the index. Missing or ambiguous matches and standalone manifests with an unverifiable platform are skipped. [Docker Registry API](https://docs.docker.com/reference/api/registry/latest/) · [OCI image index](https://github.com/opencontainers/image-spec/blob/main/image-index.md)
+
+The explicit online preview makes anonymous HTTPS requests to Docker Hub for token and manifest metadata. It sends supported public repository names and their literal tags. It uses no local Docker credentials and downloads no image layers. Resolution has a 12-second deadline and an 18-request limit, including token requests. Failed lookups produce a reason and leave the Compose file untouched.
+
+Apply the exact reviewed digest by copying the reported values. In this example `reviewed_digest` holds the `sha256:…` string from `resolved_digest`.
+
+```sh
+rdt compose image-digests -f compose.yaml --service app \
+  --expect-image 'nginx:1.28' --expect-platform 'linux/arm64' --apply "$reviewed_digest"
+```
+
+Omit `--expect-platform` if the service has no platform field. For a refresh, pass the full current `tag@sha256:…` reference to `--expect-image`. Apply runs offline, verifies the reviewed image and platform, and writes just the selected service's image field through RDT's standard project transaction. Repeating the same apply leaves the file and history unchanged.
+
+Before applying, save the previous `current_image` or keep the Compose file under version control. To roll back, restore that exact image value in the selected service and review the file diff. For a refresh, you can also run the offline apply command with the current pin as `--expect-image` and the previous digest as `--apply`. The write appears as `compose_image_digest` in `rdt history -f compose.yaml`. `rdt undo` supports preset additions.
+
 ## Add a preset interactively
 
 Run `rdt` from your project directory in a terminal to open the preset catalog and see the Compose target. Use the arrow keys to select a preset and press Enter to open it. Press Ctrl+O in the catalog to select a local preset directory. Submit a blank directory to return to the built-in catalog.

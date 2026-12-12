@@ -43,6 +43,8 @@ const usage = `Usage:
   rdt compose status -f <compose-file> [-f <override-file>]... [--project-name <name>]
   rdt compose graph -f <compose-file> [-f <override-file>] [--format <text|mermaid>]
   rdt compose image-updates -f <compose-file>
+  rdt compose image-digests -f <compose-file> [--service <name>] [--resolve]
+                   or -f <compose-file> --service <name> --expect-image <ref> [--expect-platform <platform>] --apply <digest>
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
   rdt update [--check | --yes]
   rdt completion <bash|zsh|fish|powershell>

@@ -92,6 +92,7 @@ var completionContexts = map[string]completionContext{
 	"compose lint":            {"", "-f= --format="},
 	"compose status":          {"", "-f= --project-name="},
 	"compose graph":           {"", "-f= --format="},
+	"compose image-digests":   {"", "-f= --service= --resolve --expect-image= --expect-platform= --apply="},
 	"compose override":        {"<service>", "--base= -f= --image= --clear-ports --replace --dry-run"},
 	"update":                  {"", "--check --yes"},
 	"completion":              {completionShells, ""},
