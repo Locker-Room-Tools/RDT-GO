@@ -46,12 +46,16 @@ remove_portable_file() {
     fi
     [ -e "$target" ] || return 0
     if [ "$1" = rdt.proto ]; then
-        # shortcut: only known release contracts are recognized, add hashes when the shipped contract changes.
-        if ! digest=$(sha256 < "$target") ||
-            [ "${digest%% *}" != 53017171a8331a9d16883b5ca3e92d4e734d5efb1a62e8c21d919178b951b06f ]; then
-            printf 'Cannot remove %s: expected an unmodified RDT release contract.\n' "$target" >&2
-            return 1
-        fi
+        # Keep the hashes of shipped contracts so older installs can be removed.
+        digest=$(sha256 < "$target") || digest=
+        case "${digest%% *}" in
+            53017171a8331a9d16883b5ca3e92d4e734d5efb1a62e8c21d919178b951b06f|\
+            4be0116ad205078bd09d8ee8ddb3e20510ec813b1c09250af6ac13334897e940) ;;
+            *)
+                printf 'Cannot remove %s: expected an unmodified RDT release contract.\n' "$target" >&2
+                return 1
+                ;;
+        esac
     fi
     rm -f "$target"
 }

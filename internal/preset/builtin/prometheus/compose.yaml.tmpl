@@ -1,12 +1,13 @@
+{{- $resource := or .Instance "prometheus" -}}
 services:
-  prometheus:
+  {{ instanceService "prometheus" }}:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:9090" .Params.port | quote }}
     {{- end }}
     volumes:
-      - prometheus-data:/prometheus
+      - {{ $resource }}-data:/prometheus
       - type: bind
         source: {{ .Files.config | quote }}
         target: /etc/prometheus/prometheus.yml
@@ -19,4 +20,4 @@ services:
       timeout: 3s
       retries: 5
 volumes:
-  prometheus-data: {}
+  {{ $resource }}-data: {}

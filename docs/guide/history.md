@@ -19,6 +19,8 @@ Each entry records the time, operation, target filename and file count. SQLite s
 
 `history show` displays a retained entry and explains whether `undo` can be planned for it. IDs belong to one project. Use `-f` to select the same directory you used to list the entry. A missing or expired ID returns an error.
 
+In the terminal UI, press uppercase **H** in the preset catalog to open project history. Press **F3** to select a different project's Compose file, or select an entry and press **Enter** for its details. For an eligible entry, press **p** to open the redacted undo preview. Press **Esc** to cancel, or press **Tab** to focus **Confirm Undo** and then **Enter** to apply that preview. The confirmation applies to the recorded target shown in the preview. If the project or operation has changed, return to history and build a fresh preview.
+
 The JSON detail has `entry`, `state_dir`, `undo_eligible`, and `undo_reason` fields. The entry's `reversible` flag records whether RDT saved an inverse. Current eligibility also requires the latest committed entry, a supported operation, and a Compose target that passes the undo checks. Eligibility reflects the time of inspection. Undo checks the project and target again when applying changes.
 
 ## Storage and removal

@@ -25,6 +25,34 @@ To add to an existing base using an override, pass
 `--base compose.yaml -f compose.override.yaml` on both invocations. Use
 `--preset-dir` to select a local catalog.
 
+## Export a supported Compose file
+
+Run `rdt bundle export -f compose.yaml` to print editable YAML. Use a new
+destination when redirecting stdout. A shell opens the destination before RDT
+reads the source, so redirecting to the input file would truncate it.
+
+```sh
+rdt bundle export -f compose.yaml > recovered.yaml
+rdt bundle validate recovered.yaml
+rdt add --bundle recovered.yaml -f fresh-compose.yaml --dry-run
+```
+
+With `--json`, read the YAML string from `result.bundle`. The command reads one
+regular Compose file. It leaves the source untouched and does not consult the
+Docker daemon, environment files, mounted files or generated companions.
+
+Export supports the built-in PostgreSQL, pgAdmin, Redis, MySQL, MariaDB and
+MongoDB templates with their default images and optional loopback ports. Named
+PostgreSQL and pgAdmin instances, including an explicit database dependency,
+use format version 2. Export preserves the order of services, instance names,
+published ports and supported references. It omits comments and formatting.
+
+RDT checks whether rendering the candidate bundle reproduces the complete
+Compose mapping. A service name or image alone cannot establish identity.
+Custom image tags, literal credentials, extra services or resources, unsupported
+edits, aliases and ambiguous matches cause an error with no partial output.
+Keep a manually maintained bundle for these projects.
+
 ## Customize a bundle
 
 Keep `format_version: 1` and list the preset IDs under `presets` in the
@@ -49,6 +77,98 @@ Use `rdt add --bundle bundle.yaml --auto-port --dry-run` to preview replacements
 for conflicting default ports on supported presets. An explicit `params.port`
 is preserved, and a known conflict for it fails the plan.
 
+## Use named instances
+
+Use `format_version: 2` to run multiple instances of a supported built-in
+preset. Every entry needs a unique `name`, which becomes its Compose service
+name and network hostname. Use a lowercase ASCII letter first, followed by
+lowercase ASCII letters, digits or hyphens, with a letter or digit last and a
+maximum of 63 characters. The supported presets are `postgres`, `pgadmin`,
+`prometheus`, and `grafana`. Keep using format version 1 for other presets
+and local catalogs.
+
+```yaml
+format_version: 2
+presets:
+  - id: postgres
+    name: orders-db
+    params: {port: 15432}
+  - id: postgres
+    name: reports-db
+    params: {port: 15433}
+  - id: pgadmin
+    name: reports-admin
+    references: {db_host: reports-db}
+```
+
+Use `references.db_host` to connect a named pgAdmin instance to a PostgreSQL
+instance in the same bundle. Omit the reference to start pgAdmin without a
+preconfigured server. Set pgAdmin's `params.db_user` if the PostgreSQL instance
+uses a username other than `postgres`. `references.prometheus_url` is required for named
+Grafana and selects a named Prometheus instance. References use the exact
+instance name. They configure the internal address and wait for the provider's
+healthcheck. Set host publications separately with `params.port`, `params.publish`,
+or `--auto-port`. The provider's internal port is fixed by its preset.
+
+Each instance gets a project-scoped `<name>-data` volume. Generated files live
+under `<config_dir>/<name>/`. Host environment variable names start with `RDT_`
+and the uppercased instance name with underscores in place of hyphens. For
+example, `reports-db` reads `RDT_REPORTS_DB_POSTGRES_USER`,
+`RDT_REPORTS_DB_POSTGRES_PASSWORD`, and `RDT_REPORTS_DB_POSTGRES_DB`. The
+environment variables inside the container retain the names expected by the
+image.
+
+Validate the file with `rdt bundle validate bundle.yaml`, and preview it with
+`rdt add --bundle bundle.yaml -f compose.yaml --dry-run`. After applying, use
+`rdt compose env -f compose.yaml` to list the required variables, then supply
+their values in your environment or a local, untracked `.env` file. Named
+instances check the selected Compose files for existing environment references,
+aliases on the default network, and volume names that could refer to the same
+storage. These checks use the Compose files as written, so existing aliases
+and explicit volume names must be literal values.
+
+## Select a bundle profile
+
+A version 2 bundle can define a top-level `profiles` mapping. Each profile
+maps instance names to parameter overrides. Profile names use the same
+lowercase format as instance names.
+
+```yaml
+profiles:
+  development:
+    inventory-db:
+      image: 'postgres:${PROFILE_POSTGRES_TAG:-16-alpine}'
+      port: 25432
+    inventory-admin:
+      publish: false
+  demo:
+    inventory-db:
+      port: 35432
+    inventory-admin:
+      port: 15050
+```
+
+With a copy of the example saved as `bundle.yaml`, select the same profile
+for validation, preview, and apply. [Inventory profiles example](../../examples/bundles/inventory-profiles.yaml)
+
+```sh
+rdt bundle validate bundle.yaml --profile development
+rdt add --bundle bundle.yaml --profile development -f compose.yaml --dry-run
+rdt add --bundle bundle.yaml --profile development -f compose.yaml
+```
+
+The selected profile's values take precedence over each instance's `params`.
+The preset fills remaining parameters with its defaults. Omitting `--profile`
+uses the base parameters. The instance order, names, and references are fixed
+for every profile. All profiles must use declared instance names and preset
+parameter keys. Validation checks the selected values against preset types and
+bounds. Compose expressions remain in rendered values for Docker Compose to
+resolve at runtime.
+
+Compose profiles control service activation independently. RDT selects a bundle
+profile only through the CLI flag. MCP `stack_preview` and gRPC `PreviewBundle`
+accept bundles with profile definitions and preview the base parameters.
+
 ## Validate a bundle in CI
 
 ```sh
@@ -67,6 +187,30 @@ for a bundle that depends on services or resources defined in an existing
 project. That preview also checks for conflicts with the target files and
 can preview port allocation with `--auto-port`. Standalone validation
 checks the configured ports and leaves Compose variable expressions unresolved.
+
+## Build a stack in the terminal
+
+Run `rdt` and press `s` in the preset catalog to open the stack builder for
+the selected catalog. Use the arrow keys to select a row and Enter to open it.
+Choose **Change bundle format** or press `n` before adding items to build a
+version 2 stack from the built-in catalog. Enter an instance name and any
+reference to another instance when editing a named preset.
+
+- `a` opens the preset picker. Press `/` to search there.
+- Enter on a preset opens its parameters. Use Tab and Shift+Tab to move between
+  fields and buttons, and Space to toggle a checkbox. **Save** or F4 updates the
+  item. Esc returns to the stack with its previous saved settings.
+- `u` and `d` move the selected preset up or down. Delete removes it.
+- `p` previews the full stack against the selected Compose files. Press Tab
+  to focus **Apply** and Enter to apply the entire stack as one change. Esc
+  cancels the preview and retains the draft.
+- `w` validates the standalone bundle and saves editable YAML. The path must
+  be unused. Secret inputs stay in the draft and can be used when applying from
+  the TUI. Clear them before saving a bundle. Set the Compose paths and any
+  runtime flags separately when applying the saved file.
+
+Use **Compose files** to change the preview and apply target. Esc returns to
+the catalog. Press `s` again to continue editing the draft for that catalog.
 
 ## Environment variables and project validation
 

@@ -162,7 +162,7 @@ func (p *portPlanner) selectPort(loaded *preset.Loaded, overrides map[string]any
 		return result, nil
 	}
 	port := ports[0]
-	if port.service != loaded.ID() || port.target == 0 || (loaded.ID() == "traefik" && port.target == 443) {
+	if port.service != loaded.ServiceName() || port.target == 0 || (loaded.ID() == "traefik" && port.target == 443) {
 		return result, nil
 	}
 	parameters, err := loaded.Describe()

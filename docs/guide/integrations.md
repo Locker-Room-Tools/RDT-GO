@@ -44,6 +44,7 @@ Responses have `schema_version: 1` and an `ok` boolean. Successful calls have a 
 | `preset validate` | `preset` and `valid: true`. |
 | `compose check` | `valid` is true on success and false on a failed check. Missing-variable errors add a sorted `missing_variables` array. |
 | `compose diagnose` | `checks` contain `name`, `status` (`passed`, `failed`, or `skipped`), `message`, and optional `findings`. Check names are `docker_daemon`, `compose_model`, `published_ports`, `host_ports`, and `bind_mounts`. |
+| `compose status` | `status` is `available` on success. `services` lists each service's `name`, `state`, and `containers`. Containers have `name`, `state`, `health`, and `ports`. Port entries have `host_ip`, `published`, `target`, and `protocol`. On query failure, `status` is `remote_context`, `context_unavailable`, `daemon_unavailable`, `model_unavailable`, or `query_failed`, and `services` is empty. |
 | `compose cleanup-preview` | `files` lists sorted project-relative candidate paths. `environment` lists candidate entries with `file` and `name`, sorted by file then name. Both arrays may be empty. The preview leaves the project unchanged. |
 | `compose env` | `required` is a sorted array of required interpolation variable names from the supplied Compose files. With `--write-example` or `--generate`, `file` is `.env.example` or `.env` respectively. Nonempty `added` and `skipped` arrays report variable names without their values. |
 | `add`, `compose override` | `status` is `planned` or `applied`. `project_dir` is the cleaned parent of the provided output path. A relative path uses the command's working directory. Each entry in `files` has a project-relative `path` and an `action` of `create` or `update`. A plan also includes the redacted `diff`. |
@@ -184,9 +185,18 @@ rdt-grpc --project-dir /absolute/path/to/compose-project --listen 127.0.0.1:8080
 
 The server prints its loopback endpoint. Omitting `--listen` selects an available port. Use `--preset-dir` to select a local catalog. The project directory defaults to the process working directory.
 
-Generate client bindings from the [v1 Protobuf contract](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/api/rdt/v1/rdt.proto). It provides `ListPresets`, `DescribePreset`, `ValidatePreset`, `PreviewAdd`, and `PreviewRemove`. These methods use the same read-only catalog, validation, and Compose preview operations as the CLI. Compose arguments are file names in the configured project directory. Supply both `compose_file` and `base_file` to preview an override.
+Generate client bindings from the [v1 Protobuf contract](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/api/rdt/v1/rdt.proto). It provides `ListPresets`, `DescribePreset`, `ValidatePreset`, `PreviewAdd`, `PreviewRemove`, and `PreviewBundle`. These methods use the same read-only catalog, validation, and Compose preview operations as the CLI. Compose arguments are file names in the configured project directory. Supply both `compose_file` and `base_file` to preview an override.
 
 Parameter keys come from the selected preset manifest. The Protobuf `oneof` carries a string, boolean, or signed 64-bit integer. The manifest checks each value. The [C# example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/experiments/grpc-dotnet/README.md) runs preset discovery and preview with generated client bindings.
+
+Send up to 64 KiB of inline YAML in the `PreviewBundle` request's `bundle`
+field. Omit `compose_file` to preview changes to `compose.yaml`, or supply
+`base_file` and `compose_file` to preview an override. The read-only method
+returns ordered file actions and the redacted diff. [MCP stack preview example](#preview-a-stack)
+
+MCP `stack_preview` and gRPC `PreviewBundle` preview base parameters when a
+version 2 bundle defines profiles. Use `rdt add --bundle ... --profile <name>
+--dry-run` to preview a selected profile. [Bundle profiles](bundles.md#select-a-bundle-profile)
 
 ## Shared preview contract
 
@@ -194,9 +204,10 @@ Parameter keys come from the selected preset manifest. The Protobuf `oneof` carr
 
 | Behavior | CLI JSON | MCP | gRPC v1 |
 | --- | --- | --- | --- |
-| Read-only preview | Pass `--dry-run` to `add` or `remove`. Compose paths use the CLI working directory. | Call `add_preview`, `stack_preview`, or `remove_preview` with file names relative to the configured project directory. | Call `PreviewAdd` or `PreviewRemove` with file names relative to the configured project directory. |
+| Read-only preview | Pass `--dry-run` to `add`, `add --bundle`, or `remove`. Compose paths use the CLI working directory. | Call `add_preview`, `stack_preview`, or `remove_preview` with file names relative to the configured project directory. | Call `PreviewAdd`, `PreviewBundle`, or `PreviewRemove` with file names in the configured project directory. |
 | Success result | The v1 envelope wraps the result. Previews include `status` and `project_dir`. | Structured content contains the result, with a matching text representation. Previews include `status` and `project_dir`. | Typed replies include the preview diff and file actions. Removal also includes scope, service presence, and dependents. |
+| Invalid or oversized bundle YAML | `invalid_arguments`, exit status 2 | Tool result with `isError` and diagnostic text | `INVALID_ARGUMENT` |
 | Invalid preset parameter | `preset_error`, exit status 1 | Tool result with `isError` and diagnostic text | `INVALID_ARGUMENT` |
 | Project conflict, such as a missing removal entry | `project_error`, exit status 1 | Tool result with `isError` and diagnostic text | `FAILED_PRECONDITION` |
 
-CLI and MCP use JSON scalar types for parameter values. gRPC carries the same values through the Protobuf `oneof`. All three report whether a secret parameter has a default and omit the secret value.
+The single-preset API uses JSON scalar types in CLI and MCP and Protobuf `oneof` values in gRPC. Bundle previews use YAML scalar types on all three surfaces. All three report whether a secret parameter has a default and omit the secret value.

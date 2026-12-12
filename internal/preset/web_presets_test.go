@@ -147,7 +147,7 @@ func TestFileConditionRequiresPublicBooleanOutput(t *testing.T) {
 			Files:      map[string]fileTemplate{"config": {When: tt.condition}},
 		}
 		const secret = "private-condition-value"
-		_, err := render(fstest.MapFS{}, config, map[string]any{"private": secret})
+		_, err := render(fstest.MapFS{}, config, map[string]any{"private": secret}, "")
 		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), secret) {
 			t.Errorf("condition %q returned %v, want %q without the parameter value", tt.condition, err, tt.want)
 		}

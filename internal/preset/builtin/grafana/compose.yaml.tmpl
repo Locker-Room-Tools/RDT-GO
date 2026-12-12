@@ -1,16 +1,17 @@
+{{- $resource := or .Instance "grafana" -}}
 services:
-  grafana:
+  {{ instanceService "grafana" }}:
     image: {{ .Params.image | quote }}
     {{- if .Params.publish }}
     ports:
       - {{ printf "127.0.0.1:%d:3000" .Params.port | quote }}
     {{- end }}
     environment:
-      GF_SECURITY_ADMIN_USER: '${GRAFANA_USER:?set GRAFANA_USER}'
-      GF_SECURITY_ADMIN_PASSWORD: '${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD}'
+      GF_SECURITY_ADMIN_USER: '{{ requiredEnv "GRAFANA_USER" }}'
+      GF_SECURITY_ADMIN_PASSWORD: '{{ requiredEnv "GRAFANA_PASSWORD" }}'
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
-      - grafana-data:/var/lib/grafana
+      - {{ $resource }}-data:/var/lib/grafana
       - type: bind
         source: {{ .Files.datasource | quote }}
         target: /etc/grafana/provisioning/datasources/prometheus.yaml
@@ -27,4 +28,4 @@ services:
       retries: 6
       start_period: 30s
 volumes:
-  grafana-data: {}
+  {{ $resource }}-data: {}

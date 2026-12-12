@@ -118,6 +118,23 @@ parameters:
 	if _, err := client.PreviewAdd(ctx, &rpc.PreviewAddRequest{PresetId: "private", ComposeFile: "../outside.yaml"}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("expected path rejection: %v", err)
 	}
+	const bundle = "format_version: 1\npresets: [{id: private, params: {count: 9007199254740993}}]"
+	plan, err := client.PreviewBundle(ctx, &rpc.PreviewBundleRequest{Bundle: bundle})
+	if err != nil || len(plan.GetFiles()) != 1 || plan.GetFiles()[0].GetPath() != "compose.yaml" ||
+		plan.GetFiles()[0].GetAction() != rpc.FileAction_FILE_ACTION_CREATE || !strings.Contains(plan.GetDiff(), "9007199254740993") {
+		t.Fatalf("unexpected bundle preview: %v, %v", plan, err)
+	}
+	for _, req := range []*rpc.PreviewBundleRequest{
+		{Bundle: bundle, ComposeFile: "../outside.yaml"},
+		{Bundle: bundle, ComposeFile: "nested/compose.yaml"},
+		{Bundle: bundle, ComposeFile: "compose.dev.yaml", BaseFile: "../outside.yaml"},
+		{Bundle: bundle, ComposeFile: filepath.Join(project, "compose.yaml")},
+	} {
+		if reply, err := client.PreviewBundle(ctx, req); status.Code(err) != codes.InvalidArgument ||
+			!strings.Contains(status.Convert(err).Message(), "file names in the configured project directory") || reply != nil {
+			t.Fatalf("expected bundle path rejection: %v, %v", reply, err)
+		}
+	}
 	if _, err := client.PreviewRemove(ctx, &rpc.PreviewRemoveRequest{Service: "cache", ComposeFile: "missing.yaml"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("expected rejection of missing file: %v", err)
 	}

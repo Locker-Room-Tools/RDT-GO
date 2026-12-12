@@ -1,8 +1,8 @@
 # .NET gRPC preview example
 
-The pilot exercises one workflow. A generated .NET client reads the parameter metadata for a local preset, then requests a Compose preview. The Go adapter calls RDT's existing manifest reader, parameter validator and dry-run planner.
+A generated .NET client reads the parameter metadata for a local preset, then requests single-preset and bundle previews. The Go adapter calls RDT's existing manifest reader, parameter validator and dry-run planner.
 
-The [shared contract](../../api/rdt/v1/rdt.proto) defines both operations. Grpc.Tools generates the C# client at build time. The Go service interface and messages are generated from the same file. Preset parameter keys are dynamic, and `ParameterValue` uses `oneof` for string, boolean and signed 64-bit integer values. Defaults, required fields and bounds come from the manifest.
+The [shared contract](../../api/rdt/v1/rdt.proto) defines the discovery and preview methods. Grpc.Tools generates the C# client at build time. The Go service interface and messages are generated from the same file. Preset parameter keys are dynamic, and `ParameterValue` uses `oneof` for string, boolean and signed 64-bit integer values. Defaults, required fields and bounds come from the manifest.
 
 ## Run the pilot
 
@@ -14,7 +14,7 @@ sh experiments/grpc-dotnet/smoke.sh
 
 The script uses a temporary project and starts an HTTP/2 gRPC listener on an available IPv4 loopback port. It stops the server and removes the fixture on exit. Extra arguments go to `dotnet build`, so a NuGet mirror can be selected using `--source`.
 
-The client checks manifest metadata, all three value types, exact preservation of `9007199254740993`, three validation errors and secret redaction. The script compares the original Compose file byte for byte and checks that the preview created no files. The pilot ran on macOS arm64 with Go 1.27.4 and .NET 10.
+The client checks manifest metadata, all three value types, exact preservation of `9007199254740993`, three validation errors, and secret redaction in single-preset and bundle previews. The script compares the original Compose file byte for byte and checks that the preview created no files. The pilot ran on macOS arm64 with Go 1.27.4 and .NET 10.
 
 ## Regenerate the Go bindings
 

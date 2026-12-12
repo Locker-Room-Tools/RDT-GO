@@ -67,6 +67,8 @@ func TestPreviewContracts(t *testing.T) {
 	}
 	t.Setenv("RDT_GRPC_TEST_BIN", filepath.Join(bin, "rdt-grpc"))
 	minPort, maxPort, count := int64(1), int64(65535), largeInteger
+	const bundle = "format_version: 1\npresets: [{id: redis}, {id: postgres}]\n#"
+	atBundleLimit := bundle + strings.Repeat("x", 64*1024-len(bundle))
 	for _, catalog := range []struct {
 		name, dir string
 		cases     []previewContractCase
@@ -82,13 +84,21 @@ func TestPreviewContracts(t *testing.T) {
 			{name: "add", tool: "add_preview", preset: "redis", params: map[string]any{"port": int64(16379), "publish": true},
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
 				diffContains: []string{"+++ b/compose.yaml", "redis:8-alpine", "127.0.0.1:16379:6379"}},
-			{name: "stack preserves request order", tool: "stack_preview",
-				bundle:       "format_version: 1\npresets: [{id: redis}, {id: postgres}]",
+			{name: "stack preserves request order at the byte limit", tool: "stack_preview",
+				bundle:       atBundleLimit,
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
 				diffContains: []string{"+++ b/compose.yaml", "+    redis:", "+    postgres:"}},
+			{name: "profiled stack defaults to base", tool: "stack_preview",
+				bundle:       "format_version: 2\npresets: [{id: postgres, name: demo-db, params: {port: 15432}}]\nprofiles: {demo: {demo-db: {port: 25432}}}",
+				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.yaml", Action: "create"}}},
+				diffContains: []string{`+    "demo-db":`, "127.0.0.1:15432:5432"}},
 			{name: "stack late port conflict", tool: "stack_preview",
 				bundle:   "format_version: 1\npresets: [{id: redis, params: {port: 55432, publish: true}}, {id: postgres, params: {port: 55432}}]",
-				cliError: "project_error", errorContains: "fixed published port 55432/tcp"},
+				cliError: "project_error", grpcError: codes.FailedPrecondition, errorContains: "fixed published port 55432/tcp"},
+			{name: "stack exceeds the byte limit", tool: "stack_preview", bundle: atBundleLimit[:len(atBundleLimit)-1] + "é",
+				cliError: "invalid_arguments", grpcError: codes.InvalidArgument, errorContains: "bundle exceeds 64 KiB"},
+			{name: "stack requires a regular Compose path", tool: "stack_preview", bundle: bundle, compose: "directory.yaml",
+				cliError: "project_error", grpcError: codes.FailedPrecondition, errorContains: "expected a regular file at the Compose path"},
 		}},
 		{name: "custom", dir: writeContractCatalog(t), cases: []previewContractCase{
 			{name: "list", tool: "preset_list", want: previewContractResult{Presets: []string{"private", "worker"}}},
@@ -117,10 +127,10 @@ func TestPreviewContracts(t *testing.T) {
 				diffContains: []string{"+++ b/compose.dev.yaml", "+[redacted]", "+++ b/custom/config.txt\n@@ -0,0 +1,1 @@\n+[redacted]"}},
 			{name: "stack malformed YAML does not reveal the input", tool: "stack_preview",
 				bundle:   "format_version: 1\npresets: [{id: private, params: {token: *" + inputCanary + "}}]",
-				cliError: "invalid_arguments", errorContains: "invalid bundle YAML"},
+				cliError: "invalid_arguments", grpcError: codes.InvalidArgument, errorContains: "invalid bundle YAML"},
 			{name: "stack invalid later preset", tool: "stack_preview",
 				bundle:   "format_version: 1\npresets: [{id: private, params: {count: 9007199254740993}}, {id: worker, params: {unknown: true}}]",
-				cliError: "preset_error", errorContains: "unknown parameter"},
+				cliError: "preset_error", grpcError: codes.InvalidArgument, errorContains: "unknown parameter"},
 			{name: "remove from override", tool: "remove_preview", service: "cache", compose: "compose.dev.yaml", base: "base.yaml",
 				want:         previewContractResult{Files: []add.FileChange{{Path: "compose.dev.yaml", Action: "update"}}, Service: "cache", Scope: "override", ServicePresent: true, Dependents: []string{"app"}},
 				diffContains: []string{"+++ b/compose.dev.yaml", "-[redacted]"}},
@@ -160,11 +170,9 @@ func TestPreviewContracts(t *testing.T) {
 					t.Run("mcp", func(t *testing.T) {
 						assertContractParity(t, cli, callContractMCP(t, mcpClient, project, fixture))
 					})
-					if fixture.tool != "stack_preview" {
-						t.Run("grpc", func(t *testing.T) {
-							assertContractParity(t, cli, callContractGRPC(t, grpcSession, fixture))
-						})
-					}
+					t.Run("grpc", func(t *testing.T) {
+						assertContractParity(t, cli, callContractGRPC(t, grpcSession, fixture))
+					})
 				})
 			}
 		})
@@ -223,6 +231,9 @@ func writeContractProject(t *testing.T) string {
     environment: {TOKEN: `+projectCanary+`}
 `)
 	write(t, filepath.Join(project, ".env"), "TOKEN="+projectCanary+"\n")
+	if err := os.Mkdir(filepath.Join(project, "directory.yaml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	return project
 }
 
@@ -551,6 +562,8 @@ func callContractGRPC(t *testing.T, client rpc.RdtPreviewClient, fixture preview
 		reply, err = client.ValidatePreset(ctx, &rpc.ValidatePresetRequest{PresetId: fixture.preset, Parameters: parameters})
 	case "add_preview":
 		reply, err = client.PreviewAdd(ctx, &rpc.PreviewAddRequest{PresetId: fixture.preset, Parameters: parameters, ComposeFile: fixture.compose, BaseFile: fixture.base})
+	case "stack_preview":
+		reply, err = client.PreviewBundle(ctx, &rpc.PreviewBundleRequest{Bundle: fixture.bundle, ComposeFile: fixture.compose, BaseFile: fixture.base})
 	case "remove_preview":
 		reply, err = client.PreviewRemove(ctx, &rpc.PreviewRemoveRequest{Service: fixture.service, ComposeFile: fixture.compose, BaseFile: fixture.base})
 	}
@@ -561,6 +574,9 @@ func callContractGRPC(t *testing.T, client rpc.RdtPreviewClient, fixture preview
 		t.Fatalf("expected gRPC status %s, got %v", fixture.grpcError, err)
 	}
 	if err != nil {
+		if fixture.tool == "stack_preview" {
+			return previewContractResult{ErrorMessage: status.Convert(err).Message()}
+		}
 		return previewContractResult{}
 	}
 	data, err := proto.Marshal(reply)
@@ -596,6 +612,8 @@ func normalizeContractGRPC(reply proto.Message) previewContractResult {
 	case *rpc.ValidatePresetResponse:
 		return previewContractResult{Preset: result.GetPresetId(), Valid: result.GetValid()}
 	case *rpc.PreviewAddResponse:
+		return previewContractResult{Files: normalizeContractFiles(result.GetFiles()), Diff: result.GetDiff()}
+	case *rpc.PreviewBundleResponse:
 		return previewContractResult{Files: normalizeContractFiles(result.GetFiles()), Diff: result.GetDiff()}
 	case *rpc.PreviewRemoveResponse:
 		return previewContractResult{

@@ -1,0 +1,22 @@
+format_version: 2
+presets:
+  - id: postgres
+    name: inventory-db
+    params:
+      port: 15432
+  - id: pgadmin
+    name: inventory-admin
+    references:
+      db_host: inventory-db
+profiles:
+  development:
+    inventory-db:
+      image: 'postgres:${PROFILE_POSTGRES_TAG:-16-alpine}'
+      port: 25432
+    inventory-admin:
+      publish: false
+  demo:
+    inventory-db:
+      port: 35432
+    inventory-admin:
+      port: 15050
