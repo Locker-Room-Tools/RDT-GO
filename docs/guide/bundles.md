@@ -27,6 +27,53 @@ To add to an existing base using an override, pass
 
 A format version 1 bundle can combine built-in IDs with [registered team presets](preset-authoring.md#register-a-team-catalog) such as `company/internal-api`. Each machine that uses the bundle must register the referenced catalog names. For a bundle that uses `--preset-dir`, use bare IDs from that directory.
 
+## Plan a managed bundle
+
+Run a plan against one Compose file before writing anything. A plan reads the selected profile, local preset sources, current project and any existing ownership records. It creates no project files or journal. Registered remote catalogs use their verified offline snapshots.
+
+```sh
+rdt bundle plan bundle.yaml -f compose.yaml
+rdt --json bundle plan bundle.yaml -f compose.yaml --check
+```
+
+The report lists each resource and its status.
+
+| Status | Meaning |
+| --- | --- |
+| `create` | A new resource can be added. |
+| `unchanged` | The current resource matches both the managed baseline and the desired result. |
+| `update` | A supported change is available for an unmodified managed resource. |
+| `manual_edit` | The current resource differs from the managed baseline. Review local edits. |
+| `conflict` | Ownership is ambiguous, a resource is unmanaged or the requested change cannot be applied safely. |
+| `removed` | A previously managed definition is absent from the bundle. Review it manually. |
+
+A regular plan exits with status 0 for an unchanged project or a plan containing only safe additions and updates. Manual review or an operational error gives status 1. Add `--check` to return 1 for **any** difference, including a new resource. With `--json`, invalid arguments return 2. A completed plan remains available in `result.resources` when a difference causes a nonzero exit.
+
+## Apply and update a managed bundle
+
+Start with a fresh project or a bundle that adds new resources. Use the same bundle path, Compose target and profile for later runs.
+
+```sh
+rdt bundle plan bundle.yaml -f compose.yaml
+rdt bundle apply bundle.yaml -f compose.yaml
+rdt bundle plan bundle.yaml -f compose.yaml --check
+```
+
+For example, set the `image` parameter on a Redis preset to a new literal tag in the same file. Review the plan before allowing updates.
+
+```sh
+rdt bundle plan bundle.yaml -f compose.yaml
+rdt bundle apply bundle.yaml -f compose.yaml --update
+```
+
+The first apply records the resources it creates. An identical replay leaves project files and history untouched. The default allows new resources. Changing a managed service image requires `--update`. RDT rechecks the plan under the project lock. It preserves comments and unrelated services. An edited resource, an unsupported change or a removed definition blocks the entire write. RDT never deletes a service, volume or generated file to reconcile a bundle.
+
+A managed selection belongs to one project directory, Compose filename, resolved bundle path and profile. Version 1 uses the preset ID for each instance. Version 2 uses the name and preset ID. Moving the bundle, copying the project or changing profiles does not transfer ownership. Use separate project directories for profiles that generate the same files. Changing the preset directory or replacing a registered catalog with a different source can also cause an ownership conflict. Rotating a verified pin at the same remote source preserves its identity. A pre-existing service remains unmanaged even if its contents match. This includes services created by `rdt add --bundle`, which retains its additive behavior.
+
+The project lock coordinates RDT commands. Wait for the command to finish before editing project files with another program. If a process is killed, first confirm the writer has stopped, inspect the project and follow the [stale lock guidance](compose.md#file-writes-and-recovery). Run `rdt history -f compose.yaml` to check the interrupted write, then plan again. RDT can recover a completed publication only when the file identities and contents match the journal. Review any partial files manually.
+
+Keep the previous bundle and project files in version control. To revert an image change, restore the previous parameter and review another plan before applying with `--update`. Managed writes have their own [history entries](history.md#storage-and-removal) and are ineligible for `rdt undo`.
+
 ## Export a supported Compose file
 
 Run `rdt bundle export -f compose.yaml` to print editable YAML. Use a new
