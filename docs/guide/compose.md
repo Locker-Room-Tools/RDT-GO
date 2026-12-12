@@ -191,6 +191,44 @@ Findings identify the file, line, and column. Port overlaps include the location
 
 When you supply multiple `-f` files, lint checks their YAML syntax and reports that Compose merging was skipped. It reports skipped checks for included projects, override tags, inherited services, reused YAML anchor names, and settings that require interpolation or YAML alias or merge resolution. It skips implicit dependencies such as links and cycle checks on dependencies involving services with profiles. It also skips port overlap checks for services with profiles or custom networking and for published ranges from which Docker chooses a port. Use `rdt compose check` for full project validation and `rdt compose diagnose` for runtime checks.
 
+### Publish lint findings to GitHub Code Scanning
+
+Run `rdt compose lint -f compose.yaml --format sarif > rdt.sarif` from the checkout root. The report uses SARIF 2.1.0, stable lint codes and relative URI locations. Paths outside the working directory and parent segments are rejected. Use `--json` separately. Errors still return status 1 and warnings still succeed.
+
+This example builds RDT from a separate checkout. Select a revision containing SARIF support and pin it to a reviewed commit in your workflow. Enable code scanning for the repository.
+
+```yaml
+name: Compose lint
+on: [push]
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          repository: Locker-Room-Tools/RDT-GO
+          path: .rdt-source
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: .rdt-source/go.mod
+          cache-dependency-path: .rdt-source/go.sum
+      - run: go -C .rdt-source build -o "$RUNNER_TEMP/rdt" ./cmd/rdt
+      - id: lint
+        run: '"$RUNNER_TEMP/rdt" compose lint -f compose.yaml --format sarif > rdt.sarif'
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && (steps.lint.outcome == 'success' || steps.lint.outcome == 'failure') }}
+        with:
+          sarif_file: rdt.sarif
+          category: rdt-compose
+```
+
+See [GitHub's SARIF upload guide](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/uploading-a-sarif-file-to-github) for permissions and repository requirements.
+
 ## Show service dependencies
 
 ```sh
