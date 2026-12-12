@@ -34,6 +34,8 @@ The configurable presets are PostgreSQL, Redis, MySQL, MariaDB, MongoDB, Valkey,
 
 Compose resolves relative bind paths from the project directory. Use an absolute path for the host platform or a relative path such as `./db data`. Quote paths with spaces or shell metacharacters. The diff shows the Compose YAML, where a literal dollar sign appears as `$$`. Redis keeps `/data` and PostgreSQL keeps `/var/lib/postgresql/data` as their container targets. RDT writes the Compose files and leaves existing data and host directories alone.
 
+For one-off generation, use [`--no-history`](history.md#generate-without-history) to skip SQLite and undo.
+
 ## Add several presets together
 
 List preset IDs before the flags. A dry run prints one diff covering the Compose file and all companion files. If any preset renders a secret parameter, the preview redacts the generated contents. Apply writes the batch under the project lock and rolls back newly created files if it fails before publishing Compose.
@@ -138,7 +140,9 @@ With no `platform`, RDT pins the OCI image index or Docker manifest list digest 
 
 The explicit online preview makes anonymous HTTPS requests to Docker Hub for token and manifest metadata. It sends supported public repository names and their literal tags. It uses no local Docker credentials and downloads no image layers. Resolution has a 12-second deadline and an 18-request limit, including token requests. Failed lookups produce a reason and leave the Compose file untouched.
 
-Apply the exact reviewed digest by copying the reported values. In this example `reviewed_digest` holds the `sha256:…` string from `resolved_digest`.
+For a service owned by a [managed bundle](bundles.md), copy the reviewed `proposed_image` to the bundle image parameter and review the plan with `--diff`. A direct digest edit would invalidate the ownership baseline, so RDT refuses that write.
+
+For other services, apply the exact reviewed digest by copying the reported values. In this example `reviewed_digest` holds the `sha256:…` string from `resolved_digest`.
 
 ```sh
 rdt compose image-digests -f compose.yaml --service app \
@@ -211,7 +215,7 @@ rdt compose lint -f compose.yaml
 rdt --json compose lint -f compose.yaml
 ```
 
-Lint checks a single standalone Compose file for references to undeclared `depends_on` services, including optional dependencies, as well as dependency cycles, undeclared networks and named volumes, and overlapping fixed TCP or UDP publications. It recognizes the implicit `default` network, anonymous volumes, and bind mounts. An explicit or implicit `latest` image tag and the absence of a Compose healthcheck produce warnings. An image may supply its own healthcheck.
+Lint checks a single standalone Compose file for references to undeclared `depends_on` services, including optional dependencies, as well as dependency cycles, undeclared networks and named volumes, and overlapping fixed TCP or UDP publications. It recognizes the implicit `default` network, anonymous volumes, and bind mounts. An explicit or implicit `latest` image tag produces a warning. A missing Compose healthcheck produces a `note` because the image may provide one. It becomes a warning if a dependency waits for `service_healthy`. A disabled or incomplete probe still produces a warning. Use a probe only when its command is available in the image and tests readiness for the selected configuration.
 
 Findings identify the file, line, and column. Port overlaps include the location of the earlier publication. Both output formats omit Compose values and parser messages. Errors produce a nonzero exit status. Warnings, including skipped checks, allow the command to succeed.
 

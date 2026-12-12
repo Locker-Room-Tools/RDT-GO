@@ -189,6 +189,8 @@ func (lint *composeLinter) checkServices(fields map[string]*yaml.Node, root *yam
 	volumes := lint.mapping(fields["volumes"], "Volume declarations cannot be read statically.")
 	dependencies := make(map[string][]*yaml.Node, len(known))
 	profiled := map[string]bool{}
+	healthRequired := map[string]bool{}
+	var withoutProbe []*yaml.Node
 
 	for service := range slices.Chunk(services.Content, 2) {
 		name, node := service[0], service[1]
@@ -204,13 +206,24 @@ func (lint *composeLinter) checkServices(fields map[string]*yaml.Node, root *yam
 			lint.skip(provider, "Service checks were skipped because a provider supplies the service.")
 			continue
 		}
-		dependencies[name.Value] = lint.checkDependencies(serviceFields["depends_on"], known)
+		dependencies[name.Value] = lint.checkDependencies(serviceFields["depends_on"], known, healthRequired)
 		profiled[name.Value] = lintHasProfiles(serviceFields["profiles"])
 		lint.checkImplicitDependencies(serviceFields)
 		lint.checkNetworks(serviceFields["networks"], networks)
 		lint.checkVolumes(serviceFields["volumes"], volumes)
 		lint.checkPorts(serviceFields, name.Value)
-		lint.checkAdvisories(name, serviceFields)
+		lint.checkAdvisories(serviceFields)
+		if serviceFields["healthcheck"] == nil {
+			withoutProbe = append(withoutProbe, name)
+		}
+	}
+	// A dependent may appear after its target in the document.
+	for _, name := range withoutProbe {
+		if healthRequired[name.Value] {
+			lint.add(name, "warning", "missing_healthcheck", "A dependency waits for service_healthy. Verify the image supplies a healthcheck or declare one in Compose.")
+		} else {
+			lint.add(name, "note", "missing_healthcheck", "No Compose healthcheck declared. The image may supply one.")
+		}
 	}
 	lint.checkCycles(services, dependencies, profiled)
 }
@@ -228,7 +241,7 @@ func (lint *composeLinter) checkImplicitDependencies(fields map[string]*yaml.Nod
 	}
 }
 
-func (lint *composeLinter) checkDependencies(node *yaml.Node, known map[string]*yaml.Node) []*yaml.Node {
+func (lint *composeLinter) checkDependencies(node *yaml.Node, known map[string]*yaml.Node, healthRequired map[string]bool) []*yaml.Node {
 	if node == nil {
 		return nil
 	}
@@ -256,6 +269,9 @@ func (lint *composeLinter) checkDependencies(node *yaml.Node, known map[string]*
 			if value := options["required"]; value != nil && value.Tag != "!!bool" {
 				lint.skip(value, "A depends_on required value cannot be read statically.")
 				continue
+			}
+			if condition := options["condition"]; lintString(entry[0]) && lintString(condition) && condition.Value == "service_healthy" {
+				healthRequired[entry[0].Value] = true
 			}
 			add(entry[0])
 		}
@@ -363,7 +379,7 @@ func (lint *composeLinter) checkVolumes(node *yaml.Node, declared map[string]*ya
 	}
 }
 
-func (lint *composeLinter) checkAdvisories(service *yaml.Node, fields map[string]*yaml.Node) {
+func (lint *composeLinter) checkAdvisories(fields map[string]*yaml.Node) {
 	if image := fields["image"]; image != nil {
 		if !lintString(image) {
 			lint.skip(image, "The image reference cannot be read statically.")
@@ -377,7 +393,6 @@ func (lint *composeLinter) checkAdvisories(service *yaml.Node, fields map[string
 	}
 	healthcheck := fields["healthcheck"]
 	if healthcheck == nil {
-		lint.add(service, "warning", "missing_healthcheck", "Service declares no Compose healthcheck.")
 		return
 	}
 	config := lint.mapping(healthcheck, "The healthcheck cannot be read statically.")

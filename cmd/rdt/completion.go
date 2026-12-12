@@ -66,7 +66,7 @@ type completionContext struct {
 }
 
 // A trailing "=" marks a flag that consumes a value.
-const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --dry-run --show-launch-command"
+const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --no-history --dry-run --show-launch-command"
 
 var completionContexts = map[string]completionContext{
 	"add":                     {"<preset>", batchCompletionFlags + " --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},
@@ -74,7 +74,7 @@ var completionContexts = map[string]completionContext{
 	"add bundle":              {"", batchCompletionFlags + " --profile="},
 	"bundle apply":            {"<file>", "-f= --preset-dir= --profile= --update"},
 	"bundle export":           {"", "-f="},
-	"bundle plan":             {"<file>", "-f= --preset-dir= --profile= --check"},
+	"bundle plan":             {"<file>", "-f= --preset-dir= --profile= --check --diff"},
 	"bundle validate":         {"<file>", "--preset-dir= --profile="},
 	"catalog add":             {},
 	"catalog add-remote":      {"<id>", "--url= --revision= --sha256="},

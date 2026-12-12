@@ -32,7 +32,7 @@ A format version 1 bundle can combine built-in IDs with [registered team presets
 Run a plan against one Compose file before writing anything. A plan reads the selected profile, local preset sources, current project and any existing ownership records. It creates no project files or journal. Registered remote catalogs use their verified offline snapshots.
 
 ```sh
-rdt bundle plan bundle.yaml -f compose.yaml
+rdt bundle plan bundle.yaml -f compose.yaml --diff
 rdt --json bundle plan bundle.yaml -f compose.yaml --check
 ```
 
@@ -47,6 +47,8 @@ The report lists each resource and its status.
 | `conflict` | Ownership is ambiguous, a resource is unmanaged or the requested change cannot be applied safely. |
 | `removed` | A previously managed definition is absent from the bundle. Review it manually. |
 
+Add `--diff` to see literal image additions and replacements for built-in presets. JSON adds a `diff` string only to affected service rows. RDT hides custom and secret-bearing image values and omits the diff for plans that need manual review. File contents, environment variables and full Compose documents stay out of the report.
+
 A regular plan exits with status 0 for an unchanged project or a plan containing only safe additions and updates. Manual review or an operational error gives status 1. Add `--check` to return 1 for **any** difference, including a new resource. With `--json`, invalid arguments return 2. A completed plan remains available in `result.resources` when a difference causes a nonzero exit.
 
 ## Apply and update a managed bundle
@@ -59,10 +61,10 @@ rdt bundle apply bundle.yaml -f compose.yaml
 rdt bundle plan bundle.yaml -f compose.yaml --check
 ```
 
-For example, set the `image` parameter on a Redis preset to a new literal tag in the same file. Review the plan before allowing updates.
+For example, set the `image` parameter on a Redis preset to a new literal tag in the same file. To pin a digest, use the full reviewed `tag@sha256:…` reference as the parameter. Review the plan before allowing updates.
 
 ```sh
-rdt bundle plan bundle.yaml -f compose.yaml
+rdt bundle plan bundle.yaml -f compose.yaml --diff
 rdt bundle apply bundle.yaml -f compose.yaml --update
 ```
 

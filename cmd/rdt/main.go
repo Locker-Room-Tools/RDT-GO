@@ -16,33 +16,35 @@ import (
 )
 
 const usage = `Usage:
+
+Generate a Compose project
   rdt
-  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--auto-port] [--dry-run] [--show-launch-command]
+  rdt add <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--network <name>] [--data-volume <key> | --data-bind <path>] [--container-name <name>] [--cpus <cores>] [--memory <size>] [[--set key=value]... | --params-stdin] [--auto-port] [--no-history] [--dry-run] [--show-launch-command]
                    [--healthcheck-interval <duration>] [--healthcheck-timeout <duration>] [--healthcheck-start-period <duration>] [--healthcheck-start-interval <duration>] [--healthcheck-retries <count>]
                    [--depends-on <service>[=<condition>]]...
-  rdt add <preset> <preset>... [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
-  rdt add --bundle <file> [--preset-dir <dir>] [--profile <name>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
-  rdt bundle export -f <compose-file>
-  rdt bundle plan <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--check]
-  rdt bundle apply <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--update]
-  rdt bundle validate <file> [--preset-dir <dir>] [--profile <name>]
+  rdt add <preset> <preset>... [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--no-history] [--dry-run] [--show-launch-command]
+  rdt add --bundle <file> [--preset-dir <dir>] [--profile <name>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--no-history] [--dry-run] [--show-launch-command]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
-  rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
-  rdt history [-f <compose-file>]
-  rdt history show <id> [-f <compose-file>]
-  rdt undo [-f <compose-file>] [--dry-run]
-  rdt doctor [-f <compose-file>]
-  rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
+
+Work with bundles
+  rdt bundle export -f <compose-file>
+  rdt bundle plan <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--check] [--diff]
+  rdt bundle apply <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--update]
+  rdt bundle validate <file> [--preset-dir <dir>] [--profile <name>]
+
+Explore and author presets
+  rdt preset list [--details] [--preset-dir <dir>]
+  rdt preset show <preset> [--preset-dir <dir>]
+  rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
+  rdt preset init <id> --preset-dir <dir>
   rdt catalog add <name> <dir>
   rdt catalog add-remote <name> --url <https-base> --revision <commit-id> --sha256 <digest>
   rdt catalog update <name> [--revision <commit-id> --sha256 <digest>]
   rdt catalog remove <name>
   rdt catalog list
-  rdt preset list [--details] [--preset-dir <dir>]
-  rdt preset show <preset> [--preset-dir <dir>]
-  rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
-  rdt preset init <id> --preset-dir <dir>
+
+Inspect and edit Compose files
   rdt compose lint -f <compose-file> [-f <override-file>]... [--format <text|sarif>]
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
@@ -54,6 +56,16 @@ const usage = `Usage:
   rdt compose image-digests -f <compose-file> [--service <name>] [--resolve]
                    or -f <compose-file> --service <name> --expect-image <ref> [--expect-platform <platform>] --apply <digest>
   rdt compose override <service> --base <base-file> -f <override-file> [--image <ref>] [--clear-ports] [--replace] [--dry-run]
+  rdt remove <service> [-f <compose-file>] [--base <base-file>] [--dry-run]
+
+Review local changes
+  rdt history [-f <compose-file>]
+  rdt history show <id> [-f <compose-file>]
+  rdt undo [-f <compose-file>] [--dry-run]
+
+Tools and global options
+  rdt doctor [-f <compose-file>]
+  rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
   rdt update [--check | --yes]
   rdt completion <bash|zsh|fish|powershell>
   rdt --version
@@ -240,6 +252,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		flags.Func("data-volume", "use a named Compose data volume by key", setMount(add.VolumeMount))
 		flags.Func("data-bind", "bind a host path to the preset data directory", setMount(add.BindMount))
 		flags.BoolVar(&listNetworks, "list-networks", false, "list the declared Compose network keys")
+		flags.BoolVar(&paths.NoHistory, "no-history", false, "skip the local history journal and undo")
 		flags.BoolVar(&dryRun, "dry-run", false, "show the proposed diff")
 		flags.BoolVar(&options.AutoPort, "auto-port", false, "choose available replacements for conflicting default host ports")
 		flags.BoolVar(&showLaunchCommand, "show-launch-command", false, "print Docker Compose startup commands after applying")
@@ -280,7 +293,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		var unsupported string
 		flags.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "preset-dir", "f", "base", "auto-port", "dry-run", "show-launch-command":
+			case "preset-dir", "f", "base", "auto-port", "no-history", "dry-run", "show-launch-command":
 			default:
 				if unsupported == "" {
 					unsupported = f.Name
@@ -305,7 +318,7 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		}
 	}
 	if listNetworks {
-		if !reflect.ValueOf(options).IsZero() || dryRun || *paramsStdin || len(overrides) != 0 {
+		if paths.NoHistory || !reflect.ValueOf(options).IsZero() || dryRun || *paramsStdin || len(overrides) != 0 {
 			return nil, invalidArguments("--list-networks only reads the selected Compose files")
 		}
 		networks, err := add.DeclaredNetworks(paths)

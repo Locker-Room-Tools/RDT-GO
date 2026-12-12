@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"rdt/internal/preset"
 )
 
 func TestLintComposeClean(t *testing.T) {
@@ -70,7 +72,7 @@ func TestLintComposeFindings(t *testing.T) {
 		code, severity string
 		line           int
 	}{
-		{"missing_healthcheck", "warning", 2},
+		{"missing_healthcheck", "note", 2},
 		{"latest_image", "warning", 3},
 		{"missing_dependency", "error", 4},
 		{"undeclared_network", "error", 5},
@@ -200,7 +202,11 @@ services:
 			}
 			codes := []string{}
 			for _, finding := range findings {
-				if finding.Severity != "warning" || finding.Location.Line < 1 || finding.Location.Column < 1 {
+				severity := "warning"
+				if finding.Code == "missing_healthcheck" {
+					severity = "note"
+				}
+				if finding.Severity != severity || finding.Location.Line < 1 || finding.Location.Column < 1 {
 					t.Fatalf("unexpected finding: %+v", finding)
 				}
 				codes = append(codes, finding.Code)
@@ -228,5 +234,55 @@ func TestLintComposeRejectsInvalidSourceWithoutExposingParserErrors(t *testing.T
 			findings[0].Location.Line != tc.line || strings.Contains(fmt.Sprint(findings, err), "secret") {
 			t.Fatalf("unexpected error: %v, %+v", err, findings)
 		}
+	}
+}
+
+func TestLintHealthcheckSeverity(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		file := filepath.Join(t.TempDir(), "compose.yaml")
+		db := "  db: {image: db:1}\n"
+		app := "  app: {image: app:1, depends_on: {db: {condition: service_healthy}}}\n"
+		body := db + app
+		if reverse {
+			body = app + db
+		}
+		writeFixture(t, file, "services:\n"+body+"  other: {image: other:1, healthcheck: {disable: true}}\n")
+		findings, err := LintCompose([]string{file})
+		if err != nil || len(findings) != 3 {
+			t.Fatalf("unexpected findings: %+v %v", findings, err)
+		}
+		expected := []string{"warning", "note", "warning"}
+		if reverse {
+			expected[0], expected[1] = expected[1], expected[0]
+		}
+		for i, f := range findings {
+			if f.Code != "missing_healthcheck" || f.Severity != expected[i] {
+				t.Fatalf("line %d: %+v", i+2, f)
+			}
+		}
+	}
+}
+
+func TestLintBuiltinDefaults(t *testing.T) {
+	ids, err := preset.List("")
+	if err != nil || len(ids) == 0 {
+		t.Fatalf("catalog: %v", err)
+	}
+	for _, id := range ids {
+		t.Run(id, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "compose.yaml")
+			if _, err := Run(ComposeFiles{Output: path, NoHistory: true}, id, "", nil, Options{}, false); err != nil {
+				t.Fatal(err)
+			}
+			findings, err := LintCompose([]string{path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, finding := range findings {
+				if finding.Code != "missing_healthcheck" || finding.Severity != "note" {
+					t.Errorf("unexpected diagnostic: %+v", finding)
+				}
+			}
+		})
 	}
 }

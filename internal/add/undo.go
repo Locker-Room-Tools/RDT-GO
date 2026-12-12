@@ -74,7 +74,7 @@ func undo(path string, dryRun bool, id int64, confirm func(UndoResult) bool) (Un
 			return result, &Failure{Kind: ApplyFailure, Err: errors.New("the Compose project directory changed after the undo preview")}
 		}
 	}
-	applied, err := apply(root, plan.target, nil, plan.restored, nil, false, historyEntry(history.Undo, plan.target, len(result.Files), nil), &plan.entry)
+	applied, err := apply(root, plan.target, nil, plan.restored, nil, false, historyEntry(history.Undo, plan.target, len(result.Files), nil), writeOptions{undo: &plan.entry})
 	if applied {
 		result.Status = Applied
 	}

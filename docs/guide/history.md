@@ -13,7 +13,7 @@ rdt --json history show 12
 
 History lists the latest operations first for the directory containing the selected Compose file. The default is the current directory. Base and override files in one directory share history, and directory symlink aliases point to the same history. Moving the project to a new directory starts a new journal.
 
-Successful adds, removals, service overrides, and environment-file writes create one entry each. A batch produces one entry for the whole apply. A dry run or declined confirmation leaves history untouched. The journal retains the newest 100 completed or interrupted operations per project.
+By default, successful adds, removals, service overrides, and environment-file writes create one entry each. A batch produces one entry for the whole apply. A dry run or declined confirmation leaves history untouched. The journal retains the newest 100 completed or interrupted operations per project.
 
 Each entry records the time, operation, target filename and file count. SQLite stores keyed file fingerprints and the byte ranges inserted during eligible additions. New eligible additions with companion files also record their paths, file modes, and keyed proofs of content and file identity. The private key is kept in a separate file. Credentials, environment values, diffs, and file contents stay out of the database and SQLite's temporary files.
 
@@ -22,6 +22,12 @@ Each entry records the time, operation, target filename and file count. SQLite s
 In the terminal UI, press uppercase **H** in the preset catalog to open project history. Press **F3** to select a different project's Compose file, or select an entry and press **Enter** for its details. For an eligible entry, press **p** to open the redacted undo preview. Press **Esc** to cancel, or press **Tab** to focus **Confirm Undo** and then **Enter** to apply that preview. The confirmation applies to the recorded target shown in the preview. If the project or operation has changed, return to history and build a fresh preview.
 
 The JSON detail has `entry`, `state_dir`, `undo_eligible`, and `undo_reason` fields. The entry's `reversible` flag records whether RDT saved an inverse. Current eligibility also requires the latest committed entry, a supported operation, and a Compose target that passes the undo checks. Eligibility reflects the time of inspection. Undo checks the project and target again when applying changes.
+
+## Generate without history
+
+Use `rdt add redis --no-history`, `rdt add redis postgres --no-history` or `rdt add --bundle stack.yaml --no-history` for one-off generation. The command skips opening the project journal, including recovery of earlier operations. It keeps project locking, collision checks, rollback on write errors and the existing `.rdt-cleanup` records for generated files.
+
+These writes have no history entry or automatic crash recovery. Inspect partial files manually after an interruption. A change to a previously recorded file can also make its earlier entry ineligible for undo. Normal writes still report journal errors. Managed `bundle apply` always needs the journal to verify ownership.
 
 ## Storage and removal
 

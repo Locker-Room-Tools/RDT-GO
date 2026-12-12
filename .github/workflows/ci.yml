@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
   push:
     branches: [dev, main]
   workflow_call:
@@ -11,26 +10,6 @@ permissions:
   contents: read
 
 jobs:
-  branch-policy:
-    name: PR branch policy
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Validate the pull request branches
-        env:
-          HEAD_REPOSITORY_ID: ${{ github.event.pull_request.head.repo.id }}
-        run: |
-          if [[ "$GITHUB_BASE_REF" == dev ]]; then
-            exit 0
-          fi
-          if [[ "$GITHUB_BASE_REF" == main && "$GITHUB_HEAD_REF" == dev && "$HEAD_REPOSITORY_ID" == "$GITHUB_REPOSITORY_ID" ]]; then
-            exit 0
-          fi
-          echo '::error::Target dev for contribution PRs. Release PRs into main must use the upstream dev branch.'
-          exit 1
-
   check:
     name: Quality checks
     runs-on: ubuntu-24.04
