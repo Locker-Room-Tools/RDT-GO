@@ -21,6 +21,7 @@ import (
 // Load must read the supplied canonical path and resolve the selected profile
 // on every call.
 type ManagedBundleInput struct {
+	Diff      bool
 	Paths     ComposeFiles
 	Path      string
 	Profile   string
@@ -45,6 +46,7 @@ type BundlePlan struct {
 }
 
 type BundlePlanResource struct {
+	Diff   string           `json:"diff,omitempty"`
 	Kind   string           `json:"kind"`
 	Target string           `json:"target"`
 	Status BundlePlanStatus `json:"status"`
@@ -83,7 +85,48 @@ func PlanBundle(input ManagedBundleInput) (BundlePlan, error) {
 	if err := checkPendingManagedPlan(journal); err != nil {
 		return BundlePlan{}, err
 	}
+	if input.Diff && plan.canPrepare() {
+		plan.describeImageChanges()
+	}
 	return plan.report, nil
+}
+
+// The structured plan already describes file and volume additions. Only
+// display validated image literals from built-ins. An earlier custom template
+// may have embedded a secret even if the current version no longer declares it.
+func (plan *compiledBundlePlan) describeImageChanges() {
+	for i, resource := range plan.resources {
+		if resource.kind != "service" || (resource.status != BundleUpdate && resource.status != BundleCreate) {
+			continue
+		}
+		next, err := lookup(resource.node, "image")
+		if err != nil || next == nil {
+			continue
+		}
+		row := &plan.report.Resources[i]
+		if resource.redact || !resource.builtin {
+			row.Diff = "+ image: <redacted>"
+			if resource.status == BundleUpdate {
+				row.Diff = "- image: <redacted>\n" + row.Diff
+			}
+			continue
+		}
+		if !managedLiteralImage(next) {
+			continue
+		}
+		if resource.status == BundleUpdate {
+			current, err := bundleComposeResource(plan.current, resource.kind, resource.name)
+			if err != nil || current == nil {
+				continue
+			}
+			old, err := lookup(current, "image")
+			if err != nil || !managedLiteralImage(old) {
+				continue
+			}
+			row.Diff = "- image: " + old.Value + "\n"
+		}
+		row.Diff += "+ image: " + next.Value
+	}
 }
 
 func checkPendingManagedPlan(journal *history.Journal) error {
@@ -119,7 +162,7 @@ type compiledBundleResource struct {
 	reason              string
 	current, desired    []byte
 	node                *yaml.Node
-	redact              bool
+	redact, builtin     bool
 }
 
 func (project composeProject) planBundle(input ManagedBundleInput, journal *history.Journal) (compiledBundlePlan, error) {
@@ -228,7 +271,7 @@ func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir strin
 				return nil, fmt.Errorf("invalid named instance in bundle preset %d", index+1)
 			}
 		}
-		if err := plan.collectResources(request, identity, result, incoming); err != nil {
+		if err := plan.collectResources(request, identity, result, incoming, directory == ""); err != nil {
 			return nil, fmt.Errorf("cannot identify resources in bundle preset %d", index+1)
 		}
 		if err := appendBatchFragment(plan.desired, sections, incoming); err != nil {
@@ -259,9 +302,9 @@ func managedPresetSource(request PresetRequest, presetDir string) (string, strin
 	return binding + "local\x00" + directory, directory, nil
 }
 
-func (plan *compiledBundlePlan) collectResources(request PresetRequest, binding string, result preset.Result, incoming *yaml.Node) error {
+func (plan *compiledBundlePlan) collectResources(request PresetRequest, binding string, result preset.Result, incoming *yaml.Node, builtin bool) error {
 	resource := compiledBundleResource{
-		binding: binding, revision: request.Revision,
+		binding: binding, revision: request.Revision, builtin: builtin,
 		integrity: request.Integrity, redact: result.HasSecrets,
 	}
 	plan.secret = plan.secret || result.HasSecrets

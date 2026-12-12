@@ -1,0 +1,33 @@
+name: Pull request branches
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  branch-policy:
+    name: PR branch policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate the pull request branches
+        env:
+          HEAD_REPOSITORY_ID: ${{ github.event.pull_request.head.repo.id }}
+        run: |
+          if [[ "$GITHUB_BASE_REF" == dev ]]; then
+            exit 0
+          fi
+          if [[ "$GITHUB_BASE_REF" == main && "$GITHUB_HEAD_REF" == dev && "$HEAD_REPOSITORY_ID" == "$GITHUB_REPOSITORY_ID" ]]; then
+            exit 0
+          fi
+          echo '::error::Target dev for contribution PRs. Release PRs into main must use the upstream dev branch.'
+          exit 1
+
+  retarget:
+    name: Test changed base
+    if: github.event.action == 'edited' && github.event.changes.base != null
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml

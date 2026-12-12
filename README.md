@@ -20,6 +20,8 @@ make build
 
 The same commands work as `rdt preset list` and `rdt add redis --dry-run` after installation. Preset discovery, previews, and file generation work without Docker. The `rdt compose check` command uses Docker Compose to validate a project.
 
+To generate a Compose file without a local SQLite history entry, run `rdt add redis --no-history`. The resulting project works with Docker Compose on its own. See [history and undo](docs/guide/history.md#generate-without-history) for the trade-offs.
+
 ## Documentation
 
 Read the [user guides](https://locker-room-tools.github.io/RDT-GO/) for Compose workflows, the preset catalog, custom presets, and JSON, MCP, and gRPC integrations.

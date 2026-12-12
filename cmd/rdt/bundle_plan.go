@@ -12,6 +12,7 @@ import (
 
 func runBundlePlan(args []string) (commandResult, error) {
 	flags := flag.NewFlagSet("bundle plan", flag.ContinueOnError)
+	diff := flags.Bool("diff", false, "show safe image changes")
 	check := flags.Bool("check", false, "fail if the plan contains any changes")
 	input, err := managedBundleInput(flags, args)
 	if errors.Is(err, flag.ErrHelp) {
@@ -20,6 +21,7 @@ func runBundlePlan(args []string) (commandResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	input.Diff = *diff
 	plan, err := add.PlanBundle(input)
 	if err != nil {
 		return nil, err
@@ -104,6 +106,9 @@ func (r bundlePlanResult) writeText(out io.Writer) error {
 		line := fmt.Sprintf("%-12s %s %q", resource.Status, resource.Kind, resource.Target)
 		if resource.Reason != "" {
 			line += "  " + resource.Reason
+		}
+		if resource.Diff != "" {
+			line += "\n  " + strings.ReplaceAll(resource.Diff, "\n", "\n  ")
 		}
 		if _, err := fmt.Fprintln(out, line); err != nil {
 			return err

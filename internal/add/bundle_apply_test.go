@@ -275,7 +275,7 @@ func testManagedBundleApplyRollback(t *testing.T, companionChange string) {
 	changes := plan.changes
 	entry := historyEntry(history.BundleApply, project.target, 1+len(changes.files), nil)
 	applied, err := withProjectWriteLock(project.root, func() (bool, error) {
-		return applyLocked(project.root, project.target, nil, changes.compose, changes.files, plan.secret, entry, nil, &managed)
+		return applyLocked(project.root, project.target, nil, changes.compose, changes.files, plan.secret, entry, writeOptions{managed: &managed})
 	})
 	if applied || !errors.Is(err, failure) {
 		t.Fatalf("rollback: applied=%v, error=%v", applied, err)
@@ -334,7 +334,7 @@ func TestManagedBundleRechecksComposeAfterCompanionVerification(t *testing.T) {
 	}}
 	entry := historyEntry(history.BundleApply, project.target, 1, nil)
 	applied, err := withProjectWriteLock(project.root, func() (bool, error) {
-		return applyLocked(project.root, project.target, nil, plan.changes.compose, nil, false, entry, nil, &managed)
+		return applyLocked(project.root, project.target, nil, plan.changes.compose, nil, false, entry, writeOptions{managed: &managed})
 	})
 	if applied || err == nil || calls != 2 || string(bundleApplyRead(t, input.Paths.Output)) != edited {
 		t.Fatalf("final verification missed an external edit: applied=%v, error=%v", applied, err)

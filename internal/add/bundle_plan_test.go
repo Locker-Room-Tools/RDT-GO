@@ -64,8 +64,12 @@ x-local: edit
 
 	const newImage = "nginx:1.28-alpine"
 	writeBundlePlanFixture(t, template, strings.Replace(bundlePlanCompose, "nginx:1.27-alpine", newImage, 1))
+	input.Diff = true
 	plan = mustPlanBundle(t, input)
 	assertBundleStatuses(t, plan, BundleUnchanged, BundleUpdate, BundleUnchanged)
+	if plan.Resources[1].Diff != "- image: <redacted>\n+ image: <redacted>" {
+		t.Fatalf("custom image diff: %+v", plan.Resources[1])
+	}
 	if !plan.HasDrift() {
 		t.Fatal("a managed image update did not report drift")
 	}
@@ -114,6 +118,7 @@ func TestBundlePlanRenamesAndUnownedCollisions(t *testing.T) {
 
 func TestBundlePlanRedactsSecretRenderedNames(t *testing.T) {
 	input, template := bundlePlanFixture(t)
+	input.Diff = true
 	const value = "secret-resource-token"
 	manifest := `format_version: 1
 id: web
@@ -139,7 +144,7 @@ parameters:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Resources[0].Target != "<redacted>" || strings.Contains(string(data), value) {
+	if plan.Resources[0].Diff != "+ image: <redacted>" || plan.Resources[0].Target != "<redacted>" || strings.Contains(string(data), value) {
 		t.Fatalf("plan exposed rendered secret input: %s", data)
 	}
 }

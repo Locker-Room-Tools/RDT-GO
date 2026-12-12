@@ -32,13 +32,13 @@ The script creates archives for Linux, macOS and Windows on amd64 and arm64. Arc
 
 GitHub uses `main` as the default branch. Set the base branch to `dev` for development pull requests. In the GitHub CLI, use `gh pr create --base dev`. GitHub Pages publishes from `/docs` on `main`.
 
-Once the [Dependabot configuration](../.github/dependabot.yml) reaches `main`, Dependabot version updates target `dev`. Dependabot security updates target `main` because it is the default branch. The branch policy requires changes to go through `dev` before reaching `main`.
+The [Dependabot configuration](../.github/dependabot.yml) targets `dev` for version updates. Dependabot security updates target `main` because it is the default branch. The branch policy requires changes to go through `dev` before reaching `main`.
+
+The [branch policy](../.github/workflows/branch-policy.yml) checks the source and target again on PR edits, including branch changes. Quality checks run when a PR opens, reopens, changes its base branch or receives new commits. Editing the PR description alone leaves the previous quality checks intact.
 
 Both branches require pull requests and block force pushes and branch deletion. The ruleset for `main` also requires the `PR branch policy` check from GitHub Actions. With loose required checks, the next release PR can merge from `dev` even when `main` has a newer release merge commit.
 
 The maintainer should inspect changes to `.github/workflows/` before merging because a PR can edit the check that validates its branches.
-
-For the initial rollout, merge the branch policy PR into `dev` first. Then open the release PR from `dev` into `main`.
 
 ## Verify locally
 
