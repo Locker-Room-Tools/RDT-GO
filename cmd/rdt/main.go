@@ -28,10 +28,12 @@ const usage = `Usage:
   rdt history [-f <compose-file>]
   rdt history show <id> [-f <compose-file>]
   rdt undo [-f <compose-file>] [--dry-run]
+  rdt doctor [-f <compose-file>]
   rdt uninstall <rdt|rdt-mcp|rdt-grpc|all> [--bin-dir <dir>]
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
   rdt preset validate <preset> [[--set key=value]... | --params-stdin] [--preset-dir <dir>]
+  rdt preset init <id> --preset-dir <dir>
   rdt compose lint -f <compose-file> [-f <override-file>]... [--format <text|sarif>]
   rdt compose check -f <compose-file> [-f <override-file>]... [--env-file <file>]
   rdt compose diagnose -f <compose-file> [-f <override-file>]... [--env-file <file>]
@@ -88,7 +90,7 @@ func run(args []string, input io.Reader, out io.Writer) error {
 	}
 	if err != nil {
 		switch result.(type) {
-		case composeDiagnostics, composeLintResult:
+		case composeDiagnostics, composeLintResult, doctorResult:
 			return errors.Join(err, result.writeText(out))
 		}
 		return err
@@ -119,6 +121,9 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 	if len(args) > 0 && args[0] == "undo" {
 		return runUndo(args[1:])
 	}
+	if len(args) > 0 && args[0] == "doctor" {
+		return runDoctor(args[1:])
+	}
 
 	if len(args) > 0 && args[0] == "uninstall" {
 		return runUninstall(args[1:])
@@ -132,6 +137,8 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		switch args[1] {
 		case "list", "show":
 			return runPresetDiscovery(args[1:])
+		case "init":
+			return runPresetInit(args[2:])
 		}
 	}
 
