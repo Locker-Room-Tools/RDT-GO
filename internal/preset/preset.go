@@ -40,6 +40,7 @@ type File struct {
 }
 
 type manifest struct {
+	Instance      *instanceDeclaration    `yaml:"instance"`
 	FormatVersion yaml.Node               `yaml:"format_version"`
 	ID            string                  `yaml:"id"`
 	Category      string                  `yaml:"category"`
@@ -89,7 +90,7 @@ func Load(id, dir string) (*Loaded, error) {
 		return nil, err
 	}
 
-	config, err := readManifest(source, id)
+	config, err := readManifest(source, id, dir == "")
 	if err != nil {
 		closePreset()
 		return nil, fmt.Errorf("preset %q: %w", id, err)
@@ -127,7 +128,7 @@ func (p *Loaded) Render(overrides map[string]any) (Result, error) {
 	return result, nil
 }
 
-func readManifest(source fs.FS, id string) (manifest, error) {
+func readManifest(source fs.FS, id string, embedded bool) (manifest, error) {
 	data, err := readRegular(source, "preset.yaml")
 	if err != nil {
 		return manifest{}, errors.New("cannot read preset.yaml")
@@ -146,6 +147,9 @@ func readManifest(source fs.FS, id string) (manifest, error) {
 		return manifest{}, errors.New("preset.yaml requires format_version 1 and a matching ID")
 	}
 
+	if !embedded && config.Instance != nil {
+		return manifest{}, errors.New("instance declarations require the built-in preset catalog")
+	}
 	return config, nil
 }
 

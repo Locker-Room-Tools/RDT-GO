@@ -2,6 +2,8 @@ format_version: 1
 id: rabbitmq
 category: messaging
 compose: compose.yaml.tmpl
+instance:
+  storage: data
 parameters:
   image:
     type: string

@@ -2,6 +2,9 @@ format_version: 1
 id: mongodb
 category: database
 compose: compose.yaml.tmpl
+instance:
+  storage: data
+  service_port: 27017
 parameters:
   image:
     type: string

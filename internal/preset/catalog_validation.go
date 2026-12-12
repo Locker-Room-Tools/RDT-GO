@@ -63,7 +63,7 @@ func ValidateCatalog(dir string) ([]string, error) {
 }
 
 func validateCatalogPreset(source fs.FS, id string) error {
-	config, err := readManifest(source, id)
+	config, err := readManifest(source, id, false)
 	if err != nil {
 		return err
 	}

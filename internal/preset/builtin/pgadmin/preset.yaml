@@ -2,6 +2,14 @@ format_version: 1
 id: pgadmin
 category: database-admin
 compose: compose.yaml.tmpl
+instance:
+  storage: data
+  reference:
+    parameter: db_host
+    providers: [postgres]
+    required: false
+    value: host
+    port_parameter: db_port
 parameters:
   image:
     type: string

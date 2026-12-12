@@ -14,6 +14,7 @@ import (
 type instanceBinding struct {
 	overrides  map[string]any
 	dependency string
+	stateless  bool
 }
 
 func resolveInstanceBindings(requests []PresetRequest) (map[string]instanceBinding, error) {
@@ -44,66 +45,68 @@ func resolveInstanceBindings(requests []PresetRequest) (map[string]instanceBindi
 }
 
 func bindInstance(request PresetRequest, byName map[string]PresetRequest) (instanceBinding, error) {
-	binding := instanceBinding{overrides: request.Overrides}
-	parameter, providers, required := BundleInstanceReference(request.ID)
-	provider := strings.Join(providers, " or ")
-	if parameter == "db_host" {
-		if _, supplied := request.Overrides["db_port"]; supplied {
-			return binding, fmt.Errorf("named %s uses the internal port of its database instead of params.db_port", request.ID)
-		}
+	info, err := preset.BuiltinInstance(request.ID)
+	if err != nil {
+		return instanceBinding{}, err
 	}
-	if _, supplied := request.Overrides[parameter]; parameter != "" && supplied {
-		return binding, fmt.Errorf("use references.%s to select a named %s instance", parameter, provider)
-	}
-	target, linked := request.References[parameter]
-	if len(request.References) != 0 && (parameter == "" || !linked || len(request.References) != 1) {
-		return binding, errors.New("unsupported instance reference parameter")
-	}
-	if !linked {
-		if required {
-			return binding, fmt.Errorf("references.%s must select a named %s instance", parameter, provider)
+	binding := instanceBinding{overrides: request.Overrides, stateless: info.Storage == "none"}
+	ref := info.Reference
+	key := ref.Parameter
+	if key == "" {
+		if len(request.References) > 0 {
+			return binding, errors.New("unsupported instance reference parameter")
 		}
 		return binding, nil
 	}
-	if !slices.Contains(providers, byName[target].ID) {
-		return binding, fmt.Errorf("references.%s must name a %s instance in the bundle", parameter, provider)
+	if _, supplied := request.Overrides[ref.PortParameter]; ref.PortParameter != "" && supplied {
+		return binding, fmt.Errorf("named %s uses the internal port of its database instead of params.%s", request.ID, ref.PortParameter)
 	}
-	value := target
-	switch source := byName[target]; source.ID {
-	case "prometheus":
-		value = "http://" + target + ":9090"
-	case "kafka":
-		port := 9092
-		if supplied, ok := source.Overrides["internal_port"]; ok {
-			number, err := strconv.ParseUint(fmt.Sprint(supplied), 10, 16)
-			if err != nil || number == 0 {
-				return binding, errors.New("invalid Kafka internal port")
-			}
-			port = int(number)
+	if _, supplied := request.Overrides[key]; supplied {
+		return binding, referenceError(ref, byName, "use references.%s to select a named %s instance")
+	}
+	target, linked := request.References[key]
+	if len(request.References) != 0 && (!linked || len(request.References) != 1) {
+		return binding, referenceError(ref, byName, "unsupported instance reference parameter, use references.%s for a %s instance")
+	}
+	if !linked {
+		if ref.Required {
+			return binding, referenceError(ref, byName, "references.%s must select a named %s instance")
 		}
-		value = fmt.Sprintf("%s:%d", target, port)
+		return binding, nil
 	}
-	binding.overrides = make(map[string]any, len(request.Overrides)+1)
+	source := byName[target]
+	if !slices.Contains(ref.Providers, source.ID) {
+		return binding, referenceError(ref, byName, "references.%s must name a %s instance in the bundle")
+	}
+	provider, err := preset.BuiltinInstance(source.ID)
+	if err != nil {
+		return binding, err
+	}
+	port, err := provider.ServicePort(source.Overrides)
+	if err != nil {
+		return binding, err
+	}
+	binding.overrides = make(map[string]any, len(request.Overrides)+2)
 	maps.Copy(binding.overrides, request.Overrides)
-	binding.overrides[parameter] = value
+	binding.overrides[key] = ref.Address(target, strconv.FormatInt(port, 10))
+	if ref.PortParameter != "" {
+		binding.overrides[ref.PortParameter] = port
+	}
 	binding.dependency = target
 	return binding, nil
 }
 
-// BundleInstanceReference describes the optional or required reference for a v2 preset.
-func BundleInstanceReference(id string) (parameter string, providers []string, required bool) {
-	switch id {
-	case "pgadmin":
-		return "db_host", []string{"postgres"}, false
-	case "phpmyadmin":
-		return "db_host", []string{"mysql", "mariadb"}, true
-	case "mongo-express":
-		return "db_host", []string{"mongodb"}, true
-	case "kafka-ui":
-		return "bootstrap_servers", []string{"kafka"}, true
-	case "grafana":
-		return "prometheus_url", []string{"prometheus"}, true
-	default:
-		return "", nil, false
+func referenceError(ref preset.InstanceReference, byName map[string]PresetRequest, format string) error {
+	message := fmt.Sprintf(format, ref.Parameter, strings.Join(ref.Providers, " or "))
+	var candidates []string
+	for name, request := range byName {
+		if slices.Contains(ref.Providers, request.ID) {
+			candidates = append(candidates, name)
+		}
 	}
+	if len(candidates) > 0 {
+		slices.Sort(candidates)
+		message += ". Compatible instances: " + strings.Join(candidates, ", ")
+	}
+	return errors.New(message)
 }
