@@ -270,6 +270,9 @@ func (j *Journal) finishManaged(tx *sql.Tx, id int64, status Status) error {
 	if err != nil {
 		return err
 	}
+	if status != Committed && status != Interrupted {
+		return errors.New("managed bundle apply requires a terminal status")
+	}
 	if status == Committed {
 		var instanceID, compose, proof string
 		var payload []byte
