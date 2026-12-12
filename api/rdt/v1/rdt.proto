@@ -11,6 +11,7 @@ service RdtPreview {
   rpc ValidatePreset(ValidatePresetRequest) returns (ValidatePresetResponse);
   rpc PreviewAdd(PreviewAddRequest) returns (PreviewAddResponse);
   rpc PreviewRemove(PreviewRemoveRequest) returns (PreviewRemoveResponse);
+  rpc PreviewBundle(PreviewBundleRequest) returns (PreviewBundleResponse);
 }
 
 message ListPresetsRequest {}
@@ -106,4 +107,16 @@ message PreviewRemoveResponse {
   RemovalScope scope = 4;
   bool service_present = 5;
   repeated string dependents = 6;
+}
+
+message PreviewBundleRequest {
+  // Inline bundle YAML, limited to 64 KiB.
+  string bundle = 1;
+  string compose_file = 2;
+  string base_file = 3;
+}
+
+message PreviewBundleResponse {
+  repeated FileChange files = 1;
+  string diff = 2;
 }

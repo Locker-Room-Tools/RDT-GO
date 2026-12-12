@@ -24,6 +24,7 @@ const (
 	RdtPreview_ValidatePreset_FullMethodName = "/rdt.v1.RdtPreview/ValidatePreset"
 	RdtPreview_PreviewAdd_FullMethodName     = "/rdt.v1.RdtPreview/PreviewAdd"
 	RdtPreview_PreviewRemove_FullMethodName  = "/rdt.v1.RdtPreview/PreviewRemove"
+	RdtPreview_PreviewBundle_FullMethodName  = "/rdt.v1.RdtPreview/PreviewBundle"
 )
 
 // RdtPreviewClient is the client API for RdtPreview service.
@@ -35,6 +36,7 @@ type RdtPreviewClient interface {
 	ValidatePreset(ctx context.Context, in *ValidatePresetRequest, opts ...grpc.CallOption) (*ValidatePresetResponse, error)
 	PreviewAdd(ctx context.Context, in *PreviewAddRequest, opts ...grpc.CallOption) (*PreviewAddResponse, error)
 	PreviewRemove(ctx context.Context, in *PreviewRemoveRequest, opts ...grpc.CallOption) (*PreviewRemoveResponse, error)
+	PreviewBundle(ctx context.Context, in *PreviewBundleRequest, opts ...grpc.CallOption) (*PreviewBundleResponse, error)
 }
 
 type rdtPreviewClient struct {
@@ -95,6 +97,16 @@ func (c *rdtPreviewClient) PreviewRemove(ctx context.Context, in *PreviewRemoveR
 	return out, nil
 }
 
+func (c *rdtPreviewClient) PreviewBundle(ctx context.Context, in *PreviewBundleRequest, opts ...grpc.CallOption) (*PreviewBundleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PreviewBundleResponse)
+	err := c.cc.Invoke(ctx, RdtPreview_PreviewBundle_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RdtPreviewServer is the server API for RdtPreview service.
 // All implementations must embed UnimplementedRdtPreviewServer
 // for forward compatibility.
@@ -104,6 +116,7 @@ type RdtPreviewServer interface {
 	ValidatePreset(context.Context, *ValidatePresetRequest) (*ValidatePresetResponse, error)
 	PreviewAdd(context.Context, *PreviewAddRequest) (*PreviewAddResponse, error)
 	PreviewRemove(context.Context, *PreviewRemoveRequest) (*PreviewRemoveResponse, error)
+	PreviewBundle(context.Context, *PreviewBundleRequest) (*PreviewBundleResponse, error)
 	mustEmbedUnimplementedRdtPreviewServer()
 }
 
@@ -128,6 +141,9 @@ func (UnimplementedRdtPreviewServer) PreviewAdd(context.Context, *PreviewAddRequ
 }
 func (UnimplementedRdtPreviewServer) PreviewRemove(context.Context, *PreviewRemoveRequest) (*PreviewRemoveResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PreviewRemove not implemented")
+}
+func (UnimplementedRdtPreviewServer) PreviewBundle(context.Context, *PreviewBundleRequest) (*PreviewBundleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PreviewBundle not implemented")
 }
 func (UnimplementedRdtPreviewServer) mustEmbedUnimplementedRdtPreviewServer() {}
 func (UnimplementedRdtPreviewServer) testEmbeddedByValue()                    {}
@@ -240,6 +256,24 @@ func _RdtPreview_PreviewRemove_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RdtPreview_PreviewBundle_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PreviewBundleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RdtPreviewServer).PreviewBundle(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RdtPreview_PreviewBundle_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RdtPreviewServer).PreviewBundle(ctx, req.(*PreviewBundleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RdtPreview_ServiceDesc is the grpc.ServiceDesc for RdtPreview service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -266,6 +300,10 @@ var RdtPreview_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PreviewRemove",
 			Handler:    _RdtPreview_PreviewRemove_Handler,
+		},
+		{
+			MethodName: "PreviewBundle",
+			Handler:    _RdtPreview_PreviewBundle_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

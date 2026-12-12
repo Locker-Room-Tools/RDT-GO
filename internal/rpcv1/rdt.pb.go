@@ -965,6 +965,119 @@ func (x *PreviewRemoveResponse) GetDependents() []string {
 	return nil
 }
 
+type PreviewBundleRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Inline bundle YAML, limited to 64 KiB.
+	Bundle        string `protobuf:"bytes,1,opt,name=bundle,proto3" json:"bundle,omitempty"`
+	ComposeFile   string `protobuf:"bytes,2,opt,name=compose_file,json=composeFile,proto3" json:"compose_file,omitempty"`
+	BaseFile      string `protobuf:"bytes,3,opt,name=base_file,json=baseFile,proto3" json:"base_file,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewBundleRequest) Reset() {
+	*x = PreviewBundleRequest{}
+	mi := &file_rdt_v1_rdt_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewBundleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewBundleRequest) ProtoMessage() {}
+
+func (x *PreviewBundleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_rdt_v1_rdt_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewBundleRequest.ProtoReflect.Descriptor instead.
+func (*PreviewBundleRequest) Descriptor() ([]byte, []int) {
+	return file_rdt_v1_rdt_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *PreviewBundleRequest) GetBundle() string {
+	if x != nil {
+		return x.Bundle
+	}
+	return ""
+}
+
+func (x *PreviewBundleRequest) GetComposeFile() string {
+	if x != nil {
+		return x.ComposeFile
+	}
+	return ""
+}
+
+func (x *PreviewBundleRequest) GetBaseFile() string {
+	if x != nil {
+		return x.BaseFile
+	}
+	return ""
+}
+
+type PreviewBundleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Files         []*FileChange          `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	Diff          string                 `protobuf:"bytes,2,opt,name=diff,proto3" json:"diff,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewBundleResponse) Reset() {
+	*x = PreviewBundleResponse{}
+	mi := &file_rdt_v1_rdt_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewBundleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewBundleResponse) ProtoMessage() {}
+
+func (x *PreviewBundleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_rdt_v1_rdt_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewBundleResponse.ProtoReflect.Descriptor instead.
+func (*PreviewBundleResponse) Descriptor() ([]byte, []int) {
+	return file_rdt_v1_rdt_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PreviewBundleResponse) GetFiles() []*FileChange {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *PreviewBundleResponse) GetDiff() string {
+	if x != nil {
+		return x.Diff
+	}
+	return ""
+}
+
 var File_rdt_v1_rdt_proto protoreflect.FileDescriptor
 
 const file_rdt_v1_rdt_proto_rawDesc = "" +
@@ -1040,7 +1153,14 @@ const file_rdt_v1_rdt_proto_rawDesc = "" +
 	"\x0fservice_present\x18\x05 \x01(\bR\x0eservicePresent\x12\x1e\n" +
 	"\n" +
 	"dependents\x18\x06 \x03(\tR\n" +
-	"dependents*\x82\x01\n" +
+	"dependents\"n\n" +
+	"\x14PreviewBundleRequest\x12\x16\n" +
+	"\x06bundle\x18\x01 \x01(\tR\x06bundle\x12!\n" +
+	"\fcompose_file\x18\x02 \x01(\tR\vcomposeFile\x12\x1b\n" +
+	"\tbase_file\x18\x03 \x01(\tR\bbaseFile\"U\n" +
+	"\x15PreviewBundleResponse\x12(\n" +
+	"\x05files\x18\x01 \x03(\v2\x12.rdt.v1.FileChangeR\x05files\x12\x12\n" +
+	"\x04diff\x18\x02 \x01(\tR\x04diff*\x82\x01\n" +
 	"\rParameterKind\x12\x1e\n" +
 	"\x1aPARAMETER_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15PARAMETER_KIND_STRING\x10\x01\x12\x1a\n" +
@@ -1054,7 +1174,7 @@ const file_rdt_v1_rdt_proto_rawDesc = "" +
 	"\fRemovalScope\x12\x1d\n" +
 	"\x19REMOVAL_SCOPE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15REMOVAL_SCOPE_COMPOSE\x10\x01\x12\x1a\n" +
-	"\x16REMOVAL_SCOPE_OVERRIDE\x10\x022\x89\x03\n" +
+	"\x16REMOVAL_SCOPE_OVERRIDE\x10\x022\xd7\x03\n" +
 	"\n" +
 	"RdtPreview\x12F\n" +
 	"\vListPresets\x12\x1a.rdt.v1.ListPresetsRequest\x1a\x1b.rdt.v1.ListPresetsResponse\x12O\n" +
@@ -1062,7 +1182,8 @@ const file_rdt_v1_rdt_proto_rawDesc = "" +
 	"\x0eValidatePreset\x12\x1d.rdt.v1.ValidatePresetRequest\x1a\x1e.rdt.v1.ValidatePresetResponse\x12C\n" +
 	"\n" +
 	"PreviewAdd\x12\x19.rdt.v1.PreviewAddRequest\x1a\x1a.rdt.v1.PreviewAddResponse\x12L\n" +
-	"\rPreviewRemove\x12\x1c.rdt.v1.PreviewRemoveRequest\x1a\x1d.rdt.v1.PreviewRemoveResponseB\"Z\x12rdt/internal/rpcv1\xaa\x02\vRdt.Grpc.V1b\x06proto3"
+	"\rPreviewRemove\x12\x1c.rdt.v1.PreviewRemoveRequest\x1a\x1d.rdt.v1.PreviewRemoveResponse\x12L\n" +
+	"\rPreviewBundle\x12\x1c.rdt.v1.PreviewBundleRequest\x1a\x1d.rdt.v1.PreviewBundleResponseB\"Z\x12rdt/internal/rpcv1\xaa\x02\vRdt.Grpc.V1b\x06proto3"
 
 var (
 	file_rdt_v1_rdt_proto_rawDescOnce sync.Once
@@ -1077,7 +1198,7 @@ func file_rdt_v1_rdt_proto_rawDescGZIP() []byte {
 }
 
 var file_rdt_v1_rdt_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_rdt_v1_rdt_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_rdt_v1_rdt_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_rdt_v1_rdt_proto_goTypes = []any{
 	(ParameterKind)(0),             // 0: rdt.v1.ParameterKind
 	(FileAction)(0),                // 1: rdt.v1.FileAction
@@ -1095,36 +1216,41 @@ var file_rdt_v1_rdt_proto_goTypes = []any{
 	(*PreviewAddResponse)(nil),     // 13: rdt.v1.PreviewAddResponse
 	(*PreviewRemoveRequest)(nil),   // 14: rdt.v1.PreviewRemoveRequest
 	(*PreviewRemoveResponse)(nil),  // 15: rdt.v1.PreviewRemoveResponse
-	nil,                            // 16: rdt.v1.ValidatePresetRequest.ParametersEntry
-	nil,                            // 17: rdt.v1.PreviewAddRequest.ParametersEntry
+	(*PreviewBundleRequest)(nil),   // 16: rdt.v1.PreviewBundleRequest
+	(*PreviewBundleResponse)(nil),  // 17: rdt.v1.PreviewBundleResponse
+	nil,                            // 18: rdt.v1.ValidatePresetRequest.ParametersEntry
+	nil,                            // 19: rdt.v1.PreviewAddRequest.ParametersEntry
 }
 var file_rdt_v1_rdt_proto_depIdxs = []int32{
 	7,  // 0: rdt.v1.DescribePresetResponse.parameters:type_name -> rdt.v1.Parameter
 	0,  // 1: rdt.v1.Parameter.kind:type_name -> rdt.v1.ParameterKind
 	8,  // 2: rdt.v1.Parameter.default_value:type_name -> rdt.v1.ParameterValue
-	16, // 3: rdt.v1.ValidatePresetRequest.parameters:type_name -> rdt.v1.ValidatePresetRequest.ParametersEntry
-	17, // 4: rdt.v1.PreviewAddRequest.parameters:type_name -> rdt.v1.PreviewAddRequest.ParametersEntry
+	18, // 3: rdt.v1.ValidatePresetRequest.parameters:type_name -> rdt.v1.ValidatePresetRequest.ParametersEntry
+	19, // 4: rdt.v1.PreviewAddRequest.parameters:type_name -> rdt.v1.PreviewAddRequest.ParametersEntry
 	1,  // 5: rdt.v1.FileChange.action:type_name -> rdt.v1.FileAction
 	12, // 6: rdt.v1.PreviewAddResponse.files:type_name -> rdt.v1.FileChange
 	12, // 7: rdt.v1.PreviewRemoveResponse.files:type_name -> rdt.v1.FileChange
 	2,  // 8: rdt.v1.PreviewRemoveResponse.scope:type_name -> rdt.v1.RemovalScope
-	8,  // 9: rdt.v1.ValidatePresetRequest.ParametersEntry.value:type_name -> rdt.v1.ParameterValue
-	8,  // 10: rdt.v1.PreviewAddRequest.ParametersEntry.value:type_name -> rdt.v1.ParameterValue
-	3,  // 11: rdt.v1.RdtPreview.ListPresets:input_type -> rdt.v1.ListPresetsRequest
-	5,  // 12: rdt.v1.RdtPreview.DescribePreset:input_type -> rdt.v1.DescribePresetRequest
-	9,  // 13: rdt.v1.RdtPreview.ValidatePreset:input_type -> rdt.v1.ValidatePresetRequest
-	11, // 14: rdt.v1.RdtPreview.PreviewAdd:input_type -> rdt.v1.PreviewAddRequest
-	14, // 15: rdt.v1.RdtPreview.PreviewRemove:input_type -> rdt.v1.PreviewRemoveRequest
-	4,  // 16: rdt.v1.RdtPreview.ListPresets:output_type -> rdt.v1.ListPresetsResponse
-	6,  // 17: rdt.v1.RdtPreview.DescribePreset:output_type -> rdt.v1.DescribePresetResponse
-	10, // 18: rdt.v1.RdtPreview.ValidatePreset:output_type -> rdt.v1.ValidatePresetResponse
-	13, // 19: rdt.v1.RdtPreview.PreviewAdd:output_type -> rdt.v1.PreviewAddResponse
-	15, // 20: rdt.v1.RdtPreview.PreviewRemove:output_type -> rdt.v1.PreviewRemoveResponse
-	16, // [16:21] is the sub-list for method output_type
-	11, // [11:16] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	12, // 9: rdt.v1.PreviewBundleResponse.files:type_name -> rdt.v1.FileChange
+	8,  // 10: rdt.v1.ValidatePresetRequest.ParametersEntry.value:type_name -> rdt.v1.ParameterValue
+	8,  // 11: rdt.v1.PreviewAddRequest.ParametersEntry.value:type_name -> rdt.v1.ParameterValue
+	3,  // 12: rdt.v1.RdtPreview.ListPresets:input_type -> rdt.v1.ListPresetsRequest
+	5,  // 13: rdt.v1.RdtPreview.DescribePreset:input_type -> rdt.v1.DescribePresetRequest
+	9,  // 14: rdt.v1.RdtPreview.ValidatePreset:input_type -> rdt.v1.ValidatePresetRequest
+	11, // 15: rdt.v1.RdtPreview.PreviewAdd:input_type -> rdt.v1.PreviewAddRequest
+	14, // 16: rdt.v1.RdtPreview.PreviewRemove:input_type -> rdt.v1.PreviewRemoveRequest
+	16, // 17: rdt.v1.RdtPreview.PreviewBundle:input_type -> rdt.v1.PreviewBundleRequest
+	4,  // 18: rdt.v1.RdtPreview.ListPresets:output_type -> rdt.v1.ListPresetsResponse
+	6,  // 19: rdt.v1.RdtPreview.DescribePreset:output_type -> rdt.v1.DescribePresetResponse
+	10, // 20: rdt.v1.RdtPreview.ValidatePreset:output_type -> rdt.v1.ValidatePresetResponse
+	13, // 21: rdt.v1.RdtPreview.PreviewAdd:output_type -> rdt.v1.PreviewAddResponse
+	15, // 22: rdt.v1.RdtPreview.PreviewRemove:output_type -> rdt.v1.PreviewRemoveResponse
+	17, // 23: rdt.v1.RdtPreview.PreviewBundle:output_type -> rdt.v1.PreviewBundleResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_rdt_v1_rdt_proto_init() }
@@ -1144,7 +1270,7 @@ func file_rdt_v1_rdt_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_rdt_v1_rdt_proto_rawDesc), len(file_rdt_v1_rdt_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   15,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
