@@ -22,4 +22,4 @@ parameters:
 files:
   config:
     source: rabbitmq.conf.tmpl
-    path: '{{ .Params.config_dir }}/rabbitmq.conf'
+    path: '{{ .Params.config_dir }}/{{ if .Instance }}{{ .Instance }}/{{ end }}rabbitmq.conf'

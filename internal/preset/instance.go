@@ -13,7 +13,8 @@ func ValidInstanceName(name string) bool {
 // SupportsInstances reports whether a built-in preset supports named instances.
 func SupportsInstances(id string) bool {
 	switch id {
-	case "postgres", "pgadmin", "mysql", "mariadb", "phpmyadmin", "prometheus", "grafana":
+	case "postgres", "pgadmin", "mysql", "mariadb", "phpmyadmin", "prometheus", "grafana",
+		"redis", "valkey", "mongodb", "mongo-express", "rabbitmq", "kafka", "kafka-ui":
 		return true
 	default:
 		return false

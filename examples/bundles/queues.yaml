@@ -1,0 +1,6 @@
+format_version: 2
+presets:
+  - id: rabbitmq
+    name: jobs
+  - id: rabbitmq
+    name: notifications

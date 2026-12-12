@@ -159,7 +159,9 @@ func TestNamedBundleRejectsInvalidInstances(t *testing.T) {
 		{"unquoted boolean name", "- {id: postgres, name: true}", "lowercase instance name"},
 		{"unsafe name", "- {id: postgres, name: ../db}", "lowercase instance name"},
 		{"duplicate names", "- {id: postgres, name: db}\n- {id: pgadmin, name: db}", "repeats an instance name"},
-		{"unsupported preset", "- {id: redis, name: cache}", "does not support named instances"},
+		{"missing Kafka provider", "- {id: kafka-ui, name: ui}", "references.bootstrap_servers must select"},
+		{"wrong Mongo provider", "- {id: mongo-express, name: ui, references: {db_host: db}}\n- {id: postgres, name: db}", "must name a mongodb instance"},
+		{"unsupported preset", "- {id: nats, name: bus}", "does not support named instances"},
 		{"phpMyAdmin needs a reference", "- {id: phpmyadmin, name: ui}", "references.db_host must select"},
 		{"phpMyAdmin wrong provider", "- {id: phpmyadmin, name: ui, references: {db_host: db}}\n- {id: postgres, name: db}", "must name a mysql or mariadb instance"},
 		{"phpMyAdmin literal host", "- {id: phpmyadmin, name: ui, params: {db_host: db}}", "use references.db_host"},
@@ -263,4 +265,43 @@ func parseNamedTestBundle(t *testing.T, data string) []PresetRequest {
 		t.Fatal(err)
 	}
 	return requests
+}
+
+func TestNamedMessagingAndDocumentBundles(t *testing.T) {
+	for _, test := range []struct {
+		example, profile string
+		want             []string
+	}{
+		{"events", "local", []string{"1@events:9093", "INTERNAL://events:19092", "EXTERNAL://localhost:29092", "events:19092", "service_healthy", "cache-data:/data", "sessions-data:/data"}},
+		{"documents", "", []string{"RDT_DOCUMENTS_MONGO_DB:-rdt", "RDT_DOCUMENTS_MONGO_PASSWORD", "RDT_VIEWER_MONGO_USER", "RDT_VIEWER_MONGO_EXPRESS_PASSWORD", "@documents:27017", "service_healthy"}},
+		{"queues", "", []string{"RDT_JOBS_RABBITMQ_USER", "RDT_NOTIFICATIONS_RABBITMQ_USER", "jobs-data:/var/lib/rabbitmq", "notifications-data:/var/lib/rabbitmq", "rabbitmq/jobs/rabbitmq.conf", "rabbitmq/notifications/rabbitmq.conf"}},
+	} {
+		t.Run(test.example, func(t *testing.T) {
+			input, err := os.ReadFile(filepath.Join("..", "..", "examples", "bundles", test.example+".yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			requests, err := ParseBundleWithProfile(strings.NewReader(string(input)), test.profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "compose.yaml")
+			_, err = RunBundle(ComposeFiles{Output: path}, "", requests, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range test.want {
+				if !strings.Contains(string(data), want) {
+					t.Errorf("missing %q in %s", want, data)
+				}
+			}
+			if test.example == "events" && !strings.Contains(string(data), `KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "events:19092"`) {
+				t.Errorf("bootstrap endpoint: %s", data)
+			}
+		})
+	}
 }
