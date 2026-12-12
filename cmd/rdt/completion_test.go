@@ -140,6 +140,8 @@ func TestCompletionCandidates(t *testing.T) {
 		{"bundle apply update", "3", []string{"--up", "bundle", "apply", "stack.yaml"}, []string{"--update"}},
 		{"bundle catalog flag", "3", []string{"--pre", "bundle", "validate", "stack.yaml"}, []string{"--preset-dir"}},
 		{"bundle flag", "1", []string{"--bu", "add"}, []string{"--bundle"}},
+		{"bundle history first", "1", []string{"--no", "add"}, []string{"--no-history"}},
+		{"bundle profile first", "1", []string{"--pro", "add"}, []string{"--profile"}},
 		{"bundle after boolean", "2", []string{"--bu", "add", "--no-history"}, []string{"--bundle"}},
 		{"bundle after path", "3", []string{"--bu", "add", "-f", "--bundle"}, []string{"--bundle"}},
 		{"profile before bundle", "3", []string{"--bu", "add", "--profile", "demo"}, []string{"--bundle"}},

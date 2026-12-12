@@ -149,22 +149,20 @@ func completionCandidates(before, after []string, prefix string) []string {
 			command, args = "history show", args[1:]
 		}
 	case "add":
-		if len(args) != 0 {
-			if strings.HasPrefix(args[0], "-") {
-				command = "add bundle"
-			} else {
-				count := 0
-				for count < len(args) && !strings.HasPrefix(args[count], "-") {
-					count++
-				}
-				if count == len(args) && prefix != "" && !strings.HasPrefix(prefix, "-") {
-					dir, _, _ := scanCompletionFlags(strings.Fields(batchCompletionFlags), after)
-					ids, _ := teamcatalog.PresetIDs(dir)
-					return ids
-				}
-				if count > 1 {
-					command, args = "add batch", args[count:]
-				}
+		if len(args) == 0 && strings.HasPrefix(prefix, "-") || len(args) > 0 && strings.HasPrefix(args[0], "-") {
+			command = "add bundle"
+		} else if len(args) > 0 {
+			count := 0
+			for count < len(args) && !strings.HasPrefix(args[count], "-") {
+				count++
+			}
+			if count == len(args) && prefix != "" && !strings.HasPrefix(prefix, "-") {
+				dir, _, _ := scanCompletionFlags(strings.Fields(batchCompletionFlags), after)
+				ids, _ := teamcatalog.PresetIDs(dir)
+				return ids
+			}
+			if count > 1 {
+				command, args = "add batch", args[count:]
 			}
 		}
 	case "bundle", "catalog", "preset", "compose":
