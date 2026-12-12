@@ -132,6 +132,7 @@ func TestCompletionCandidates(t *testing.T) {
 		{"bundle subcommand", "1", []string{"val", "bundle"}, []string{"validate"}},
 		{"bundle export", "1", []string{"exp", "bundle"}, []string{"export"}},
 		{"bundle plan", "1", []string{"pl", "bundle"}, []string{"plan"}},
+		{"bundle plan diff", "3", []string{"--di", "bundle", "plan", "stack.yaml"}, []string{"--diff"}},
 		{"bundle plan check", "3", []string{"--ch", "bundle", "plan", "stack.yaml"}, []string{"--check"}},
 		{"bundle apply", "1", []string{"ap", "bundle"}, []string{"apply"}},
 		{"bundle apply update", "3", []string{"--up", "bundle", "apply", "stack.yaml"}, []string{"--update"}},

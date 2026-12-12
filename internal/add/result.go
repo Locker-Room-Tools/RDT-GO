@@ -111,7 +111,7 @@ func finishProjectChange(project composeProject, outputPath string, merged []byt
 			return result, &Failure{Kind: ApplyFailure, Err: err}
 		}
 	}
-	applied, err := apply(project.root, target, project.base, merged, files, secret, entry, writeOptions{noHistory: project.noHistory}, records...)
+	applied, err := apply(project.root, target, project.base, merged, files, secret, entry, project.write, records...)
 	if applied {
 		result.Status = Applied
 	}

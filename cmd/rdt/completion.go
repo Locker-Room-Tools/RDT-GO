@@ -74,7 +74,7 @@ var completionContexts = map[string]completionContext{
 	"add bundle":              {"", batchCompletionFlags + " --profile="},
 	"bundle apply":            {"<file>", "-f= --preset-dir= --profile= --update"},
 	"bundle export":           {"", "-f="},
-	"bundle plan":             {"<file>", "-f= --preset-dir= --profile= --check"},
+	"bundle plan":             {"<file>", "-f= --preset-dir= --profile= --check --diff"},
 	"bundle validate":         {"<file>", "--preset-dir= --profile="},
 	"catalog add":             {},
 	"catalog add-remote":      {"<id>", "--url= --revision= --sha256="},

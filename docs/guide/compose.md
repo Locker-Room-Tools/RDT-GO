@@ -140,7 +140,9 @@ With no `platform`, RDT pins the OCI image index or Docker manifest list digest 
 
 The explicit online preview makes anonymous HTTPS requests to Docker Hub for token and manifest metadata. It sends supported public repository names and their literal tags. It uses no local Docker credentials and downloads no image layers. Resolution has a 12-second deadline and an 18-request limit, including token requests. Failed lookups produce a reason and leave the Compose file untouched.
 
-Apply the exact reviewed digest by copying the reported values. In this example `reviewed_digest` holds the `sha256:…` string from `resolved_digest`.
+For a service owned by a [managed bundle](bundles.md), copy the reviewed `proposed_image` to the bundle image parameter and review the plan with `--diff`. A direct digest edit would invalidate the ownership baseline, so RDT refuses that write.
+
+For other services, apply the exact reviewed digest by copying the reported values. In this example `reviewed_digest` holds the `sha256:…` string from `resolved_digest`.
 
 ```sh
 rdt compose image-digests -f compose.yaml --service app \

@@ -164,10 +164,10 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 }
 
 type composeProject struct {
-	noHistory bool
-	root      *os.Root
-	target    composeSnapshot
-	base      *composeSnapshot
+	write  writeOptions
+	root   *os.Root
+	target composeSnapshot
+	base   *composeSnapshot
 }
 
 func (paths ComposeFiles) open() (_ composeProject, err error) {
@@ -217,7 +217,7 @@ func (paths ComposeFiles) open() (_ composeProject, err error) {
 		base = &file
 	}
 
-	return composeProject{root: root, target: target, base: base, noHistory: paths.NoHistory}, nil
+	return composeProject{root: root, target: target, base: base, write: writeOptions{noHistory: paths.NoHistory}}, nil
 }
 
 func safeComposeError(err error, secret bool) error {

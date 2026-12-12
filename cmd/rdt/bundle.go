@@ -13,7 +13,7 @@ import (
 
 const bundleUsage = `Usage:
   rdt bundle export -f <compose-file>
-  rdt bundle plan <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--check]
+  rdt bundle plan <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--check] [--diff]
   rdt bundle apply <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--update]
   rdt bundle validate <file> [--preset-dir <dir>] [--profile <name>]`
 

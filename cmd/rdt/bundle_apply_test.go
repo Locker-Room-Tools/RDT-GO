@@ -69,3 +69,61 @@ func TestManagedApplyRejectsInvalidInput(t *testing.T) {
 		t.Fatalf("invalid help: %+v, %v", result, err)
 	}
 }
+
+func TestManagedBundleDigestWorkflow(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const stack = "format_version: 1\npresets: [{id: redis, params: {image: redis:8-alpine}}]\n"
+	const image = "redis:8-alpine"
+	digest := "sha256:" + strings.Repeat("a", 64)
+	writeTUIFile(t, "stack.yaml", stack)
+	writeTUIFile(t, "compose.yaml", "services: {cache: {image: redis:8-alpine}}\n")
+	apply := []string{"bundle", "apply", "stack.yaml", "-f", "compose.yaml"}
+	plan := []string{"bundle", "plan", "stack.yaml", "-f", "compose.yaml"}
+	if _, err := callJSON(t, apply...); err != nil {
+		t.Fatal(err)
+	}
+	pin := func(service string) error {
+		_, err := callJSON(t, "compose", "image-digests", "-f", "compose.yaml", "--service", service, "--expect-image", image, "--apply", digest)
+		return err
+	}
+	if err := pin("cache"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile("compose.yaml")
+	if err != nil || !bytes.Contains(before, []byte(digest)) {
+		t.Fatalf("unmanaged pin: %v", err)
+	}
+	if err := pin("redis"); err == nil {
+		t.Fatal("direct managed image write succeeded")
+	}
+	checkTUIFile(t, "compose.yaml", string(before))
+	if _, err := callJSON(t, append(plan, "--check")...); err != nil {
+		t.Fatal(err)
+	}
+	writeTUIFile(t, "stack.yaml", strings.Replace(stack, image, image+"@"+digest, 1))
+	if out, err := callJSON(t, plan...); err != nil || bytes.Contains(out.Result, []byte(digest)) {
+		t.Fatalf("default plan: %s %v", out.Result, err)
+	}
+	var out bytes.Buffer
+	if err := run(append(plan, "--diff"), nil, &out); err != nil || !strings.Contains(out.String(), "- image: "+image+"\n  + image: "+image+"@"+digest) {
+		t.Fatalf("diff: %s %v", &out, err)
+	}
+	if result, err := callJSON(t, append(plan, "--check", "--diff")...); err == nil || !bytes.Contains(result.Result, []byte(`"diff":"- image: redis:8-alpine\n+ image: redis:8-alpine@`+digest)) {
+		t.Fatalf("check: %s %v", result.Result, err)
+	}
+	checkTUIFile(t, "compose.yaml", string(before))
+	if _, err := callJSON(t, append(apply, "--update")...); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callJSON(t, append(plan, "--check")...); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile("compose.yaml")
+	if err != nil || bytes.Count(data, []byte(digest)) != 2 {
+		t.Fatalf("managed pin: %s %v", data, err)
+	}
+	writeTUIFile(t, "compose.yaml", strings.ReplaceAll(string(data), digest, "sha256:"+strings.Repeat("b", 64)))
+	if result, err := callJSON(t, append(plan, "--diff")...); err == nil || !bytes.Contains(result.Result, []byte("manual_edit")) || bytes.Contains(result.Result, []byte("sha256:")) {
+		t.Fatalf("manual edit: %s %v", result.Result, err)
+	}
+}

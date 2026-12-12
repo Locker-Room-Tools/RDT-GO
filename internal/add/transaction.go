@@ -70,9 +70,10 @@ func checkArtifacts(root *os.Root, compose string, files []preset.File) error {
 }
 
 type writeOptions struct {
-	undo      *history.Entry
-	managed   *managedWrite
-	noHistory bool
+	digestService string
+	undo          *history.Entry
+	managed       *managedWrite
+	noHistory     bool
 }
 
 func apply(root *os.Root, target composeSnapshot, base *composeSnapshot, merged []byte, files []preset.File, secret bool, entry history.Entry, opts writeOptions, records ...cleanupRecord) (bool, error) {
@@ -193,6 +194,11 @@ func applyLocked(root *os.Root, target composeSnapshot, base *composeSnapshot, m
 		}
 		if err := recoverHistory(root, journal); err != nil {
 			return false, fmt.Errorf("recover project history: %w", err)
+		}
+		if entry.Operation == history.ImageDigest {
+			if err := checkDigestOwnership(journal, target.name, opts.digestService); err != nil {
+				return false, err
+			}
 		}
 		if undo != nil {
 			latest, err = reversibleEntry(journal, target.name)

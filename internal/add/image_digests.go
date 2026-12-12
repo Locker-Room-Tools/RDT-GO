@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"path/filepath"
@@ -113,7 +114,28 @@ func ApplyImageDigest(path, service, expectedImage, expectedPlatform, digest str
 	if err != nil {
 		return ChangeResult{}, &Failure{Kind: ProjectFailure, Err: errors.New("cannot safely edit the image field in this YAML layout")}
 	}
+	project.write.digestService = service
 	return finishChange(project.composeProject, path, merged, edits, nil, Options{}, false, false, nil, history.ImageDigest)
+}
+
+// Check after journal recovery while the project lock still covers publication.
+func checkDigestOwnership(journal *history.Journal, compose, service string) error {
+	if service == "" {
+		return errors.New("cannot identify the service for the digest update")
+	}
+	bundles, err := journal.ManagedBundles(compose)
+	if err != nil {
+		return fmt.Errorf("verify managed service ownership: %w", err)
+	}
+	path := journal.ManagedResourcePath(compose, "service", service)
+	for _, bundle := range bundles {
+		for _, resource := range bundle.Resources {
+			if resource.Kind == "service" && resource.Path == path {
+				return errors.New("a bundle manages this service. Pin the image in the bundle source, review with rdt bundle plan --diff and run rdt bundle apply --update")
+			}
+		}
+	}
+	return nil
 }
 
 type imageDigestProject struct {
