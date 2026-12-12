@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"rdt/internal/preset"
 )
@@ -265,6 +267,78 @@ func TestRemoteCatalogConcurrentUpdates(t *testing.T) {
 	assertActiveSnapshot(t, "team", secondRevision, digestOf(second), "example/team-db:2")
 	if count := requests.Load(); count != 1 {
 		t.Fatalf("same pin downloaded %d times during concurrent update", count)
+	}
+}
+
+func TestRemoteCatalogRemovalWaitsForUpdate(t *testing.T) {
+	useTemporaryConfig(t)
+	first := testCatalogZIP(t, firstRevision, "example/team-db:1")
+	second := testCatalogZIP(t, secondRevision, "example/team-db:2")
+	updating := make(chan struct{})
+	release := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/" + firstRevision + ".zip":
+			_, _ = w.Write(first)
+		case "/" + secondRevision + ".zip":
+			close(updating)
+			select {
+			case <-release:
+				_, _ = w.Write(second)
+			case <-r.Context().Done():
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	catalogs := remoteCatalogs{client: server.Client()}
+	pin := Pin{URL: server.URL, Revision: firstRevision, SHA256: digestOf(first)}
+	initial, err := catalogs.add(ctx, "team", pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := make(chan error, 1)
+	go func() {
+		_, err := catalogs.update(ctx, "team", secondRevision, digestOf(second))
+		updated <- err
+	}()
+	select {
+	case <-updating:
+	case err := <-updated:
+		t.Fatalf("update returned before downloading the next pin: %v", err)
+	}
+
+	blocked, stop := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer stop()
+	if err := Remove(blocked, "team"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("remove while update held the lock = %v, want deadline exceeded", err)
+	}
+	assertActiveSnapshot(t, "team", firstRevision, pin.SHA256, "example/team-db:1")
+	removed := make(chan error, 1)
+	go func() { removed <- Remove(ctx, "team") }()
+	close(release)
+	if err := <-updated; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-removed; err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := List(); err != nil || len(entries) != 0 {
+		t.Fatalf("update and remove left a registration: %v, %v", entries, err)
+	}
+	if err := checkSnapshot(filepath.Dir(initial.Path), pin); err != nil {
+		t.Fatalf("remove affected the old snapshot: %v", err)
+	}
+	dir, err := Directory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin.Revision, pin.SHA256 = secondRevision, digestOf(second)
+	if err := checkSnapshot(snapshotPath(dir, pin.SHA256), pin); err != nil {
+		t.Fatalf("remove affected the newly verified snapshot: %v", err)
 	}
 }
 

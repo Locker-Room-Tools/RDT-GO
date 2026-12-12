@@ -95,7 +95,7 @@ func (r remoteCatalogs) update(ctx context.Context, name, revision, digest strin
 		return Entry{}, err
 	}
 	defer os.Remove(staged)
-	// Users can unregister a catalog by removing its file during the download.
+	// Detect out-of-band registry changes made during the download.
 	current, err := Get(name)
 	if err != nil {
 		return Entry{}, err
@@ -169,7 +169,7 @@ func (r remoteCatalogs) snapshot(ctx context.Context, dir string, pin Pin) (stri
 func lockCatalog(ctx context.Context, dir, name string) (func(), error) {
 	file, err := os.OpenFile(filepath.Join(dir, "."+name+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("open catalog update lock: %w", err)
+		return nil, fmt.Errorf("open catalog lock: %w", err)
 	}
 	wait, cancel := context.WithTimeout(ctx, 35*time.Second)
 	defer cancel()
@@ -179,7 +179,7 @@ func lockCatalog(ctx context.Context, dir, name string) (func(), error) {
 		locked, err := tryCatalogLock(file)
 		if err != nil {
 			file.Close()
-			return nil, fmt.Errorf("lock catalog update: %w", err)
+			return nil, fmt.Errorf("lock catalog registration: %w", err)
 		}
 		if locked {
 			return func() {
@@ -190,7 +190,7 @@ func lockCatalog(ctx context.Context, dir, name string) (func(), error) {
 		select {
 		case <-wait.Done():
 			file.Close()
-			return nil, fmt.Errorf("waiting for catalog update: %w", wait.Err())
+			return nil, fmt.Errorf("waiting for catalog lock: %w", wait.Err())
 		case <-ticker.C:
 		}
 	}

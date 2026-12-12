@@ -67,12 +67,15 @@ func TestLocalCatalogRegistrationPersistsInItsUserConfig(t *testing.T) {
 	if got, err := teamcatalog.Get("company"); err != nil || got != entry {
 		t.Fatalf("duplicate registration changed original source: %+v, %v", got, err)
 	}
-	if err := os.Remove(filepath.Join(registry, "company.json")); err != nil {
+	if err := teamcatalog.Remove(t.Context(), "company"); err != nil {
 		t.Fatal(err)
 	}
 	if entries, err := teamcatalog.List(); err != nil || len(entries) != 0 {
 		t.Fatalf("registry after unregistering = %v, %v", entries, err)
 	}
+	requireRegistryError(t, "not registered", func() error {
+		return teamcatalog.Remove(t.Context(), "company")
+	})
 	if _, err := os.Stat(filepath.Join(source, "redis", "preset.yaml")); err != nil {
 		t.Fatalf("unregistering changed the source: %v", err)
 	}
@@ -111,6 +114,12 @@ func TestLocalCatalogRejectsInvalidRegistrations(t *testing.T) {
 	if _, err := teamcatalog.Get("../escape"); err == nil {
 		t.Fatal("lookup accepted a path outside the registry")
 	}
+	if err := teamcatalog.Remove(t.Context(), "../escape"); err == nil {
+		t.Fatal("removal accepted a path outside the registry")
+	}
+	requireRegistryError(t, "not registered", func() error {
+		return teamcatalog.Remove(t.Context(), "missing")
+	})
 }
 
 func TestLocalCatalogDiscoveryResolvesNamespacesAndSkipsMissingSources(t *testing.T) {
@@ -203,6 +212,15 @@ func TestLocalCatalogListsValidEntriesAlongsideDamagedRegistrations(t *testing.T
 		_, err := teamcatalog.Get("relative")
 		return err
 	})
+	if err := teamcatalog.Remove(t.Context(), "relative"); err != nil {
+		t.Fatalf("remove malformed registration: %v", err)
+	}
+	requireRegistryError(t, "must be a regular file", func() error {
+		return teamcatalog.Remove(t.Context(), "directory")
+	})
+	if _, err := os.Stat(filepath.Join(registry, "directory.json")); err != nil {
+		t.Fatalf("removing a registration affected an unexpected directory: %v", err)
+	}
 }
 
 func TestLocalCatalogReportsUnavailableRegistry(t *testing.T) {

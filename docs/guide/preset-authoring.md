@@ -66,7 +66,7 @@ The CLI stores an absolute path in your user configuration and reads templates d
 
 Registration checks the manifests, declared template files, and template syntax. Runtime validation checks rendered templates and output paths with the actual parameter values. RDT treats templates as data and never runs catalog scripts. Review a generated Compose plan before you start its services.
 
-To unregister a catalog, delete its `<name>.json` entry from the configuration directory printed by `rdt catalog list`. This leaves the source directory and any generated project files in place. If you move a catalog, unregister it and register its new location.
+Run `rdt catalog remove <name>` to unregister a catalog. The command removes the registration and keeps the source directory, any cached snapshots, and any generated project files. If you move a catalog, unregister it and register its new location.
 
 ## Pin a remote catalog
 
@@ -90,7 +90,7 @@ rdt catalog update company --revision "$NEXT_REVISION" --sha256 "$NEXT_SHA256"
 rdt catalog update company --revision "$CATALOG_REVISION" --sha256 "$CATALOG_SHA256"
 ```
 
-Previously verified snapshots are kept by digest, so the second command can roll back offline. Running `rdt catalog update company` verifies the active cache and fetches its pinned ZIP if that snapshot is missing. To change the source URL, unregister the old entry and register the replacement source with a trusted pin.
+Previously verified snapshots are kept by digest, so the second command can roll back offline. Running `rdt catalog update company` verifies the active cache and fetches its pinned ZIP if that snapshot is missing. To change the source URL, run `rdt catalog remove company` and register the replacement source with a trusted pin. Removal waits for an in-progress update of the same catalog.
 
 The ZIP and extracted presets live in `catalog-cache/<sha256>/` beside the registry directory. RDT rechecks both against the pin and rejects missing, additional, or altered snapshot entries. Keep the local registry under your control because it defines which pin is trusted. If a snapshot is damaged, find its directory using the path shown by `rdt catalog list`, move the whole digest directory out of the cache, and run `rdt catalog update <name>` to restore the same pin. Keep old snapshots you want available for offline rollback.
 

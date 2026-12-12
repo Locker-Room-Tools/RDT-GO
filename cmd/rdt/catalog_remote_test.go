@@ -65,4 +65,12 @@ func TestPinnedRemoteCatalogCLIPreviewsAndAddsOffline(t *testing.T) {
 	if err != nil || !bytes.Contains(compose, []byte("image: alpine:3")) {
 		t.Fatalf("offline add wrote %s: %v", compose, err)
 	}
+	if out := catalogCommand(t, "catalog", "remove", "company"); !strings.Contains(out, `Removed catalog registration "company"`) {
+		t.Fatalf("remote removal = %q", out)
+	}
+	catalogError(t, "not registered", "preset", "show", "company/team-db")
+	catalogCommand(t, "catalog", "add-remote", "company", "--url", server.URL+"/catalog", "--revision", revision, "--sha256", digest)
+	if after, err := os.ReadFile("compose.yaml"); err != nil || !bytes.Equal(after, compose) {
+		t.Fatalf("removing the remote catalog changed the project: %s, %v", after, err)
+	}
 }

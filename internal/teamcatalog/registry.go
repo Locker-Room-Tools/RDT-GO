@@ -71,9 +71,48 @@ func Get(name string) (Entry, error) {
 	}
 	entry, err := readEntry(dir, name)
 	if errors.Is(err, os.ErrNotExist) {
-		return Entry{}, fmt.Errorf("catalog %q is not registered (see rdt catalog list)", name)
+		return Entry{}, missingRegistration(name)
 	}
 	return entry, err
+}
+
+// Remove deletes a catalog registration while holding its update lock.
+func Remove(ctx context.Context, name string) error {
+	if !ValidName(name) {
+		return invalidName(name)
+	}
+	dir, err := Directory()
+	if err != nil {
+		return err
+	}
+	unlock, err := lockCatalog(ctx, dir, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return missingRegistration(name)
+	}
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	path := filepath.Join(dir, name+".json")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return missingRegistration(name)
+	}
+	if err != nil {
+		return fmt.Errorf("inspect catalog registration %q: %w", name, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("catalog registration %q must be a regular file", name)
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove catalog registration %q: %w", name, err)
+	}
+	return nil
+}
+
+func missingRegistration(name string) error {
+	return fmt.Errorf("catalog %q is not registered (see rdt catalog list)", name)
 }
 
 // List returns registered entries sorted by name and reports unreadable entries.

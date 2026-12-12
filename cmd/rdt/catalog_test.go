@@ -49,7 +49,7 @@ func TestTeamCatalogCLI(t *testing.T) {
 	if len(entries) != 1 || entries[0].Name != "company" || entries[0].Path != canonical {
 		t.Fatalf("catalog list = %v, want company at %q", entries, canonical)
 	}
-	if out := catalogCommand(t, "catalog", "list"); !strings.Contains(out, "<name>.json") || !strings.Contains(out, listed.Result.Directory) {
+	if out := catalogCommand(t, "catalog", "list"); !strings.Contains(out, "rdt catalog remove <name>") {
 		t.Fatalf("missing removal guidance in %q", out)
 	}
 	ids := strings.Fields(catalogCommand(t, "preset", "list"))
@@ -102,11 +102,20 @@ func TestTeamCatalogCLI(t *testing.T) {
 
 	catalogError(t, "already registered", "catalog", "add", "company", catalog)
 	catalogError(t, "cannot be used with --preset-dir", "preset", "show", "company/redis", "--preset-dir", catalog)
-	if err := os.Remove(filepath.Join(listed.Result.Directory, "company.json")); err != nil {
-		t.Fatal(err)
+	catalogError(t, "requires a name", "catalog", "remove")
+	out = catalogCommand(t, "--json", "catalog", "remove", "company")
+	var removed struct {
+		Result removedCatalogResult
+	}
+	if err := json.Unmarshal([]byte(out), &removed); err != nil || removed.Result.Name != "company" {
+		t.Fatalf("remove result = %q, %v", out, err)
 	}
 	catalogError(t, "not registered", "preset", "show", "company/redis")
+	catalogError(t, "not registered", "catalog", "remove", "company")
 	catalogCommand(t, "preset", "show", "redis", "--preset-dir", catalog)
+	if after, err := os.ReadFile("compose.yaml"); err != nil || !bytes.Equal(after, compose) {
+		t.Fatalf("removing the catalog changed the project: %s, %v", after, err)
+	}
 }
 
 func TestTeamCatalogRetainsProjectProtections(t *testing.T) {
@@ -148,6 +157,8 @@ func TestTeamCatalogCompletionAndUnavailableSource(t *testing.T) {
 	}{
 		{"0", []string{"cat"}, "catalog\n"},
 		{"1", []string{"li", "catalog"}, "list\n"},
+		{"1", []string{"rem", "catalog"}, "remove\n"},
+		{"2", []string{"co", "catalog", "remove"}, "company\n"},
 		{"1", []string{"company/i", "add"}, "company/internal-api\n"},
 		{"2", []string{"company/i", "add", "redis"}, "company/internal-api\n"},
 		{"2", []string{"company/i", "preset", "show"}, "company/internal-api\n"},

@@ -35,6 +35,7 @@ const usage = `Usage:
   rdt catalog add <name> <dir>
   rdt catalog add-remote <name> --url <https-base> --revision <commit-id> --sha256 <digest>
   rdt catalog update <name> [--revision <commit-id> --sha256 <digest>]
+  rdt catalog remove <name>
   rdt catalog list
   rdt preset list [--details] [--preset-dir <dir>]
   rdt preset show <preset> [--preset-dir <dir>]
