@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -142,6 +143,22 @@ func (j *Journal) Begin(e *Entry) error {
 		return err
 	}
 	defer tx.Rollback()
+	if e.Companions != nil {
+		// Commit the format change with the first compound row so an older
+		// reader fails at open before attempting to decode the new inverse.
+		var version int
+		if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+			return err
+		}
+		if !supportedSchema(version) {
+			return fmt.Errorf("unsupported history schema version %d", version)
+		}
+		if version == singleFileSchemaVersion {
+			if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", companionSchemaVersion)); err != nil {
+				return err
+			}
+		}
+	}
 	result, err := tx.Exec(`INSERT INTO operations (at, operation, target, files, status, before, after, inverse, proof)
 		VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, X'')`, e.Time.Format(time.RFC3339Nano), e.Operation, e.Target, e.FileCount, e.Before, e.After, inverse)
 	if err != nil {

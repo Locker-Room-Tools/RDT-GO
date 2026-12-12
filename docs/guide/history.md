@@ -23,6 +23,8 @@ The JSON detail has `entry`, `state_dir`, `undo_eligible`, and `undo_reason` fie
 
 ## Storage and removal
 
+The journal keeps the RDT 2.0 format until RDT records an operation with a companion manifest. That first compound record upgrades the journal. RDT 2.0 then reports an unsupported history schema for the project. Return to RDT 2.1 or later and retain the history directory and fingerprint key.
+
 The history output includes the project state directory. It contains `history.sqlite3`, `fingerprint.key`, and any SQLite transaction files. The directory is named by a hash of the resolved project path. On Unix, RDT creates state directories with owner-only permissions and files with mode `0600`. Windows uses the current user's local application data directory and its inherited access controls.
 
 The state directory is under `$XDG_STATE_HOME/rdt/history` when `XDG_STATE_HOME` is an absolute path. The default is `~/.local/state/rdt/history` on Linux, `~/Library/Application Support/rdt/history` on macOS, and `%LOCALAPPDATA%\rdt\history` on Windows. To remove a project's history, close its RDT commands and delete its reported state directory.
