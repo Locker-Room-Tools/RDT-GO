@@ -141,3 +141,48 @@ parameters:
 		t.Fatalf("expected a redacted text error: %v, %q", err, &text)
 	}
 }
+
+func TestAddBundleFlagOrder(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeTUIFile(t, "stack.yaml", "format_version: 2\npresets: [{id: postgres, name: db}]\nprofiles: {local: {db: {port: 15432}}}\n")
+	for _, prefix := range [][]string{nil, {"--json"}} {
+		var expected string
+		for i, args := range [][]string{
+			{"add", "--bundle", "stack.yaml", "--profile", "local", "-f", "out.yaml", "--dry-run", "--no-history"},
+			{"add", "--no-history", "--bundle", "stack.yaml", "-f", "out.yaml", "--profile=local", "--dry-run"},
+			{"add", "--dry-run", "--profile", "local", "-f=out.yaml", "--no-history", "--bundle=stack.yaml"},
+		} {
+			var out bytes.Buffer
+			if err := run(slices.Concat(prefix, args), nil, &out); err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 {
+				expected = out.String()
+			}
+			if out.String() != expected || !strings.Contains(expected, "15432:5432") {
+				t.Fatalf("unexpected preview for %v: %s", args, out.String())
+			}
+		}
+	}
+	if _, err := os.Stat("out.yaml"); !os.IsNotExist(err) {
+		t.Fatalf("preview created output: %v", err)
+	}
+	if _, err := callJSON(t, "add", "-f", "--bundle", "--bundle=stack.yaml", "--no-history"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("--bundle"); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"--dry-run", "--bundle"},
+		{"--no-history", "--bundle=stack.yaml", "--bundle", "private-marker"},
+		{"--dry-run", "--bundle=stack.yaml", "private-marker"},
+		{"--dry-run", "--profile", "private-marker"},
+		{"--no-history", "--set", "image=private-marker", "--bundle=stack.yaml"},
+	} {
+		reply, err := callJSON(t, append([]string{"add"}, args...)...)
+		if err == nil || reply.Error == nil || reply.Error.Code != add.InputFailure || strings.Contains(reply.Error.Message, "private-marker") {
+			t.Fatalf("unsafe or missing error for %v: %v %+v", args, err, reply.Error)
+		}
+	}
+}

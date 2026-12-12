@@ -170,7 +170,9 @@ func execute(args []string, input io.Reader, out io.Writer, jsonMode bool) (comm
 		}
 	}
 
-	if len(args) > 1 && args[0] == "add" && (args[1] == "--bundle" || strings.HasPrefix(args[1], "--bundle=")) {
+	// Preset and batch forms start with a preset ID. Let the bundle flag set
+	// consume its own values so a path that looks like a flag stays a path.
+	if len(args) > 1 && args[0] == "add" && strings.HasPrefix(args[1], "-") {
 		return runBundle(args[1:], jsonMode)
 	}
 

@@ -71,7 +71,7 @@ const batchCompletionFlags = "--preset-dir= -f= --base= --auto-port --no-history
 var completionContexts = map[string]completionContext{
 	"add":                     {"<preset>", batchCompletionFlags + " --network= --data-volume= --data-bind= --container-name= --cpus= --memory= --set= --params-stdin --list-networks --healthcheck-interval= --healthcheck-timeout= --healthcheck-start-period= --healthcheck-start-interval= --healthcheck-retries= --depends-on="},
 	"add batch":               {"", batchCompletionFlags},
-	"add bundle":              {"", batchCompletionFlags + " --profile="},
+	"add bundle":              {"", batchCompletionFlags + " --profile= --bundle="},
 	"bundle apply":            {"<file>", "-f= --preset-dir= --profile= --update"},
 	"bundle export":           {"", "-f="},
 	"bundle plan":             {"<file>", "-f= --preset-dir= --profile= --check --diff"},
@@ -150,15 +150,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 		}
 	case "add":
 		if len(args) != 0 {
-			name, path, inline := strings.Cut(args[0], "=")
-			if name == "--bundle" {
-				if inline && path == "" || !inline && len(args) < 2 {
-					return nil
-				}
-				args = args[1:]
-				if !inline {
-					args = args[1:]
-				}
+			if strings.HasPrefix(args[0], "-") {
 				command = "add bundle"
 			} else {
 				count := 0
@@ -166,7 +158,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 					count++
 				}
 				if count == len(args) && prefix != "" && !strings.HasPrefix(prefix, "-") {
-					dir, _ := scanCompletionFlags(strings.Fields(batchCompletionFlags), after)
+					dir, _, _ := scanCompletionFlags(strings.Fields(batchCompletionFlags), after)
 					ids, _ := teamcatalog.PresetIDs(dir)
 					return ids
 				}
@@ -207,7 +199,7 @@ func completionCandidates(before, after []string, prefix string) []string {
 					choices = append(choices, "--bundle")
 				}
 				if !strings.HasPrefix(prefix, "-") {
-					dir, _ := scanCompletionFlags(strings.Fields(context.flags), after)
+					dir, _, _ := scanCompletionFlags(strings.Fields(context.flags), after)
 					ids, _ := teamcatalog.PresetIDs(dir)
 					choices = append(choices, ids...)
 				}
@@ -234,11 +226,15 @@ func completionCandidates(before, after []string, prefix string) []string {
 		return nil
 	}
 	options := strings.Fields(context.flags)
-	if _, ready := scanCompletionFlags(options, args); !ready {
+	_, hasBundle, ready := scanCompletionFlags(options, args)
+	if !ready {
 		return nil
 	}
 	candidates := []string{"--help", "-h"}
 	for _, option := range options {
+		if option == "--bundle=" && hasBundle {
+			continue
+		}
 		if !jsonMode || option != "--details" {
 			candidates = append(candidates, strings.TrimSuffix(option, "="))
 		}
@@ -246,12 +242,12 @@ func completionCandidates(before, after []string, prefix string) []string {
 	return candidates
 }
 
-func scanCompletionFlags(options, args []string) (presetDir string, ready bool) {
+func scanCompletionFlags(options, args []string) (presetDir string, hasBundle, ready bool) {
 	for len(args) > 0 {
 		name, value, inline := strings.Cut(args[0], "=")
 		args = args[1:]
 		if name == "--" || !strings.HasPrefix(name, "-") {
-			return presetDir, false
+			return presetDir, hasBundle, false
 		}
 		name = strings.TrimLeft(name, "-")
 		for _, option := range options {
@@ -260,15 +256,21 @@ func scanCompletionFlags(options, args []string) (presetDir string, ready bool) 
 			}
 			if !inline {
 				if len(args) == 0 {
-					return presetDir, false
+					return presetDir, hasBundle, false
 				}
 				value, args = args[0], args[1:]
 			}
-			if name == "preset-dir" {
+			switch name {
+			case "preset-dir":
 				presetDir = value
+			case "bundle":
+				if value == "" || hasBundle {
+					return presetDir, hasBundle, false
+				}
+				hasBundle = true
 			}
 			break
 		}
 	}
-	return presetDir, true
+	return presetDir, hasBundle, true
 }
