@@ -18,13 +18,14 @@ import (
 )
 
 // ManagedBundleInput describes a bundle source and its Compose project.
-// Load must read and resolve the selected profile on every call.
+// Load must read the supplied canonical path and resolve the selected profile
+// on every call.
 type ManagedBundleInput struct {
 	Paths     ComposeFiles
 	Path      string
 	Profile   string
 	PresetDir string
-	Load      func() ([]PresetRequest, error)
+	Load      func(path string) ([]PresetRequest, error)
 }
 
 type BundlePlanStatus string
@@ -72,8 +73,30 @@ func PlanBundle(input ManagedBundleInput) (BundlePlan, error) {
 		return BundlePlan{}, err
 	}
 	defer journal.Close()
+	if err := checkPendingManagedPlan(journal); err != nil {
+		return BundlePlan{}, err
+	}
 	plan, err := project.planBundle(input, journal)
-	return plan.report, err
+	if err != nil {
+		return BundlePlan{}, err
+	}
+	if err := checkPendingManagedPlan(journal); err != nil {
+		return BundlePlan{}, err
+	}
+	return plan.report, nil
+}
+
+func checkPendingManagedPlan(journal *history.Journal) error {
+	entries, err := journal.Entries()
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Status == history.Pending && entry.Operation == history.BundleApply {
+			return errors.New("a managed bundle apply needs recovery. Run rdt history before planning")
+		}
+	}
+	return nil
 }
 
 type compiledBundlePlan struct {
@@ -104,9 +127,21 @@ func (project composeProject) planBundle(input ManagedBundleInput, journal *hist
 	if err != nil || input.Path == "" || input.Load == nil {
 		return compiledBundlePlan{}, errors.New("cannot identify the bundle source")
 	}
-	requests, err := input.Load()
+	before, err := os.Stat(source)
+	if err != nil || !before.Mode().IsRegular() {
+		return compiledBundlePlan{}, errors.New("the bundle source must be a regular file")
+	}
+	requests, err := input.Load(source)
 	if err != nil {
 		return compiledBundlePlan{}, err
+	}
+	afterPath, err := canonicalBundlePath(input.Path)
+	if err != nil || afterPath != source {
+		return compiledBundlePlan{}, errors.New("the bundle source path changed during planning")
+	}
+	after, err := os.Stat(source)
+	if err != nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		return compiledBundlePlan{}, errors.New("the bundle source changed during planning")
 	}
 	if len(requests) == 0 {
 		return compiledBundlePlan{}, errors.New("bundle needs at least one preset")
@@ -164,7 +199,7 @@ func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir strin
 		instances = &instanceResources{}
 	}
 	for index, request := range requests {
-		identity, err := managedPresetBinding(request, presetDir)
+		identity, directory, err := managedPresetSource(request, presetDir)
 		if err != nil {
 			return nil, fmt.Errorf("cannot identify the source of bundle preset %d", index+1)
 		}
@@ -173,7 +208,10 @@ func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir strin
 		if bindings != nil {
 			overrides = binding.overrides
 		}
-		result, _, err := renderBatchPreset(request, presetDir, overrides, nil)
+		if request.CatalogDir != "" {
+			request.CatalogDir = directory
+		}
+		result, _, err := renderBatchPreset(request, directory, overrides, nil)
 		if err != nil {
 			return nil, fmt.Errorf("cannot render bundle preset %d", index+1)
 		}
@@ -199,22 +237,22 @@ func (plan *compiledBundlePlan) render(requests []PresetRequest, presetDir strin
 	return instances, nil
 }
 
-func managedPresetBinding(request PresetRequest, presetDir string) (string, error) {
+func managedPresetSource(request PresetRequest, presetDir string) (string, string, error) {
 	binding := request.Name + "\x00" + request.ID + "\x00"
-	if request.SourceURL != "" {
-		return binding + "remote\x00" + request.SourceURL, nil
-	}
 	if request.CatalogDir != "" {
 		presetDir = request.CatalogDir
 	}
 	if presetDir == "" {
-		return binding + "builtin", nil
+		return binding + "builtin", "", nil
 	}
 	directory, err := canonicalBundlePath(presetDir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return binding + "local\x00" + directory, nil
+	if request.SourceURL != "" {
+		return binding + "remote\x00" + request.SourceURL, directory, nil
+	}
+	return binding + "local\x00" + directory, directory, nil
 }
 
 func (plan *compiledBundlePlan) collectResources(request PresetRequest, binding string, result preset.Result, incoming *yaml.Node) error {

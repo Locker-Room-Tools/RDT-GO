@@ -60,8 +60,8 @@ func managedBundleInput(flags *flag.FlagSet, args []string) (add.ManagedBundleIn
 		return input, err
 	}
 	input.Profile = *profile
-	input.Load = func() ([]add.PresetRequest, error) {
-		requests, err := readBundle(input.Path, input.Profile)
+	input.Load = func(path string) ([]add.PresetRequest, error) {
+		requests, err := readBundle(path, input.Profile)
 		if err != nil {
 			return nil, err
 		}
