@@ -49,6 +49,29 @@ The report lists each resource and its status.
 
 A regular plan exits with status 0 for an unchanged project or a plan containing only safe additions and updates. Manual review or an operational error gives status 1. Add `--check` to return 1 for **any** difference, including a new resource. With `--json`, invalid arguments return 2. A completed plan remains available in `result.resources` when a difference causes a nonzero exit.
 
+## Apply and update a managed bundle
+
+Start with a fresh project or a bundle that adds new resources. Use the same bundle path, Compose target and profile for later runs.
+
+```sh
+rdt bundle plan bundle.yaml -f compose.yaml
+rdt bundle apply bundle.yaml -f compose.yaml
+rdt bundle plan bundle.yaml -f compose.yaml --check
+```
+
+For example, set the `image` parameter on a Redis preset to a new literal tag in the same file. Review the plan before allowing updates.
+
+```sh
+rdt bundle plan bundle.yaml -f compose.yaml
+rdt bundle apply bundle.yaml -f compose.yaml --update
+```
+
+The first apply records the resources it creates. An identical replay leaves project files and history untouched. The default allows new resources. Changing a managed service image requires `--update`. RDT rechecks the plan under the project lock. It preserves comments and unrelated services. An edited resource, an unsupported change or a removed definition blocks the entire write. RDT never deletes a service, volume or generated file to reconcile a bundle.
+
+A managed selection belongs to one project directory, Compose filename, resolved bundle path and profile. Version 1 uses the preset ID for each instance. Version 2 uses the name and preset ID. Moving the bundle, copying the project or changing profiles does not transfer ownership. Use distinct targets for separate profiles. A pre-existing service remains unmanaged even if its contents match. This includes services created by `rdt add --bundle`, which retains its additive behavior.
+
+Keep the previous bundle and project files in version control. To revert an image change, restore the previous parameter and review another plan before applying with `--update`. Managed writes have their own [history entries](history.md#storage-and-removal) and are ineligible for `rdt undo`.
+
 ## Export a supported Compose file
 
 Run `rdt bundle export -f compose.yaml` to print editable YAML. Use a new

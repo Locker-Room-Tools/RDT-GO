@@ -24,6 +24,7 @@ const usage = `Usage:
   rdt add --bundle <file> [--preset-dir <dir>] [--profile <name>] [-f <compose-file>] [--base <base-file>] [--auto-port] [--dry-run] [--show-launch-command]
   rdt bundle export -f <compose-file>
   rdt bundle plan <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--check]
+  rdt bundle apply <file> [-f <compose-file>] [--preset-dir <dir>] [--profile <name>] [--update]
   rdt bundle validate <file> [--preset-dir <dir>] [--profile <name>]
   rdt add <preset> [-f <compose-file>] [--base <base-file>] --list-networks
   rdt wizard <preset> [--preset-dir <dir>] [-f <compose-file>] [--base <base-file>]
