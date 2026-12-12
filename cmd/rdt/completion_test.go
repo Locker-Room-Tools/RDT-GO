@@ -130,6 +130,8 @@ func TestCompletionCandidates(t *testing.T) {
 		{"bundle export", "1", []string{"exp", "bundle"}, []string{"export"}},
 		{"bundle plan", "1", []string{"pl", "bundle"}, []string{"plan"}},
 		{"bundle plan check", "3", []string{"--ch", "bundle", "plan", "stack.yaml"}, []string{"--check"}},
+		{"bundle apply", "1", []string{"ap", "bundle"}, []string{"apply"}},
+		{"bundle apply update", "3", []string{"--up", "bundle", "apply", "stack.yaml"}, []string{"--update"}},
 		{"bundle catalog flag", "3", []string{"--pre", "bundle", "validate", "stack.yaml"}, []string{"--preset-dir"}},
 		{"bundle flag", "1", []string{"--bu", "add"}, []string{"--bundle"}},
 		{"bundle file value", "2", []string{"--au", "add", "--bundle"}, nil},
