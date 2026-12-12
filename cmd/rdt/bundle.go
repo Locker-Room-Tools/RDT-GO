@@ -57,7 +57,7 @@ func runBundleCommand(args []string) (commandResult, error) {
 		return nil, invalidArguments("bundle validate requires one file. " + bundleUsage)
 	}
 
-	requests, err := readBundle(path, *profile)
+	requests, err := readBundle(path, *profile, *presetDir)
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func runBundle(args []string, jsonMode bool) (commandResult, error) {
 		return nil, err
 	}
 
-	requests, err := readBundle(path, *profile)
+	requests, err := readBundle(path, *profile, *presetDir)
 	if err != nil {
 		return nil, err
 	}
@@ -147,13 +147,13 @@ func bundleProfileFlag(flags *flag.FlagSet) *string {
 	return &profile
 }
 
-func readBundle(path, profile string) ([]add.PresetRequest, error) {
+func readBundle(path, profile, dir string) ([]add.PresetRequest, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, invalidArguments("open bundle: " + err.Error())
 	}
 	defer file.Close()
-	requests, err := add.ParseBundleWithProfile(file, profile)
+	requests, err := add.ParseCatalogBundle(file, profile, dir)
 	if err != nil {
 		return nil, invalidArguments(err.Error())
 	}

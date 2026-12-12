@@ -10,6 +10,7 @@ import (
 	"github.com/rivo/tview"
 
 	"rdt/internal/add"
+	"rdt/internal/preset"
 )
 
 func TestServiceTUIStackOpenAndSwitchProfile(t *testing.T) {
@@ -148,21 +149,25 @@ func TestServiceTUIStackCompanions(t *testing.T) {
 }
 
 func TestStackCompanionSettings(t *testing.T) {
+	catalog, err := preset.Instances("")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct{ id, key, want string }{
 		{"mariadb", "db_host", "mariadb"},
 		{"mongodb", "db_host", "mongodb"},
 		{"kafka", "bootstrap_servers", "kafka:19092"},
 	} {
-		got := stackCompanions(add.PresetRequest{ID: test.id, Overrides: map[string]any{"internal_port": int64(19092)}})
+		got := stackCompanions(add.PresetRequest{ID: test.id, Overrides: map[string]any{"internal_port": int64(19092)}}, catalog)
 		if len(got) != 1 || got[0].Overrides[test.key] != test.want {
 			t.Errorf("%s suggested %+v", test.id, got)
 		}
 	}
-	got := stackCompanions(add.PresetRequest{ID: "mysql", Name: "orders"})
+	got := stackCompanions(add.PresetRequest{ID: "mysql", Name: "orders"}, catalog)
 	if len(got) != 1 || got[0].ID != "phpmyadmin" || got[0].References["db_host"] != "orders" {
 		t.Fatalf("named companion: %+v", got)
 	}
-	if got := stackCompanions(add.PresetRequest{ID: "redis"}); len(got) != 0 {
+	if got := stackCompanions(add.PresetRequest{ID: "redis"}, catalog); len(got) != 0 {
 		t.Fatalf("unexpected companion: %+v", got)
 	}
 }

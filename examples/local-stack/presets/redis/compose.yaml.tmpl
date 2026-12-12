@@ -1,0 +1,14 @@
+{{- $name := or .Instance "redis" -}}
+services:
+  {{ instanceService "redis" }}:
+    image: redis:8-alpine
+    command: ["redis-server", "--port", "{{ .Params.listener }}"]
+    volumes:
+      - {{ $name }}-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "{{ .Params.listener }}", "PING"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+volumes:
+  {{ $name }}-data: {}

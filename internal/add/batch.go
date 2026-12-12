@@ -15,6 +15,7 @@ import (
 // PresetRequest holds a preset and its own parameter overrides.
 // Name and References select instance identity and dependencies in version 2 bundles.
 type PresetRequest struct {
+	instances  *preset.InstanceCatalog
 	ID         string
 	Name       string
 	Overrides  map[string]any
@@ -76,7 +77,7 @@ type batchPlan struct {
 
 func (project composeProject) planBatch(presetDir string, requests []PresetRequest, options Options, checkReferences bool) (batchPlan, error) {
 	var plan batchPlan
-	bindings, err := resolveInstanceBindings(requests)
+	requests, bindings, err := resolveInstanceBindings(requests, presetDir)
 	if err != nil {
 		return batchPlan{}, &Failure{Kind: InputFailure, Err: err}
 	}
@@ -185,7 +186,10 @@ func loadBatchPreset(request PresetRequest, dir string) (*preset.Loaded, error) 
 		_, id, _ = strings.Cut(id, "/")
 	}
 	if request.Name != "" {
-		return preset.LoadInstance(id, dir, request.Name)
+		if request.instances == nil {
+			return nil, errors.New("missing named preset catalog")
+		}
+		return request.instances.Load(id, request.Name)
 	}
 	return preset.Load(id, dir)
 }

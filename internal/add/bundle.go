@@ -21,20 +21,34 @@ func ParseBundle(input io.Reader) ([]PresetRequest, error) {
 
 // ParseBundleWithProfile reads a bundle and overlays one explicitly selected profile.
 func ParseBundleWithProfile(input io.Reader, profile string) ([]PresetRequest, error) {
-	return parseBundle(input, profile, make(BundleProfiles))
+	return ParseCatalogBundle(input, profile, "")
+}
+
+// ParseCatalogBundle uses the selected source for all profiles and rendering.
+func ParseCatalogBundle(input io.Reader, profile, dir string) ([]PresetRequest, error) {
+	return parseBundle(input, profile, make(BundleProfiles), dir)
 }
 
 // ParseBundleDraft retains the base requests and all profile overrides for editing.
 func ParseBundleDraft(input io.Reader) ([]PresetRequest, BundleProfiles, error) {
+	return ParseCatalogDraft(input, "")
+}
+
+// ParseCatalogDraft validates the selected catalog without retaining a stale
+// snapshot when the user edits or previews the draft later.
+func ParseCatalogDraft(input io.Reader, dir string) ([]PresetRequest, BundleProfiles, error) {
 	profiles := make(BundleProfiles)
-	requests, err := parseBundle(input, "", profiles)
+	requests, err := parseBundle(input, "", profiles, dir)
+	for i := range requests {
+		requests[i].instances = nil
+	}
 	if err != nil {
 		return nil, nil, err
 	}
 	return requests, profiles, nil
 }
 
-func parseBundle(input io.Reader, profile string, available BundleProfiles) ([]PresetRequest, error) {
+func parseBundle(input io.Reader, profile string, available BundleProfiles, dir string) ([]PresetRequest, error) {
 	data, err := io.ReadAll(io.LimitReader(input, maxBundleBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read bundle: %w", err)
@@ -100,9 +114,21 @@ func parseBundle(input io.Reader, profile string, available BundleProfiles) ([]P
 		seen[key] = true
 		requests = append(requests, request)
 	}
+	if number == 2 && (profiles != nil || dir != "") {
+		var err error
+		requests, err = withInstanceCatalog(requests, dir)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if profiles != nil {
 		if err := available.read(requests, profiles); err != nil {
 			return nil, err
+		}
+	}
+	if dir == "" {
+		for i := range requests {
+			requests[i].instances = nil
 		}
 	}
 	return available.Select(requests, profile)

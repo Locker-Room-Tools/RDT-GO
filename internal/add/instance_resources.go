@@ -27,6 +27,12 @@ func (r *instanceResources) record(request PresetRequest, binding instanceBindin
 	if err != nil || service == nil {
 		return errors.New("named preset did not render the requested service name")
 	}
+	local := request.instances.Directory() != ""
+	if local {
+		if err := checkLocalInstance(request, fragment, service); err != nil {
+			return err
+		}
+	}
 	if dependency := binding.dependency; dependency != "" {
 		if err := setStartupDependencies(service, []StartupDependency{{dependency, types.ServiceConditionHealthy}}); err != nil {
 			return err
@@ -72,6 +78,18 @@ func (r *instanceResources) record(request PresetRequest, binding instanceBindin
 	uses, err := instanceEnvironment(fragment)
 	if err != nil {
 		return err
+	}
+	if local {
+		prefix := "RDT_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")) + "_"
+		for key := range uses {
+			if !strings.HasPrefix(key, prefix) {
+				return errors.New("local named services require instance-scoped environment variables")
+			}
+			if owner := r.environmentOwners[key]; owner != "" && owner != name {
+				return errors.New("environment variable is shared by local instances")
+			}
+			r.environmentOwners[key] = name
+		}
 	}
 	r.environmentUses[name] = uses
 	return nil

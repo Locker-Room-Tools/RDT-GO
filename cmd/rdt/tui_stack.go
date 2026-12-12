@@ -54,9 +54,7 @@ func (s *tuiStack) show() {
 	if s.named {
 		version = "v2 · Named instances"
 	}
-	if s.dir == "" {
-		list.AddItem("Change bundle format", "", 0, s.toggleFormat)
-	}
+	list.AddItem("Change bundle format", "", 0, s.toggleFormat)
 	list.AddItem("Preview stack", "", 0, s.preview)
 	list.AddItem("Save bundle YAML", "", 0, s.export)
 	list.AddItem("Compose files", "", 0, func() { s.ui.chooseComposeFiles(s.show) })
@@ -75,7 +73,7 @@ func (s *tuiStack) show() {
 		list.AddItem("Show dependencies", "", 0, s.dependencies)
 		keys += "   g Dependencies"
 	}
-	if s.dir == "" && len(s.requests) > 0 {
+	if (s.dir == "" || s.named) && len(s.requests) > 0 {
 		list.AddItem("Suggested companions", "", 0, s.suggest)
 		keys += "   r Suggest"
 	}
@@ -141,11 +139,20 @@ func (s *tuiStack) move(delta int) {
 
 func (s *tuiStack) toggleFormat() {
 	switch {
-	case s.dir != "":
-		s.ui.status.SetText("Named instances require the built-in catalog.")
 	case len(s.requests) != 0:
 		s.ui.status.SetText("Choose the bundle format before adding presets.")
 	default:
+		if !s.named && s.dir != "" {
+			catalog, err := preset.Instances(s.dir)
+			if err != nil {
+				s.ui.status.SetText(err.Error())
+				return
+			}
+			if len(catalog.IDs()) == 0 {
+				s.ui.status.SetText("No presets in this catalog declare named instances.")
+				return
+			}
+		}
 		s.named = !s.named
 		s.cursor = 0
 		s.show()
@@ -153,17 +160,25 @@ func (s *tuiStack) toggleFormat() {
 }
 
 func (s *tuiStack) pick() {
-	ids, err := teamcatalog.PresetIDs(s.dir)
-	if err != nil {
-		s.ui.status.SetText(err.Error())
-		return
-	}
-	ids = slices.DeleteFunc(ids, func(id string) bool {
-		if s.named {
-			return !preset.SupportsInstances(id)
+	var ids []string
+	if s.named {
+		catalog, err := preset.Instances(s.dir)
+		if err != nil {
+			s.ui.status.SetText(err.Error())
+			return
 		}
-		return slices.ContainsFunc(s.requests, func(request add.PresetRequest) bool { return request.ID == id })
-	})
+		ids = catalog.IDs()
+	} else {
+		var err error
+		ids, err = teamcatalog.PresetIDs(s.dir)
+		if err != nil {
+			s.ui.status.SetText(err.Error())
+			return
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool {
+			return slices.ContainsFunc(s.requests, func(request add.PresetRequest) bool { return request.ID == id })
+		})
+	}
 	list := tview.NewList().ShowSecondaryText(false)
 	search := tview.NewInputField().SetLabel("Search ID: ")
 	filter := func(query string) {
@@ -286,6 +301,11 @@ func (s *tuiStack) dependencies() {
 		s.ui.status.SetText("Add a named preset to inspect dependencies.")
 		return
 	}
+	catalog, err := preset.Instances(s.dir)
+	if err != nil {
+		s.ui.status.SetText(err.Error())
+		return
+	}
 	ids := make(map[string]string, len(s.requests))
 	for _, request := range s.requests {
 		ids[request.Name] = request.ID
@@ -293,7 +313,7 @@ func (s *tuiStack) dependencies() {
 	list := tview.NewList()
 	problems := 0
 	for i, request := range s.requests {
-		edge, valid := stackReference(request, ids)
+		edge, valid := stackReference(request, ids, catalog.Lookup(request.ID))
 		label := request.Name + " (" + request.ID + ")"
 		if !valid {
 			label = "! " + label
@@ -311,10 +331,9 @@ func (s *tuiStack) dependencies() {
 	s.ui.status.SetText(fmt.Sprintf("Instances: %d · Unresolved: %d", len(s.requests), problems))
 }
 
-func stackReference(request add.PresetRequest, ids map[string]string) (string, bool) {
-	info, err := preset.BuiltinInstance(request.ID)
-	if err != nil {
-		return err.Error(), false
+func stackReference(request add.PresetRequest, ids map[string]string, info preset.InstanceInfo) (string, bool) {
+	if info.Storage == "" {
+		return "Unavailable in this catalog", false
 	}
 	key, providers, required := info.Reference.Parameter, info.Reference.Providers, info.Reference.Required
 	if key == "" {

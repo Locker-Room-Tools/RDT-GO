@@ -184,15 +184,20 @@ is preserved, and a known conflict for it fails the plan.
 
 ## Use named instances
 
-Use `format_version: 2` to run multiple instances of a supported built-in
+Use `format_version: 2` to run multiple instances of a supported
 preset. Every entry needs a unique `name`, which becomes its Compose service
 name and network hostname. Use a lowercase ASCII letter first, followed by
 lowercase ASCII letters, digits or hyphens, with a letter or digit last and a
-maximum of 63 characters. The supported presets are `postgres`, `pgadmin`,
+maximum of 63 characters. The supported built-ins are `postgres`, `pgadmin`,
 `mysql`, `mariadb`, `phpmyadmin`, `prometheus`, `grafana`, `redis`, `valkey`,
 `mongodb`, `mongo-express`, `rabbitmq`, `kafka` and `kafka-ui`.
-Keep using format version 1 for other presets
-and local catalogs.
+
+A [local catalog](preset-authoring.md#named-instances-in-a-local-catalog) can
+also declare named presets. Use the same `--preset-dir` for validation,
+generation, plan, apply and verify. All IDs, provider links and profile keys
+resolve inside that directory, including profiles you have not selected.
+Keep using version 1 for presets without an `instance` declaration and for
+qualified IDs such as `team/web`.
 
 Run `rdt preset show pgadmin` to see which instance to reference. The
 **Named instances (bundle v2)** section below the standalone defaults lists
@@ -336,7 +341,8 @@ checks the configured ports and leaves Compose variable expressions unresolved.
 Run `rdt` and press `s` in the preset catalog to open the stack builder for
 the selected catalog. Use the arrow keys to select a row and Enter to open it.
 Choose **Change bundle format** or press `n` before adding items to build a
-version 2 stack from the built-in catalog. Enter an instance name and any
+version 2 stack. To use local presets, open their catalog with Ctrl+O before
+opening the builder. Enter an instance name and any
 reference to another instance when editing a named preset.
 
 - `o` opens a regular YAML file using the selected catalog. Enter defaults to
@@ -346,7 +352,8 @@ reference to another instance when editing a named preset.
   The editor always changes the base. Profile values take precedence during
   preview. Renaming or deleting an instance also updates its profile entries.
 - `a` opens the preset picker. Press `/` to search there.
-- `r` lists optional companions for built-in presets. For example, choose
+- `r` lists compatible companions for named presets in the selected catalog
+  and for built-in presets in version 1. For example, choose
   Kafka UI after adding Kafka or pgAdmin after adding PostgreSQL. Review the
   connection and save the proposed settings to add the companion. Cancel
   with Esc. The builder skips companion types already in the stack.

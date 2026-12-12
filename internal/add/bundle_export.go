@@ -173,11 +173,11 @@ func exportService(name string, service *yaml.Node, images map[string]string) (P
 		params["internal_port"] = port
 	}
 	if len(fields.Depends) > 0 {
-		info, err := preset.BuiltinInstance(id)
+		catalog, err := preset.Instances("")
 		if err != nil {
 			return PresetRequest{}, err
 		}
-		parameter := info.Reference.Parameter
+		parameter := catalog.Lookup(id).Reference.Parameter
 		if parameter == "" || len(fields.Depends) != 1 {
 			return PresetRequest{}, errors.New("unsupported or ambiguous service dependency")
 		}

@@ -1,0 +1,15 @@
+format_version: 1
+id: cache-check
+category: cache
+compose: compose.yaml.tmpl
+instance:
+  storage: none
+  reference:
+    parameter: host
+    providers: [redis]
+    required: true
+    value: host
+    port_parameter: server_port
+parameters:
+  host: {type: string, default: redis}
+  server_port: {type: integer, min: 1, max: 65535, default: 6379}

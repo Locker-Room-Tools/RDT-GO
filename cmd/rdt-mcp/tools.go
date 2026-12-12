@@ -115,7 +115,7 @@ func newServer(config settings) *mcp.Server {
 			if err != nil {
 				return add.ChangeResult{}, err
 			}
-			requests, err := add.ParseBundleWithProfile(strings.NewReader(input.Bundle), input.Profile)
+			requests, err := add.ParseCatalogBundle(strings.NewReader(input.Bundle), input.Profile, config.presetDir)
 			if err != nil {
 				return add.ChangeResult{}, err
 			}

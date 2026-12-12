@@ -40,6 +40,7 @@ type File struct {
 }
 
 type manifest struct {
+	named         InstanceInfo
 	Instance      *instanceDeclaration    `yaml:"instance"`
 	FormatVersion yaml.Node               `yaml:"format_version"`
 	ID            string                  `yaml:"id"`
@@ -90,13 +91,16 @@ func Load(id, dir string) (*Loaded, error) {
 		return nil, err
 	}
 
-	config, err := readManifest(source, id, dir == "")
+	config, err := readManifest(source, id)
 	if err != nil {
 		closePreset()
 		return nil, fmt.Errorf("preset %q: %w", id, err)
 	}
 	return &Loaded{source: source, config: config, close: closePreset, builtin: dir == ""}, nil
 }
+
+// SupportsInstances reports explicit opt-in on this manifest.
+func (p *Loaded) SupportsInstances() bool { return p.config.Instance != nil }
 
 // IsBuiltin reports whether the preset came from the built-in catalog.
 func (p *Loaded) IsBuiltin() bool { return p.builtin }
@@ -122,13 +126,20 @@ func Render(id, dir string, overrides map[string]any) (Result, error) {
 // Render uses the same manifest that Describe presents to callers.
 func (p *Loaded) Render(overrides map[string]any) (Result, error) {
 	result, err := render(p.source, p.config, overrides, p.instance)
+	if err == nil && p.instance != "" && !p.builtin {
+		for _, file := range result.Files {
+			if !strings.HasPrefix(filepath.ToSlash(file.Path), p.instance+"/") {
+				return Result{}, errors.New("local named output files must be inside the instance directory")
+			}
+		}
+	}
 	if err != nil {
 		return Result{}, fmt.Errorf("preset %q: %w", p.config.ID, err)
 	}
 	return result, nil
 }
 
-func readManifest(source fs.FS, id string, embedded bool) (manifest, error) {
+func readManifest(source fs.FS, id string) (manifest, error) {
 	data, err := readRegular(source, "preset.yaml")
 	if err != nil {
 		return manifest{}, errors.New("cannot read preset.yaml")
@@ -147,8 +158,12 @@ func readManifest(source fs.FS, id string, embedded bool) (manifest, error) {
 		return manifest{}, errors.New("preset.yaml requires format_version 1 and a matching ID")
 	}
 
-	if !embedded && config.Instance != nil {
-		return manifest{}, errors.New("instance declarations require the built-in preset catalog")
+	if config.Instance != nil {
+		var err error
+		config.named, err = instanceInfo(config)
+		if err != nil {
+			return manifest{}, err
+		}
 	}
 	return config, nil
 }

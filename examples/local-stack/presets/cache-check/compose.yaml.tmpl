@@ -1,0 +1,4 @@
+services:
+  {{ instanceService "cache-check" }}:
+    image: redis:8-alpine
+    command: ["redis-cli", "-h", {{ .Params.host | quote }}, "-p", "{{ .Params.server_port }}", "PING"]

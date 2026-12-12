@@ -184,7 +184,7 @@ func TestNamedBundleRejectsInvalidInstances(t *testing.T) {
 		})
 	}
 	requests := parseNamedTestBundle(t, header+"- {id: postgres, name: db}")
-	if err := ValidateBundle(t.TempDir(), requests); err == nil || !strings.Contains(err.Error(), "built-in preset catalog") {
+	if err := ValidateBundle(t.TempDir(), requests); err == nil || !strings.Contains(err.Error(), "does not support named instances") {
 		t.Fatalf("validation accepted named instances in a local catalog: %v", err)
 	}
 }
