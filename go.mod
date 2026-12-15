@@ -7,7 +7,7 @@ toolchain go1.27.5
 require go.yaml.in/yaml/v3 v3.0.6
 
 require (
-	github.com/compose-spec/compose-go/v2 v2.17.0
+	github.com/compose-spec/compose-go/v2 v2.18.0
 	github.com/distribution/reference v0.6.0
 	github.com/gdamore/tcell/v2 v2.13.10
 	github.com/google/jsonschema-go v0.4.4
