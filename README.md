@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://locker-room-tools.github.io/RDT-GO/">
+  <a href="https://rdt.lockertools.org/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="assets/brand/rdt-lockup-dark.svg">
       <img src="assets/brand/rdt-lockup.svg" width="265" alt="RDT Go">
@@ -11,15 +11,15 @@
 
 Choose a preset for a service like Redis or Postgres. Use `--dry-run` to see the changes before RDT writes any files. Validate the result with Docker Compose.
 
-[Documentation](https://locker-room-tools.github.io/RDT-GO/docs/) · [Install](#install) · [Preview a stack](#preview-a-stack-in-the-terminal) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Documentation](https://rdt.lockertools.org/docs/) · [Install](#install) · [Preview a stack](#preview-a-stack-in-the-terminal) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Install
 
 <img align="right" width="48" height="48" alt="" src="assets/brand/rdt-mascot.svg">
 
-Use the [installation wizard](https://locker-room-tools.github.io/RDT-GO/docs/#get-started) for Linux, macOS, or Windows to install `rdt` and choose the optional MCP adapter and local gRPC server.
+Use the [installation wizard](https://rdt.lockertools.org/docs/#get-started) for Linux, macOS, or Windows to install `rdt` and choose the optional MCP adapter and local gRPC server.
 
-The [manual installation guide](https://locker-room-tools.github.io/RDT-GO/docs/install/) covers selecting a release archive, verifying its checksum, and adding RDT to your PATH.
+The [manual installation guide](https://rdt.lockertools.org/docs/install/) covers selecting a release archive, verifying its checksum, and adding RDT to your PATH.
 
 See [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases) for version history and downloads.
 
@@ -66,7 +66,7 @@ To try a named stack with your own presets, see the [local catalog example](exam
 
 ## Documentation
 
-Read the [user guides](https://locker-room-tools.github.io/RDT-GO/) for Compose workflows, the preset catalog, custom presets, and JSON, MCP, and gRPC integrations.
+Read the [user guides](https://rdt.lockertools.org/docs/) for Compose workflows, the preset catalog, custom presets, and JSON, MCP, and gRPC integrations.
 
 See the [development guide](docs/development.md) for local checks and releases, and [architecture decisions](docs/adrs/) for decisions that affect the project.
 

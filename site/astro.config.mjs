@@ -2,7 +2,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import { satteri } from '@astrojs/markdown-satteri';
 
-const base = (process.env.SITE_BASE || '/RDT-GO/').replace(/\/$/, '') + '/';
+const base = (process.env.SITE_BASE || '/').replace(/\/$/, '') + '/';
 const repo = 'https://github.com/Locker-Room-Tools/RDT-GO';
 
 // Keep repository-relative links usable both on GitHub and on Pages.
@@ -28,7 +28,7 @@ const guideLinks = {
 };
 
 export default defineConfig({
-  site: process.env.SITE_ORIGIN || 'https://locker-room-tools.github.io',
+  site: process.env.SITE_ORIGIN || 'https://rdt.lockertools.org',
   base,
   trailingSlash: 'always',
   devToolbar: { enabled: false },

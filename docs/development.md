@@ -17,7 +17,7 @@ npm test
 npm run dev
 ```
 
-Open [the local site](http://localhost:4321/RDT-GO/). The [Pages workflow](../.github/workflows/pages.yml) checks changes on pull requests and publishes `site/dist/` from `main` via GitHub Actions. Set `SITE_ORIGIN` and `SITE_BASE` together to test another host or base path. Old `guide/*.html` links redirect to the corresponding guides under `docs/`.
+Open [the local site](http://localhost:4321/). The [Pages workflow](../.github/workflows/pages.yml) checks changes on pull requests and publishes `site/dist/` from `main` to [rdt.lockertools.org](https://rdt.lockertools.org/) via GitHub Actions. Set `SITE_ORIGIN` and `SITE_BASE` together to test another host or base path. Old `guide/*.html` links redirect to the corresponding guides under `docs/`.
 
 Record architectural decisions in [`docs/adrs/`](adrs/), keep QA reports in [`docs/qa/`](qa/), and write versioned release notes in [`docs/releases/`](releases/).
 

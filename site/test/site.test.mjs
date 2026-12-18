@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 
-const origin = process.env.SITE_ORIGIN || 'https://locker-room-tools.github.io';
-const base = (process.env.SITE_BASE || '/RDT-GO/').replace(/\/$/, '') + '/';
+const origin = process.env.SITE_ORIGIN || 'https://rdt.lockertools.org';
+const base = (process.env.SITE_BASE || '/').replace(/\/$/, '') + '/';
 const html = file => readFileSync('dist/' + file, 'utf8');
 
 test('the overview leads to Quick start and the documentation is searchable', () => {
