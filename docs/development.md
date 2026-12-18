@@ -66,7 +66,15 @@ The gate checks gofmt, go vet, Staticcheck, race-enabled tests, at least 80% sta
 
 Pull requests, pushes to `dev` and `main`, and manual releases from `main` run this gate on Ubuntu through GitHub Actions. CI installs and verifies the Docker Compose version pinned in the [CI workflow](../.github/workflows/ci.yml). Run `RDT_REQUIRE_COMPOSE=1 make check` locally to require the Compose validation steps.
 
-`make runtime-test` starts isolated Docker Compose projects and removes their containers and volumes after testing. The suite exercises Postgres, Redis, Prometheus, RabbitMQ, the Caddy and WireMock pair, MySQL and Core NATS with JetStream. It also checks the Nginx and Apache sites, SPA routing through Traefik, a MariaDB application query, and persistence across Kafka and Valkey restarts. Docker may pull the images. Use `RDT_TEST_<SERVICE>_IMAGE` to select an image or mirror. For example, set `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`.
+### Docker runtime checks
+
+[Docker runtime](../.github/workflows/runtime.yml) runs on Mondays at 04:17 UTC and on manual dispatch. Two independent Ubuntu 24.04 x86-64 jobs use the Go version from `go.mod` and the Compose version pinned in the workflow. The PR gate stays independent of service image downloads. See the [preset audit](qa/preset-runtime.md) for image tags, platform coverage and remaining gaps.
+
+`make runtime-test` starts isolated Compose projects. It checks HTTP routing, PHP execution, SQL access, RabbitMQ RPC, Core NATS, Prometheus scraping and Kafka listeners. It also checks that Postgres and MariaDB rows, Redis and Valkey keys, a Kafka record and a JetStream message survive forced container recreation with new IDs. Cleanup removes test containers and volumes.
+
+`./scripts/runtime-remaining.sh kafka-ui filebeat kibana` runs the connectivity job. It checks an online Kafka broker and topic listing, a unique event delivered through Logstash to Elasticsearch, and Kibana availability. These cases use Docker, Bash, curl and jq. Allow enough memory and disk for the Elastic images. The services start sequentially in isolated projects.
+
+Both jobs need registry access to Docker Hub, GHCR and the Elastic registry between them. For local retries with a mirror, use `RDT_TEST_<SERVICE>_IMAGE`, such as `RDT_TEST_APACHE_PHP_IMAGE` for `apache-php`. The proxy and local example share `RDT_TEST_NGINX_IMAGE`. A successful override run verifies only the selected image.
 
 Run the additional catalog smoke tests sequentially with `./scripts/runtime-remaining.sh`. Pass preset IDs to rerun selected cases. Each test starts its required dependency in an isolated Compose project, binds HTTP probes to a temporary loopback port, and removes its containers and volumes before continuing. The script prints the location of its TSV summary and per-preset logs. It accepts the same `RDT_TEST_<SERVICE>_IMAGE` overrides as the runtime suite. Set `MSSQL_ACCEPT_EULA=Y` and `SEQ_ACCEPT_EULA=Y` only after accepting the respective licenses. The SQL Server and Oracle XE cases request Linux amd64, which may require emulation on an ARM64 Docker host.
 
