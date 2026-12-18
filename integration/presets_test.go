@@ -21,6 +21,36 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
+func TestPostgresAndRedisPersistence(t *testing.T) {
+	t.Setenv("POSTGRES_USER", "rdt_test")
+	t.Setenv("POSTGRES_DB", "rdt_test")
+	t.Setenv("POSTGRES_PASSWORD", rand.Text())
+
+	compose := startCommonProject(t, "services: {}\n", map[string][]string{
+		"postgres": {"--set", "publish=false"},
+		"redis":    nil,
+	})
+	query := func(sql string) string {
+		return strings.TrimSpace(compose("exec", "-T", "postgres", "sh", "-ec",
+			`PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$1"`, "sh", sql))
+	}
+	query("CREATE TABLE probe (v INT); INSERT INTO probe VALUES (123)")
+	if got := strings.TrimSpace(compose("exec", "-T", "redis", "redis-cli", "--raw", "CONFIG", "GET", "appendonly")); got != "appendonly\nyes" {
+		t.Fatalf("unexpected Redis appendonly setting: %q", got)
+	}
+	if got := strings.TrimSpace(compose("exec", "-T", "redis", "redis-cli", "SET", "rdt:check", "persisted")); got != "OK" {
+		t.Fatalf("Redis SET: %q", got)
+	}
+
+	recreate(t, compose, "postgres", "redis")
+	if got := query("SELECT v FROM probe"); got != "123" {
+		t.Fatalf("Postgres row after recreation: %q", got)
+	}
+	if got := strings.TrimSpace(compose("exec", "-T", "redis", "redis-cli", "GET", "rdt:check")); got != "persisted" {
+		t.Fatalf("Redis key after recreation: %q", got)
+	}
+}
+
 func TestPresetsInDocker(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	projectDir := t.TempDir()
@@ -35,19 +65,15 @@ func TestPresetsInDocker(t *testing.T) {
 		id    string
 		flags []string
 	}{
-		{"postgres", nil},
 		{"example-web", []string{"--preset-dir", "../examples/presets"}},
 		{"nginx-proxy", []string{"--set", "upstream=example-web:80"}},
-		{"redis", nil},
 		{"prometheus", []string{"--set", "publish=false", "--set", "config_dir=./prom-config"}},
 		{"rabbitmq", []string{"--set", "definitions_file=./rpc-definitions.json"}},
 	}
 
 	imageOverrides := map[string]string{
-		"postgres":    os.Getenv("RDT_TEST_POSTGRES_IMAGE"),
 		"example-web": os.Getenv("RDT_TEST_NGINX_IMAGE"),
 		"nginx-proxy": os.Getenv("RDT_TEST_NGINX_IMAGE"),
-		"redis":       os.Getenv("RDT_TEST_REDIS_IMAGE"),
 		"prometheus":  os.Getenv("RDT_TEST_PROMETHEUS_IMAGE"),
 		"rabbitmq":    os.Getenv("RDT_TEST_RABBITMQ_IMAGE"),
 	}
@@ -62,10 +88,10 @@ func TestPresetsInDocker(t *testing.T) {
 
 	override := filepath.Join(projectDir, "override.yaml")
 	writeFile(t, override, []byte(`services:
-  postgres:
-    ports: !reset []
   nginx-proxy:
-    ports: !reset []
+    ports: !override
+      - target: 80
+        host_ip: 127.0.0.1
   example-web:
     ports: !reset []
   rabbitmq:
@@ -73,10 +99,6 @@ func TestPresetsInDocker(t *testing.T) {
       - target: 5672
         host_ip: 127.0.0.1
 `))
-
-	t.Setenv("POSTGRES_USER", "rdt_test")
-	t.Setenv("POSTGRES_DB", "rdt_test")
-	t.Setenv("POSTGRES_PASSWORD", rand.Text())
 
 	project := "rdt-test-" + strings.ToLower(rand.Text())
 	options := []string{"compose", "-p", project, "-f", composePath, "-f", override}
@@ -94,7 +116,7 @@ func TestPresetsInDocker(t *testing.T) {
 
 	compose(15*time.Second, "config", "--quiet")
 	compose(4*time.Minute, "up", "-d", "--wait", "--wait-timeout", "120",
-		"postgres", "example-web", "nginx-proxy", "redis", "rabbitmq")
+		"example-web", "nginx-proxy", "rabbitmq")
 
 	check := func(want string, args ...string) {
 		t.Helper()
@@ -103,19 +125,11 @@ func TestPresetsInDocker(t *testing.T) {
 		}
 	}
 
-	result := compose(15*time.Second, "exec", "-T", "postgres", "sh", "-ec",
-		`PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc 'select 1'`)
-	if strings.TrimSpace(result) != "1" {
-		t.Fatalf("unexpected Postgres query result: %q", result)
+	proxy := strings.TrimSpace(compose(10*time.Second, "port", "nginx-proxy", "80"))
+	if !strings.HasPrefix(proxy, "127.0.0.1:") {
+		t.Fatalf("unexpected proxy binding: %q", proxy)
 	}
-
-	check("Hello from example-web", "exec", "-T", "nginx-proxy", "wget", "-qO-", "http://127.0.0.1:80/")
-
-	check("appendonly\nyes", "exec", "-T", "redis", "redis-cli", "--raw", "CONFIG", "GET", "appendonly")
-	check("OK", "exec", "-T", "redis", "redis-cli", "SET", "rdt:check", "persisted")
-	compose(30*time.Second, "restart", "redis")
-	compose(30*time.Second, "up", "-d", "--wait", "--wait-timeout", "20", "redis")
-	check("persisted", "exec", "-T", "redis", "redis-cli", "GET", "rdt:check")
+	checkHTTP(t, "http://"+proxy+"/", "Hello from example-web")
 
 	addr := strings.TrimSpace(compose(10*time.Second, "port", "rabbitmq", "5672"))
 	check("guest", "exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "eval",
