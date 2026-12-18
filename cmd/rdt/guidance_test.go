@@ -12,6 +12,32 @@ import (
 	"rdt/internal/preset"
 )
 
+func TestTerminalHelp(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("NO_COLOR", "")
+	for _, tc := range []struct{ background, color string }{
+		{"", "35"}, {"15;0", "38;2;210;164;255"}, {"0;15", "38;2;104;36;196"},
+	} {
+		t.Setenv("COLORFGBG", tc.background)
+		got := terminalHelp(80)
+		if !strings.HasPrefix(got, "\x1b["+tc.color+"m") || !strings.Contains(got, usage) || !strings.HasSuffix(got, "rdt add redis --dry-run") {
+			t.Errorf("unexpected interactive help for COLORFGBG=%q", tc.background)
+		}
+	}
+	if terminalHelp(79) != usage {
+		t.Error("narrow terminal should keep plain usage")
+	}
+	t.Setenv("TERM", "dumb")
+	if terminalHelp(80) != usage {
+		t.Error("dumb terminal should keep plain usage")
+	}
+	t.Setenv("TERM", "xterm")
+	t.Setenv("NO_COLOR", "1")
+	if terminalHelp(80) != usage {
+		t.Error("NO_COLOR should keep plain usage")
+	}
+}
+
 func TestCommandHelpScope(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, tc := range []struct {
