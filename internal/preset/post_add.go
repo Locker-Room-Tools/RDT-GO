@@ -1,7 +1,7 @@
 package preset
 
-// PostAdd returns static follow-up steps for built-in presets that need setup.
-func (p *Loaded) PostAdd() string {
+// PostAdd returns follow-up steps for the built-in preset and its validated overrides.
+func (p *Loaded) PostAdd(overrides map[string]any) string {
 	if !p.builtin {
 		return ""
 	}
@@ -11,7 +11,12 @@ func (p *Loaded) PostAdd() string {
 	case "logstash":
 		return "Review the generated logstash.conf and point Beats clients on the same Compose network at logstash:5044. If using the Elasticsearch output, set LOGSTASH_ELASTICSEARCH_USER and LOGSTASH_ELASTICSEARCH_PASSWORD before starting Compose."
 	case "nginx-proxy":
-		return "Review the server name and upstream in the generated nginx.conf. Make sure Nginx can reach that upstream on its Compose network."
+		const guidance = "Review the server name and upstream in the generated nginx.conf. Make sure Nginx can reach that upstream on its Compose network."
+		raw, supplied := overrides["publish"]
+		if publish, err := p.config.Parameters["publish"].value(raw, supplied); err == nil && publish == true {
+			return guidance + "\nWarning: Docker publishes the proxy port on all host interfaces by default. For local access, bind it to 127.0.0.1 before starting Compose."
+		}
+		return guidance
 	case "prometheus":
 		return "Add your scrape targets to the generated prometheus.yml before starting Compose."
 	}

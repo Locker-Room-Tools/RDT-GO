@@ -35,7 +35,7 @@ Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Sup
 | Preset | Storage and access defaults |
 | --- | --- |
 | `postgres` | Named data volume and loopback host port. |
-| `nginx-proxy` | Read-only config mount and a published HTTP port for proxy traffic. |
+| `nginx-proxy` | Read-only config mount and HTTP on `80:80`. Docker binds all host interfaces by default. |
 | `caddy` | Reverse proxy on loopback HTTP by default. An explicit `domain` enables public HTTP and HTTPS. |
 | `mysql` | Named data volume, explicit root and application credentials, and network-only MySQL access by default. |
 | `redis` | AOF on a named volume. Access stays on the Compose network unless `publish=true` is set. This config assumes a trusted network. Configure Redis ACLs for shared networks. |
@@ -45,6 +45,8 @@ Postgres references `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`. Sup
 | `wiremock` | Mock HTTP server with a generated `GET /hello` stub. Accessible on the project network by default. |
 
 Set `--set publish=false` for `postgres`, `nginx-proxy`, or `caddy` to skip host port publication and access the service from its Compose network. Caddy requires reachable host ports when using its public automatic HTTPS setup.
+
+For local-only access to `nginx-proxy`, replace `80:80` with `127.0.0.1:8080:80` in the generated file before starting Compose. Keep only the loopback mapping. Setting `--set port=8080` alone changes the port number and leaves the host address unspecified. RDT 2.x keeps this [Docker publication behavior](https://docs.docker.com/engine/network/port-publishing/) for existing LAN workflows.
 
 Compose requires `RABBITMQ_USER` and `RABBITMQ_PASSWORD` when starting RabbitMQ in single-user development mode. To provision multiple users and vhosts, use `--set definitions_file=./rpc-definitions.json` and supply the file before starting the service. See the [RPC permissions example](https://github.com/Locker-Room-Tools/RDT-GO/blob/main/examples/rabbitmq-rpc/README.md).
 
