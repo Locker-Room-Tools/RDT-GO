@@ -1,3 +1,7 @@
+---
+title: Preset bundles
+---
+
 # Preset bundles
 
 A bundle is a YAML file containing an ordered list of preset requests. RDT uses

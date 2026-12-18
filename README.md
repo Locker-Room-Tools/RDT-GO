@@ -11,15 +11,15 @@
 
 Choose a preset for a service like Redis or Postgres. Use `--dry-run` to see the changes before RDT writes any files. Validate the result with Docker Compose.
 
-[Documentation](https://locker-room-tools.github.io/RDT-GO/) · [Install](#install) · [Preview a stack](#preview-a-stack-in-the-terminal) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Documentation](https://locker-room-tools.github.io/RDT-GO/docs/) · [Install](#install) · [Preview a stack](#preview-a-stack-in-the-terminal) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Install
 
 <img align="right" width="48" height="48" alt="" src="assets/brand/rdt-mascot.svg">
 
-Use the [installation wizard](https://locker-room-tools.github.io/RDT-GO/#get-started) for Linux, macOS, or Windows to install `rdt` and choose the optional MCP adapter and local gRPC server.
+Use the [installation wizard](https://locker-room-tools.github.io/RDT-GO/docs/#get-started) for Linux, macOS, or Windows to install `rdt` and choose the optional MCP adapter and local gRPC server.
 
-The [manual installation guide](https://locker-room-tools.github.io/RDT-GO/guide/install.html) covers selecting a release archive, verifying its checksum, and adding RDT to your PATH.
+The [manual installation guide](https://locker-room-tools.github.io/RDT-GO/docs/install/) covers selecting a release archive, verifying its checksum, and adding RDT to your PATH.
 
 See [GitHub Releases](https://github.com/Locker-Room-Tools/RDT-GO/releases) for version history and downloads.
 

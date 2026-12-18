@@ -17,3 +17,13 @@ updates:
     target-branch: dev
     schedule:
       interval: weekly
+
+  - package-ecosystem: npm
+    directory: /site
+    ignore:
+      # @astrojs/check currently accepts TypeScript 5 and 6.
+      - dependency-name: typescript
+        versions: ["7.x"]
+    target-branch: dev
+    schedule:
+      interval: weekly
