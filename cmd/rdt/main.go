@@ -123,6 +123,9 @@ func run(args []string, input io.Reader, out io.Writer) error {
 		return explainError(err)
 	}
 	if help, ok := result.(helpResult); ok {
+		if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+			return topLevelHelp(out).writeText(out)
+		}
 		return commandHelp(args, help).writeText(out)
 	}
 	return result.writeText(out)

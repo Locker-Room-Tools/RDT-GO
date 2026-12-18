@@ -1,8 +1,21 @@
-# <a href="https://locker-room-tools.github.io/RDT-GO/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/rdt-logo.svg#dark"><img src="docs/assets/rdt-logo.svg#light" width="32" height="32" alt=""></picture>RDT Go</a>
+<p align="center">
+  <a href="https://locker-room-tools.github.io/RDT-GO/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/brand/rdt-lockup-dark.svg">
+      <img src="assets/brand/rdt-lockup.svg" width="265" alt="RDT Go">
+    </picture>
+  </a>
+</p>
 
-RDT is a Go CLI for generating, previewing, and validating Docker Compose projects. Use its built-in service presets to add configuration, preview changes, and update Compose overrides.
+<p align="center">Build and preview Docker Compose projects from the terminal.</p>
+
+Choose a preset for a service like Redis or Postgres. Use `--dry-run` to see the changes before RDT writes any files. Validate the result with Docker Compose.
+
+[Documentation](https://locker-room-tools.github.io/RDT-GO/) · [Install](#install) · [Preview a stack](#preview-a-stack-in-the-terminal) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Install
+
+<img align="right" width="48" height="48" alt="" src="assets/brand/rdt-mascot.svg">
 
 Use the [installation wizard](https://locker-room-tools.github.io/RDT-GO/#get-started) for Linux, macOS, or Windows to install `rdt` and choose the optional MCP adapter and local gRPC server.
 
@@ -71,4 +84,4 @@ See the [development guide](docs/development.md) for local checks and releases, 
 
 ## License
 
-[MIT](LICENSE).
+Code is licensed under [MIT](LICENSE). All rights reserved for [LRT artwork](ASSETS.md).
