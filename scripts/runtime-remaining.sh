@@ -3,11 +3,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 if (($# == 0)); then
-    set -- cassandra opensearch pgadmin phpmyadmin kafka-ui mongo-express kibana keycloak oracle mssql seq
+    set -- cassandra opensearch pgadmin phpmyadmin kafka-ui mongo-express kibana filebeat keycloak oracle mssql seq
 fi
 for id in "$@"; do
     case "$id" in
-        cassandra|opensearch|pgadmin|phpmyadmin|kafka-ui|mongo-express|kibana|keycloak|oracle|mssql|seq) ;;
+        cassandra|opensearch|pgadmin|phpmyadmin|kafka-ui|mongo-express|kibana|filebeat|keycloak|oracle|mssql|seq) ;;
         *) printf 'Unsupported preset: %s\n' "$id" >&2; exit 2 ;;
     esac
 done
@@ -49,7 +49,7 @@ add_preset() {
     if [[ -n "$image" ]]; then
         set -- "$@" --set "image=$image"
     fi
-    bin/rdt add "$service" -f "$base" "$@"
+    bin/rdt add "$service" --no-history -f "$base" "$@"
 }
 
 start_service() {
@@ -65,9 +65,28 @@ start_service() {
 wait_http() {
     local address=$1 path=$2 deadline=$((SECONDS + 90))
     shift 2
-    until curl --noproxy '*' -fsS --max-time 4 "$@" "http://$address$path" > "$case_dir/response"; do
+    until curl --noproxy '*' -fsS --max-time 4 "$@" "http://$address$path" > "$case_dir/response" &&
+        { [[ -z "$probe" ]] || jq -e "$probe" "$case_dir/response" >/dev/null; }; do
         if ((SECONDS >= deadline)); then
             printf 'HTTP readiness timed out for %s\n' "$path" >&2
+            return 1
+        fi
+        sleep 2
+    done
+}
+
+check_delivery() {
+    local marker="rdt$run_id" deadline=$((SECONDS + 90))
+    # Filebeat fingerprints the first 64 bytes before ingesting a new file.
+    printf '%s Filebeat delivery check through Logstash to the isolated Elasticsearch project\n' "$marker" > "$case_dir/filebeat/logs/check.log" || return
+    chmod 644 "$case_dir/filebeat/logs/check.log" || return
+    # shellcheck disable=SC2016
+    until compose exec -T elasticsearch sh -ec '
+        curl -fsS --max-time 5 -u "elastic:$ELASTIC_PASSWORD" \
+            "http://127.0.0.1:9200/_search?q=message:$1&filter_path=hits.hits._source.message"
+    ' sh "$marker" </dev/null | grep -Fq "$marker"; do
+        if ((SECONDS >= deadline)); then
+            printf 'Filebeat event did not reach Elasticsearch through Logstash.\n' >&2
             return 1
         fi
         sleep 2
@@ -93,18 +112,22 @@ cleanup() {
 run_case() (
     local id=$1 case_dir=$2 project="rdt-serial-$run_id-$1"
     local base="$case_dir/compose.yaml" override="$case_dir/override.yaml"
-    local dep="" port="" path="" platform="" address
+    local dep="" port="" path="" platform="" address probe=""
     local -a http_args=()
 
     case "$id" in
         pgadmin) port=80; path=/misc/ping ;;
         phpmyadmin) dep=mysql; port=80; path=/ ;;
-        kafka-ui) dep=kafka; port=8080; path=/api/clusters/local/topics ;;
+        kafka-ui)
+            dep=kafka; port=8080; path=/api/clusters
+            probe='any(.[]; .name == "local" and .status == "ONLINE" and .brokerCount == 1)'
+            ;;
         mongo-express)
             dep=mongodb; port=8081; path=/
             http_args=(--user "$MONGO_EXPRESS_USER:$MONGO_EXPRESS_PASSWORD")
             ;;
-        kibana) dep=elasticsearch; port=5601; path=/api/status ;;
+        kibana) dep=elasticsearch; port=5601; path=/api/status; probe='.status.overall.level == "available"' ;;
+        filebeat) dep=elasticsearch ;;
         keycloak) dep=postgres; port=8080; path=/realms/master/.well-known/openid-configuration ;;
         oracle|mssql) platform=linux/amd64 ;;
         seq) port=80; path=/health ;;
@@ -116,11 +139,23 @@ run_case() (
         return 3
     fi
 
-    add_preset "$id" --set publish=false || return
+    if [[ "$id" == filebeat ]]; then
+        export LOGSTASH_ELASTICSEARCH_USER=elastic LOGSTASH_ELASTICSEARCH_PASSWORD="$ELASTIC_PASSWORD"
+        add_preset logstash --set publish=false --set elasticsearch_url=http://elasticsearch:9200 || return
+        add_preset filebeat --set publish=false --set logstash_address=logstash:5044 || return
+        # The non-root containers need to read these fixtures inside the private report directory.
+        chmod 644 "$case_dir/logstash/logstash.conf" "$case_dir/filebeat/filebeat.yml" || return
+        chmod 755 "$case_dir/filebeat/logs" || return
+    else
+        add_preset "$id" --set publish=false || return
+    fi
     if [[ "$dep" == postgres ]]; then
         add_preset "$dep" || return
     elif [[ -n "$dep" ]]; then
         add_preset "$dep" --set publish=false || return
+    fi
+    if [[ -n "$probe" ]]; then
+        command -v jq >/dev/null || { echo "jq is required for $id" >&2; return 1; }
     fi
     if [[ -n "$port" ]]; then
         printf 'services:\n  %s:\n    ports:\n      - target: %s\n        host_ip: 127.0.0.1\n' "$id" "$port" > "$override"
@@ -150,14 +185,22 @@ run_case() (
                 -d "{\"password\": \"$KIBANA_SYSTEM_PASSWORD\"}" \
                 http://127.0.0.1:9200/_security/user/kibana_system/_password
         ' </dev/null || return
+    elif [[ "$id" == filebeat ]]; then
+        start_service logstash || return
     fi
 
     start_service "$id" || return
+    if [[ "$id" == filebeat ]]; then
+        check_delivery || return
+    fi
     if [[ -n "$port" ]]; then
         address=$(compose port "$id" "$port") || return
         wait_http "$address" "$path" ${http_args[@]+"${http_args[@]}"} || return
         case "$id" in
-            kafka-ui) grep -q '"topics"' "$case_dir/response" || return ;;
+            kafka-ui)
+                probe='has("topics")'
+                wait_http "$address" /api/clusters/local/topics || return
+                ;;
             keycloak) grep -q '"issuer"' "$case_dir/response" || return ;;
         esac
     fi

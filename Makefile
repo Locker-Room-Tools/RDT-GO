@@ -48,4 +48,4 @@ preview-smoke: build build-mcp build-grpc
 	RDT_PREVIEW_TEST_BIN_DIR="$(CURDIR)/bin" $(GO) test -count=1 -run '^TestPreviewContract' -v ./cmd/rdt-grpc
 
 runtime-test: build
-	$(GO) test -tags=integration -count=1 -v ./integration
+	$(GO) test -tags=integration -count=1 -timeout=22m -v ./integration

@@ -168,7 +168,7 @@ func renderBatchPreset(request PresetRequest, presetDir string, overrides map[st
 	if err == nil && request.AutoPort && ports != nil {
 		result, err = ports.selectPort(loaded, overrides, result, true, nil)
 	}
-	return result, loaded.PostAdd(), err
+	return result, loaded.PostAdd(overrides), err
 }
 
 func batchPresetFragment(fragment []byte, aliases *batchAliasBudget) (*yaml.Node, error) {
