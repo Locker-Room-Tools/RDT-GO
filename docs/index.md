@@ -1,5 +1,5 @@
 ---
-title: RDT Go documentation
+title: Quick start
 ---
 
 # RDT Go documentation

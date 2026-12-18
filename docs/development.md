@@ -5,7 +5,20 @@ Run `make build` for the CLI and `make build-mcp build-grpc` for the optional in
 
 ## Documentation
 
-Edit the [documentation home](index.md) and its guides in `docs/guide/`. GitHub Pages builds them from `main` when documentation changes are merged.
+Edit the [documentation home](index.md) and its guides in `docs/guide/`. Astro and Starlight read these Markdown files directly. Keep relative links usable on GitHub. Put the page title in the frontmatter and the first heading. Add new guides to the sidebar in [astro.config.mjs](../site/astro.config.mjs).
+
+Use Node.js 24 and run the following from the repository root.
+
+```sh
+cd site
+npm ci
+npm run check
+npm test
+npm run dev
+```
+
+Open [the local site](http://localhost:4321/). The [Pages workflow](../.github/workflows/pages.yml) checks changes on pull requests and publishes `site/dist/` from `main` to [rdt.lockertools.org](https://rdt.lockertools.org/) via GitHub Actions. Set `SITE_ORIGIN` and `SITE_BASE` together to test another host or base path. Old `guide/*.html` links redirect to the corresponding guides under `docs/`.
+
 Record architectural decisions in [`docs/adrs/`](adrs/), keep QA reports in [`docs/qa/`](qa/), and write versioned release notes in [`docs/releases/`](releases/).
 
 ## Publish a release
@@ -30,7 +43,7 @@ The script creates archives for Linux, macOS and Windows on amd64 and arm64. Arc
 
 ## Repository branch rules
 
-GitHub uses `main` as the default branch. Set the base branch to `dev` for development pull requests. In the GitHub CLI, use `gh pr create --base dev`. GitHub Pages publishes from `/docs` on `main`.
+GitHub uses `main` as the default branch. Set the base branch to `dev` for development pull requests. In the GitHub CLI, use `gh pr create --base dev`. The manual Release workflow runs the portable updater tests on macOS alongside the Linux and Windows checks before publishing. Changes limited to the website, documentation and artwork skip the Go quality gate on pushes and pull requests.
 
 The [Dependabot configuration](../.github/dependabot.yml) targets `dev` for version updates. Dependabot security updates target `main` because it is the default branch. The branch policy requires changes to go through `dev` before reaching `main`.
 

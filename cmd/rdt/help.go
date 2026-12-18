@@ -1,6 +1,48 @@
 package main
 
-import "strings"
+import (
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+	"strings"
+
+	"golang.org/x/term"
+)
+
+func topLevelHelp(out io.Writer) helpResult {
+	file, ok := out.(*os.File)
+	if !ok || !isTerminal(file) || (runtime.GOOS == "windows" && os.Getenv("WT_SESSION") == "" && os.Getenv("TERM") == "") {
+		return helpResult{usage}
+	}
+	width, _, err := term.GetSize(int(file.Fd()))
+	if err != nil {
+		return helpResult{usage}
+	}
+	return helpResult{terminalHelp(width)}
+}
+
+func terminalHelp(width int) string {
+	if width < 80 || os.Getenv("TERM") == "dumb" || os.Getenv("NO_COLOR") != "" {
+		return usage
+	}
+	accent := "\x1b[35m"
+	switch os.Getenv("COLORFGBG") {
+	case "15;0", "7;0":
+		accent = "\x1b[38;2;210;164;255m"
+	case "0;15", "0;7":
+		accent = "\x1b[38;2;104;36;196m"
+	}
+	return fmt.Sprintf(`%[1]s  █████▀▀█%[2]s   RDT Go   /  LRT
+%[1]s▄▄▄▄▄▄▄▄%[2]s     Build and preview Docker Compose projects.
+%[1]s▀▀▀▀▀  ▀%[2]s
+%[1]s█▀▀█▀▀█▀▀█%[2]s   rdt [command] [options]
+
+%[3]s
+
+Example:
+  rdt add redis --dry-run`, accent, "\x1b[0m", usage)
+}
 
 // Scope help only after the command parser has recognized a help request.
 // A value such as "-f --help" must still be treated as a path.

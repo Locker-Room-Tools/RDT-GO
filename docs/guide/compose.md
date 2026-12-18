@@ -58,6 +58,8 @@ Previews and apply results show the selected mapping and any changed or disabled
 
 ## Read the result of an add
 
+In a terminal at least 80 columns wide, `rdt --help` shows the RDT Go mark and a dry-run example alongside the full command reference. Set `NO_COLOR=1` or redirect output for plain help.
+
 Run `rdt add --help` for the different ways to generate a project. Use a more specific command such as `rdt preset validate -h` to see just its syntax and examples. If you mistype a preset ID or a `--set` key, RDT can suggest a close match. It leaves the original command unchanged.
 
 In an empty directory, run `rdt add postgres redis` in a terminal. The summary shows which presets were added, which files changed and what to do next.
