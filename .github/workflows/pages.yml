@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'site/**'
+      - 'docs/releases/**'
       - 'assets/brand/rdt-social-dark.png'
       - 'docs/index.md'
       - 'docs/guide/**'
@@ -13,11 +14,15 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - 'docs/releases/**'
       - 'assets/brand/rdt-social-dark.png'
       - 'docs/index.md'
       - 'docs/guide/**'
       - 'docs/schemas/**'
       - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -29,6 +34,7 @@ defaults:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +45,10 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: site/package-lock.json
+      - name: Load published versions
+        run: node sync-releases.mjs --refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm ci
       - run: npm run check
       - run: npm test

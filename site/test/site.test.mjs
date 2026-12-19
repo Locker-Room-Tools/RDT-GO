@@ -14,11 +14,11 @@ test('the overview leads to Quick start and the documentation is searchable', ()
   assert.ok(existsSync('dist/pagefind/pagefind.js'));
 });
 
-test('the overview and guides share the Character cover with page-specific metadata', () => {
+test('the overview, changelog and guides share the Character cover with page-specific metadata', () => {
   const cover = readFileSync('../assets/brand/rdt-social-dark.png');
   for (const file of readdirSync('dist', { recursive: true })) {
     const route = file.replaceAll('\\', '/');
-    if (route !== 'index.html' && !(route.startsWith('docs/') && route.endsWith('/index.html'))) continue;
+    if (route !== 'index.html' && !(/^(docs|changelog)\//.test(route) && route.endsWith('/index.html'))) continue;
     const page = html(file);
     const entries = [...page.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]*)"/g)];
     const meta = key => {
@@ -81,4 +81,38 @@ test('both Cargo Port scenes and the three dry runs ship with the landing page',
   for (const preset of ['redis', 'postgres', 'nginx-static']) {
     assert.ok(overview.includes('rdt add ' + preset + ' --dry-run'));
   }
+});
+
+test('Journal and Timeline link to the same published releases', () => {
+  const versions = JSON.parse(readFileSync('.releases.json', 'utf8'));
+  const published = versions.filter(item => !item.prerelease)
+    .sort((a, b) => b.published.localeCompare(a.published));
+  const links = page => [...page.matchAll(/href="[^"]*\/changelog\/release\/([^/"]+)\/"/g)].map(m => m[1]);
+  const home = html('index.html');
+  assert.ok(home.includes('href="' + base + 'changelog/"'));
+  assert.deepEqual(links(home), published.slice(0, 3).map(item => item.tag));
+  assert.equal(home.includes('class="feature illustrated"'), existsSync('src/art/' + published[0].tag + '.astro'));
+
+  function timeline(prefix) {
+    const tags = [];
+    for (let page = 1; ; page++) {
+      const file = 'changelog/' + prefix + (page > 1 ? page + '/' : '') + 'index.html';
+      if (!existsSync('dist/' + file)) break;
+      const content = html(file);
+      assert.doesNotMatch(content, /<p[^>]*>\s*<\/p>/);
+      const entries = links(content);
+      assert.ok(entries.length > 0 && entries.length <= 3);
+      tags.push(...entries);
+    }
+    assert.equal(new Set(tags).size, tags.length);
+    return tags;
+  }
+  const stable = timeline('');
+  const all = versions.some(v => v.prerelease) ? timeline('all/') : stable;
+  for (const { tag, prerelease } of versions) {
+    assert.equal(stable.includes(tag), !prerelease, tag);
+    assert.ok(all.includes(tag), tag);
+    assert.ok(html('changelog/release/' + tag + '/index.html').includes('/releases/tag/' + tag + '"'));
+  }
+  assert.deepEqual(all.sort(), readdirSync('dist/changelog/release').sort());
 });
