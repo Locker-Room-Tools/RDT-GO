@@ -50,27 +50,31 @@ func TestLegacyPresetsInDocker(t *testing.T) {
 			"kafka":   nil,
 		})
 
-		query := compose("exec", "-T", "mariadb", "sh", "-ec",
-			`MYSQL_PWD="$MARIADB_PASSWORD" mariadb -h127.0.0.1 -u"$MARIADB_USER" -D"$MARIADB_DATABASE" \
-				-Nse 'SELECT DATABASE(), CURRENT_USER()'`)
-		if strings.TrimSpace(query) != "rdt_test\trdt_app@%" {
+		maria := func(sql string) string {
+			return strings.TrimSpace(compose("exec", "-T", "mariadb", "sh", "-ec",
+				`MYSQL_PWD="$MARIADB_PASSWORD" mariadb -h127.0.0.1 -u"$MARIADB_USER" -D"$MARIADB_DATABASE" -Nse "$1"`, "sh", sql))
+		}
+		if query := maria("SELECT DATABASE(), CURRENT_USER()"); query != "rdt_test\trdt_app@%" {
 			t.Fatalf("unexpected MariaDB application query result: %q", query)
 		}
 
+		maria("CREATE TABLE probe (v INT); INSERT INTO probe VALUES (123)")
 		compose("exec", "-T", "valkey", "valkey-cli", "SET", "rdt:check", "persisted")
 		compose("exec", "-T", "kafka", "sh", "-ec", `
 			/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --topic rdt-check --partitions 1 --replication-factor 1
 			printf 'rdt-persisted\n' | /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server kafka:9092 --topic rdt-check`)
 
-		compose("restart", "valkey", "kafka")
-		compose("up", "-d", "--wait", "--wait-timeout", "120")
+		recreate(t, compose, "mariadb", "valkey", "kafka")
+		if got := maria("SELECT v FROM probe"); got != "123" {
+			t.Fatalf("MariaDB row after recreation: %q", got)
+		}
 		if result := compose("exec", "-T", "valkey", "valkey-cli", "GET", "rdt:check"); strings.TrimSpace(result) != "persisted" {
-			t.Fatalf("unexpected Valkey value after restart: %q", result)
+			t.Fatalf("unexpected Valkey value after recreation: %q", result)
 		}
 		result := compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-console-consumer.sh",
 			"--bootstrap-server", "kafka:9092", "--topic", "rdt-check", "--from-beginning", "--max-messages", "1", "--timeout-ms", "10000")
 		if !strings.Contains(result, "rdt-persisted") {
-			t.Fatalf("unexpected Kafka message after restart: %q", result)
+			t.Fatalf("unexpected Kafka message after recreation: %q", result)
 		}
 	})
 }

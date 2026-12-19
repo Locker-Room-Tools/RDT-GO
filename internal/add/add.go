@@ -158,7 +158,7 @@ func runAdd(paths ComposeFiles, loaded *preset.Loaded, overrides map[string]any,
 	}
 	change, err := finishChange(project, paths.Output, merged, edits, result.Files, options, dryRun, result.HasSecrets, confirm, history.Add, record)
 	if err == nil && change.Status == Applied {
-		change.PostAdd = loaded.PostAdd()
+		change.PostAdd = loaded.PostAdd(overrides)
 	}
 	return change, err
 }

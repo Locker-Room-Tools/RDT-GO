@@ -8,6 +8,32 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
+func TestProxyPublicationGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		warn bool
+	}{
+		{"default", nil, true},
+		{"custom port", []string{"--set", "port=8080"}, true},
+		{"batch", []string{"redis"}, true},
+		{"internal only", []string{"--set", "publish=false"}, false},
+		{"typed false", []string{"--params-stdin"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			var out bytes.Buffer
+			in := strings.NewReader(`{"publish":false}`)
+			if err := run(append([]string{"add", "nginx-proxy"}, tc.args...), in, &out); err != nil {
+				t.Fatal(err)
+			}
+			if got := out.String(); !strings.Contains(got, "nginx.conf") || strings.Contains(got, "all host interfaces") != tc.warn {
+				t.Fatalf("unexpected proxy guidance: %q", got)
+			}
+		})
+	}
+}
+
 func TestPostAddOutput(t *testing.T) {
 	t.Chdir(t.TempDir())
 	const guidance = "Review the generated logstash.conf"

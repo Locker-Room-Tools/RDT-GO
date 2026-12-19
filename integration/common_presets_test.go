@@ -20,39 +20,40 @@ import (
 )
 
 func TestCommonPresetsInDocker(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Run("services", func(t *testing.T) {
-		t.Setenv("MYSQL_ROOT_PASSWORD", rand.Text())
-		t.Setenv("MYSQL_DATABASE", "rdt_test")
-		t.Setenv("MYSQL_USER", "rdt_app")
-		t.Setenv("MYSQL_PASSWORD", rand.Text())
-
+	t.Run("proxy", func(t *testing.T) {
 		compose := startCommonProject(t, `services:
   caddy:
     ports: !override
       - target: 80
         host_ip: 127.0.0.1
-  nats:
-    ports:
-      - target: 4222
-        host_ip: 127.0.0.1
 `, map[string][]string{
 			"caddy":    {"--set", "upstream=wiremock:8080", "--set", "config_dir=./http"},
-			"mysql":    nil,
 			"wiremock": {"--set", "config_dir=./stubs"},
-			"nats":     nil,
 		})
+		checkHTTP(t, "http://"+strings.TrimSpace(compose("port", "caddy", "80"))+"/hello", "Hello from WireMock")
+	})
 
-		caddyAddr := strings.TrimSpace(compose("port", "caddy", "80"))
-		checkWireMockResponse(t, caddyAddr)
-
+	t.Run("mysql", func(t *testing.T) {
+		t.Setenv("MYSQL_ROOT_PASSWORD", rand.Text())
+		t.Setenv("MYSQL_DATABASE", "rdt_test")
+		t.Setenv("MYSQL_USER", "rdt_app")
+		t.Setenv("MYSQL_PASSWORD", rand.Text())
+		compose := startCommonProject(t, "services: {}\n", map[string][]string{"mysql": nil})
 		query := compose("exec", "-T", "mysql", "sh", "-ec",
 			`MYSQL_PWD="$MYSQL_PASSWORD" mysql --protocol=TCP --host=127.0.0.1 --user="$MYSQL_USER" \
 				--database="$MYSQL_DATABASE" --batch --skip-column-names --execute='SELECT DATABASE(), CURRENT_USER()'`)
 		if strings.TrimSpace(query) != "rdt_test\trdt_app@%" {
 			t.Fatalf("unexpected MySQL application query result: %q", query)
 		}
+	})
 
+	t.Run("core", func(t *testing.T) {
+		compose := startCommonProject(t, `services:
+  nats:
+    ports:
+      - target: 4222
+        host_ip: 127.0.0.1
+`, map[string][]string{"nats": nil})
 		nc := connectNATS(t, compose)
 		if _, err := nc.Subscribe("rdt.echo", func(m *nats.Msg) {
 			if err := m.Respond(m.Data); err != nil {
@@ -95,8 +96,7 @@ func TestCommonPresetsInDocker(t *testing.T) {
 		}
 		nc.Close()
 
-		compose("restart", "nats")
-		compose("up", "-d", "--wait", "--wait-timeout", "120")
+		recreate(t, compose, "nats")
 		js, err = jetstream.New(connectNATS(t, compose))
 		if err != nil {
 			t.Fatal(err)
@@ -110,13 +110,14 @@ func TestCommonPresetsInDocker(t *testing.T) {
 		}
 		message, err := stream.GetMsg(readCtx, ack.Sequence)
 		if err != nil || !bytes.Equal(message.Data, []byte("persisted")) {
-			t.Fatalf("JetStream message after restart: %v, %v", message, err)
+			t.Fatalf("JetStream message after recreation: %v, %v", message, err)
 		}
 	})
 }
 
 func startCommonProject(t *testing.T, override string, presets map[string][]string) func(...string) string {
 	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	dir := t.TempDir()
 	base := filepath.Join(dir, "compose.yaml")
 	testingOverride := filepath.Join(dir, "override.yaml")
@@ -147,6 +148,28 @@ func startCommonProject(t *testing.T, override string, presets map[string][]stri
 	return compose
 }
 
+func recreate(t *testing.T, compose func(...string) string, services ...string) {
+	t.Helper()
+	id := func(service string) string {
+		t.Helper()
+		value := strings.TrimSpace(compose("ps", "-q", service))
+		if value == "" {
+			t.Fatalf("no running container for %s", service)
+		}
+		return value
+	}
+	before := make(map[string]string)
+	for _, service := range services {
+		before[service] = id(service)
+	}
+	compose(append([]string{"up", "-d", "--force-recreate", "--wait", "--wait-timeout", "120"}, services...)...)
+	for _, service := range services {
+		if id(service) == before[service] {
+			t.Fatalf("%s container was not replaced", service)
+		}
+	}
+}
+
 func connectNATS(t *testing.T, compose func(...string) string) *nats.Conn {
 	t.Helper()
 	address := strings.TrimSpace(compose("port", "nats", "4222"))
@@ -158,13 +181,13 @@ func connectNATS(t *testing.T, compose func(...string) string) *nats.Conn {
 	return nc
 }
 
-func checkWireMockResponse(t *testing.T, address string) {
+func checkHTTP(t *testing.T, url, want string) {
 	t.Helper()
 	client := &http.Client{Timeout: 2 * time.Second}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/hello", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +200,7 @@ func checkWireMockResponse(t *testing.T, address string) {
 		if err == nil {
 			body, readErr := io.ReadAll(io.LimitReader(response.Body, 4096))
 			_ = response.Body.Close()
-			if readErr == nil && response.StatusCode == http.StatusOK && bytes.Contains(body, []byte("Hello from WireMock")) {
+			if readErr == nil && response.StatusCode == http.StatusOK && bytes.Contains(body, []byte(want)) {
 				return
 			}
 			err = fmt.Errorf("HTTP %s with body %q: %v", response.Status, body, readErr)
@@ -186,7 +209,7 @@ func checkWireMockResponse(t *testing.T, address string) {
 
 		select {
 		case <-ctx.Done():
-			t.Fatalf("Caddy did not proxy the WireMock stub: %v", lastError)
+			t.Fatalf("GET %s did not return %q: %v", url, want, lastError)
 		case <-ticker.C:
 		}
 	}
