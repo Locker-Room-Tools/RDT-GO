@@ -1,4 +1,5 @@
 ---
+import SocialImage from '../SocialImage.astro';
 import Brand from '../Brand.astro';
 import ThemeButton from '../ThemeButton.astro';
 import ThemeProvider from '../ThemeProvider.astro';
@@ -7,6 +8,9 @@ import Examples from '../Examples.astro';
 import '../theme.css';
 
 const base = import.meta.env.BASE_URL;
+const title = 'RDT Go · Docker Compose from presets';
+const description = 'Build Docker Compose stacks from service presets. Preview changes in your terminal, then apply and validate your project.';
+const canonical = new URL(base, Astro.site);
 const docs = base + 'docs/';
 const repo = 'https://github.com/Locker-Room-Tools/RDT-GO';
 ---
@@ -15,9 +19,16 @@ const repo = 'https://github.com/Locker-Room-Tools/RDT-GO';
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>RDT Go · Docker Compose from presets</title>
-    <meta name="description" content="Build Docker Compose stacks from service presets. Preview changes in your terminal, then apply and validate your project." />
-    <link rel="canonical" href={new URL(base, Astro.site)} />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RDT Go" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical.href} />
+    <SocialImage />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href={base + 'assets/rdt-logo.svg'} />
     <ThemeProvider />
     <script is:inline>

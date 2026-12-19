@@ -37,10 +37,12 @@ export default defineConfig({
     starlight({
       title: 'RDT Go',
       markdown: { processedDirs: ['../docs'] },
+      description: 'Learn how to build, preview and validate Docker Compose projects with RDT Go.',
       favicon: '/assets/rdt-logo.svg',
       social: [{ icon: 'github', label: 'GitHub', href: repo }],
       customCss: ['./src/theme.css'],
       components: {
+        Head: './src/Head.astro',
         SiteTitle: './src/Brand.astro',
         ThemeProvider: './src/ThemeProvider.astro',
         ThemeSelect: './src/ThemeButton.astro',
