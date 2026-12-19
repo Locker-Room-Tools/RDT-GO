@@ -1,100 +1,52 @@
 ---
-import SocialImage from '../SocialImage.astro';
-import Brand from '../Brand.astro';
-import ThemeButton from '../ThemeButton.astro';
-import ThemeProvider from '../ThemeProvider.astro';
+import ProductLayout from '../ProductLayout.astro';
+import Journal from '../Journal.astro';
 import Wordmark from '../wordmark.svg';
 import Examples from '../Examples.astro';
-import '../theme.css';
 
 const base = import.meta.env.BASE_URL;
 const title = 'RDT Go · Docker Compose from presets';
 const description = 'Build Docker Compose stacks from service presets. Preview changes in your terminal, then apply and validate your project.';
-const canonical = new URL(base, Astro.site);
 const docs = base + 'docs/';
-const repo = 'https://github.com/Locker-Room-Tools/RDT-GO';
 ---
-<!doctype html>
-<html lang="en" data-theme="dark">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{title}</title>
-    <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="RDT Go" />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:url" content={canonical.href} />
-    <SocialImage />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href={base + 'assets/rdt-logo.svg'} />
-    <ThemeProvider />
-    <script is:inline>
+<ProductLayout {title} {description} overview>
+    <script is:inline slot="head">
       // Preserve bookmarks into the former documentation home.
       if (['#rdt-go-documentation', '#get-started', '#linux-and-macos', '#windows-powershell', '#unattended-installation', '#after-installation', '#guides'].includes(location.hash)) {
         location.replace('./docs/' + location.search + location.hash);
       }
     </script>
-  </head>
-  <body>
-    <header>
-      <Brand />
-      <nav aria-label="Main">
-        <a href={base} aria-current="page">Overview</a>
-        <a href={docs}>Docs</a>
-        <a href={repo}>GitHub ↗</a>
-        <ThemeButton />
-      </nav>
-    </header>
-    <main>
-      <div class="world">
-        <div class="pitch">
-          <h1 aria-label="RDT Go"><Wordmark /></h1>
-          <p>Build a Docker Compose stack from presets. Preview every change before writing a file.</p>
-          <div class="actions">
-            <a class="primary" href={docs}>Get started <span>→</span></a>
-            <a href={docs + 'presets/'}>Browse presets <span>→</span></a>
-          </div>
-        </div>
-        <div class="land">
-          {['light', 'dark'].map(theme => (
-            <img class={theme} src={base + 'cargo-port-' + theme + '.png'} width="704" height="512"
-              alt="Hauler at Cargo Port" />
-          ))}
-        </div>
+  <div class="world">
+    <div class="pitch">
+      <h1 aria-label="RDT Go"><Wordmark /></h1>
+      <p>Build a Docker Compose stack from presets. Preview every change before writing a file.</p>
+      <div class="actions">
+        <a class="primary" href={docs}>Get started <span>→</span></a>
+        <a href={docs + 'presets/'}>Browse presets <span>→</span></a>
       </div>
-      <section>
-        <div>
-          <h2>Preview a service.</h2>
-          <p>Pick a preset to see part of the generated Compose file. Try the command in an empty directory. You can run the preview without Docker.</p>
-          <a href={docs + 'compose/'}>Explore Compose workflows <span>→</span></a>
-        </div>
-        <Examples />
-      </section>
-    </main>
-    <footer>
-      <a href="https://lockertools.org/">© Locker Room Tools</a>
-      <a href={repo + '/releases'}>Releases ↗</a>
-    </footer>
-  </body>
-</html>
+    </div>
+    <div class="land">
+      {['light', 'dark'].map(theme => (
+        <img class={theme} src={base + 'cargo-port-' + theme + '.png'} width="704" height="512"
+          alt="Hauler at Cargo Port" />
+      ))}
+    </div>
+  </div>
+  <Journal />
+  <section>
+    <div>
+      <h2>Preview a service.</h2>
+      <p>Pick a preset to see part of the generated Compose file. Try the command in an empty directory. You can run the preview without Docker.</p>
+      <a href={docs + 'compose/'}>Explore Compose workflows <span>→</span></a>
+    </div>
+    <Examples />
+  </section>
+</ProductLayout>
 
 <style>
   * { box-sizing: border-box; }
-  body {
-    --pad: max(5vw, (100vw - 1200px) / 2);
-    background: var(--base);
-    color: var(--ink);
-    font: 440 1rem/1.5 Inter, system-ui, sans-serif;
-    letter-spacing: -.018em;
-    margin: 0;
-  }
-  header, nav, .actions, footer, a { display: flex; align-items: center; }
-  header, footer { padding-inline: var(--pad); justify-content: space-between; }
-  header { min-height: 74px; border-bottom: 1px solid var(--rule); }
-  nav, .actions { gap: clamp(12px, 2vw, 28px); }
+  .actions, a { display: flex; align-items: center; }
+  .actions { gap: clamp(12px, 2vw, 28px); }
   a {
     width: fit-content;
     min-height: 44px;
@@ -104,8 +56,8 @@ const repo = 'https://github.com/Locker-Room-Tools/RDT-GO';
     font-weight: 600;
     font-size: .94rem;
   }
-  a:hover, a[aria-current], section a { color: var(--accent); }
-  section a:hover, footer a:hover { text-decoration: underline; }
+  a:hover, section a { color: var(--accent); }
+  section a:hover { text-decoration: underline; }
   a span { font-size: 1.25rem; }
   .world {
     display: grid;
@@ -146,8 +98,6 @@ const repo = 'https://github.com/Locker-Room-Tools/RDT-GO';
   }
   h2 { font-size: clamp(1.9rem, 3.8vw, 2.75rem); line-height: 1.06; letter-spacing: -.055em; text-wrap: balance; }
   section p { font-size: clamp(1rem, 1.7vw, 1.125rem); color: var(--sub); margin: 16px 0 7px; }
-  footer { padding-block: 12px; border-top: 1px solid var(--rule); color: var(--sub); }
-  footer a { font-size: .84rem; font-weight: 500; }
   @media (min-width: 1412px) {
     .land {
       clip-path: polygon(10% 0,95% 0,95% 13%,99% 13%,99% 32%,94% 32%,94% 60%,100% 60%,100% 90%,97% 90%,97% 100%,0 100%,0 80%,5% 80%,5% 62%,2% 62%,2% 44%,7% 44%,7% 30%,4% 30%,4% 16%,10% 16%);
@@ -160,11 +110,8 @@ const repo = 'https://github.com/Locker-Room-Tools/RDT-GO';
     .pitch p { max-width: 42ch; font-size: 1.2rem; }
     h1 svg { width: min(72%, 250px); }
     section { gap: 22px; }
-    nav a:first-child { display: none; }
-    header { min-height: 62px; }
   }
   @media (max-width: 27rem) {
-    nav a:last-of-type { display: none; }
     .actions a { font-size: .875rem; gap: 5px; }
     .primary { padding-inline: 14px; }
   }

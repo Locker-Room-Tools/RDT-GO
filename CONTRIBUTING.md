@@ -19,3 +19,11 @@ With Docker Compose installed, run `RDT_REQUIRE_COMPOSE=1 make check` to require
 Create your working branch from the latest upstream `dev`, in the repository or in your fork. Set the pull request base to `dev` in this repository. In the GitHub CLI, use `gh pr create --base dev`. Maintainers use `main` for [releases](docs/development.md#publish-a-release).
 
 Describe what changed, why it was needed, and how you verified it. Update the [user guides](docs/guide/) when a change affects how people use RDT.
+
+## Website release notes
+
+RDT Go reads the same `docs/releases/<tag>.md` file used to publish the GitHub Release. Publish as usual. The Pages workflow rebuilds after a successful Release workflow. The overview and changelog use the same published versions. Drafts stay private and pre-releases stay off the overview.
+
+The first `npm run dev` or `npm test` in `site/` loads public release data from GitHub. Run `npm run releases` to refresh the ignored local cache. CI refreshes it on every build. The deployed pages need no API access. To refresh after editing an existing GitHub Release, rerun the website workflow on `main`.
+
+A headline and short first paragraph in the original notes work best. No separate website entry is required. An optional `site/src/art/<tag>.astro` illustration appears only while that version is featured.
