@@ -111,7 +111,7 @@ starlight-toc a[aria-current] { border-radius: 0; box-shadow: -2px 0 var(--accen
 .sl-markdown-content :is(th,td) { padding: .65rem .85rem; border-color: var(--rule); }
 
 .sl-markdown-content:has(> #rdt-go-documentation) { counter-reset: step; }
-.sl-markdown-content:has(> #rdt-go-documentation) h2::before {
+.sl-markdown-content:has(> #rdt-go-documentation) h2:not(#guides)::before {
   counter-increment: step;
   content: counter(step);
   display: inline-grid;
@@ -126,3 +126,7 @@ starlight-toc a[aria-current] { border-radius: 0; box-shadow: -2px 0 var(--accen
   color: var(--accent);
   background: var(--sl-color-accent-low);
 }
+
+.setup-summary { border-top: 1px solid var(--rule); padding-top: 1.1rem; margin-top: 1.5rem; font-size: .88rem; }
+.setup-summary dt { color: var(--sub); margin-top: .6rem; font-size: .8rem; }
+.setup-summary dd { margin: 0; font-weight: 560; }

@@ -8,9 +8,13 @@ RDT is a Go CLI for generating, previewing, and validating Docker Compose projec
 
 ## Get started
 
-The installation wizard installs `rdt` and asks whether to add the MCP adapter or the local gRPC server. It downloads the latest stable archive for your system from GitHub Releases and verifies it against the release's `SHA256SUMS`.
+[Review the installer](guide/install.md) before running it. The installation wizard installs `rdt` and asks whether to add the MCP adapter or the local gRPC server. It downloads the latest stable archive for your system from GitHub Releases and verifies it against the release's `SHA256SUMS`.
 
-### Linux and macOS
+<span id="linux-and-macos"></span>
+<span id="windows-powershell"></span>
+<div id="guide-install">
+
+**Linux and macOS**
 
 ```sh
 curl -fsSLo install.sh https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.sh && sh install.sh
@@ -18,7 +22,7 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/Locker-Room-Tools/RDT-G
 
 The default destination is `~/.local/bin`.
 
-### Windows PowerShell
+**Windows PowerShell**
 
 ```powershell
 & ([scriptblock]::Create((irm -UseBasicParsing 'https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.ps1')))
@@ -26,7 +30,12 @@ The default destination is `~/.local/bin`.
 
 The default destination is `%LOCALAPPDATA%\RDT\bin`.
 
+</div>
+
 ### Unattended installation
+
+<details>
+<summary>Installer flags and gRPC</summary>
 
 Pass `--mcp` or `--grpc` in the shell, or `-Mcp` or `-Grpc` in PowerShell, to skip the wizard and add those components. To install only the CLI without prompts, use `--non-interactive` or `-NonInteractive`.
 
@@ -38,6 +47,8 @@ sh install.sh --mcp --grpc
 & ([scriptblock]::Create((irm -UseBasicParsing 'https://raw.githubusercontent.com/Locker-Room-Tools/RDT-GO/main/scripts/install.ps1'))) -Mcp -Grpc
 ```
 
+</details>
+
 ### After installation
 
 The wizard prints the destination. Add it to your PATH if needed and see [Integrations](guide/integrations.md) for how to configure the MCP client or start gRPC. To install into a different directory or pin a release, pass `--bin-dir` and `--version` in the shell or `-BinDir` and `-Version` in PowerShell.
@@ -46,18 +57,40 @@ Follow the [manual installation guide](guide/install.md) for release archive dow
 
 See [Uninstall](guide/install.md#uninstall) to remove a single portable component or the full installation.
 
-Run these commands in a directory where you want to generate or update `compose.yaml`.
+## Preview a service
+
+Run the preview in your project directory. Docker is optional for this step.
+
+<div id="guide-service">
 
 ```sh
 rdt --version
 rdt preset show redis
 rdt add redis --dry-run
-rdt add redis
 ```
+
+</div>
+
+Only remove `--dry-run` when you are ready to write changes.
 
 Use `rdt add --help` for examples. The [terminal summary](guide/compose.md#read-the-result-of-an-add) shows the generated files, required variable names and a suggested next step.
 
 Preset discovery, previews, and file generation work without Docker. With Docker Compose installed, run `rdt compose check -f compose.yaml` to validate the generated project.
+
+## Connect your tools
+
+<div id="guide-integration">
+
+[Configure the MCP adapter](guide/integrations.md#use-the-mcp-adapter) with absolute paths or check a preset in a script with `rdt --json preset validate postgres --set port=5433`.
+
+</div>
+
+<details>
+<summary>Troubleshooting</summary>
+
+Reopen your terminal after changing PATH. If the adapter is missing, install the MCP component and verify both paths. For validation errors, check the preset name and parameters with `rdt preset show`.
+
+</details>
 
 ## Guides
 
