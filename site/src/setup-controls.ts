@@ -17,6 +17,11 @@ for (const setup of document.querySelectorAll<HTMLElement>('[data-setup]')) {
   function select(id: string) {
     for (const button of buttons) button.ariaPressed = String(button.value === id);
     for (const panel of panels) panel.hidden = panel.dataset.option !== id;
+    if (group === 'service') {
+      const validation = integration?.querySelector('#integration-cli code');
+      const code = buttons.find(button => button.value === id)?.dataset.validation;
+      if (validation && code) validation.textContent = code;
+    }
     if (group === 'integration' && packageChoice && packageChoice.value !== id) {
       packageChoice.value = id;
       packageChoice.dispatchEvent(new Event('change'));

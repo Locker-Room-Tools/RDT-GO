@@ -7,8 +7,9 @@ const { label, options } = groups[group];
 ---
 <div class="setup not-content" data-setup={group}>
   <div role="group" aria-label={label} hidden>
-    {options.map(({ id, name }) => (
-      <button value={id} aria-controls={group + '-' + id}>{name}</button>
+    {options.map(option => (
+      <button value={option.id} aria-controls={group + '-' + option.id}
+        data-validation={'validation' in option ? option.validation : undefined}>{option.name}</button>
     ))}
   </div>
   {group === 'install' && <label hidden>Package

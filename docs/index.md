@@ -8,11 +8,13 @@ RDT is a Go CLI for generating, previewing, and validating Docker Compose projec
 
 ## Get started
 
-[Review the installer](guide/install.md) before running it. The installation wizard installs `rdt` and asks whether to add the MCP adapter or the local gRPC server. It downloads the latest stable archive for your system from GitHub Releases and verifies it against the release's `SHA256SUMS`.
+[Review the installer](guide/install.md) before running it. The script checks the latest stable archive against the release’s `SHA256SUMS`. Choose the MCP adapter for agent access or the CLI alone for scripts.
 
 <span id="linux-and-macos"></span>
 <span id="windows-powershell"></span>
 <div id="guide-install">
+
+Run the installer without flags to choose components in the wizard.
 
 **Linux and macOS**
 
@@ -32,9 +34,7 @@ The default destination is `%LOCALAPPDATA%\RDT\bin`.
 
 </div>
 
-### Unattended installation
-
-<details>
+<details id="unattended-installation">
 <summary>Installer flags and gRPC</summary>
 
 Pass `--mcp` or `--grpc` in the shell, or `-Mcp` or `-Grpc` in PowerShell, to skip the wizard and add those components. To install only the CLI without prompts, use `--non-interactive` or `-NonInteractive`.
@@ -49,13 +49,16 @@ sh install.sh --mcp --grpc
 
 </details>
 
-### After installation
+<details id="after-installation">
+<summary>PATH, manual installation and removal</summary>
 
-The wizard prints the destination. Add it to your PATH if needed and see [Integrations](guide/integrations.md) for how to configure the MCP client or start gRPC. To install into a different directory or pin a release, pass `--bin-dir` and `--version` in the shell or `-BinDir` and `-Version` in PowerShell.
+Add the printed destination to your PATH if needed and see [Integrations](guide/integrations.md) for how to configure the MCP client or start gRPC. To install into a different directory or pin a release, pass `--bin-dir` and `--version` in the shell or `-BinDir` and `-Version` in PowerShell.
 
 Follow the [manual installation guide](guide/install.md) for release archive downloads and commands for your system. You can also [build from source](https://github.com/Locker-Room-Tools/RDT-GO#build-from-source).
 
 See [Uninstall](guide/install.md#uninstall) to remove a single portable component or the full installation.
+
+</details>
 
 ## Preview a service
 

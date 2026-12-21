@@ -28,6 +28,13 @@ test('Quick Install and the guide share commands and keep a plain installation l
   for (const [, id] of docs.matchAll(/data-guide="([^"]+)"/g)) assert.ok(docs.includes('id="' + id + '"'));
   assert.ok(docs.includes('data-guide="guide-install"'));
   assert.match(docs, /Troubleshooting/);
+  for (const preset of ['redis --set port=6380', 'postgres --set port=5433']) {
+    assert.ok(docs.includes('data-validation="rdt --json preset validate ' + preset + '"'));
+    assert.ok(docs.includes('rdt add ' + preset + ' --dry-run'));
+  }
+  for (const id of ['windows-powershell', 'linux-and-macos', 'after-installation', 'unattended-installation']) {
+    assert.ok(docs.includes('id="' + id + '"'));
+  }
 });
 
 test('the product menu follows the reader across the site', () => {
