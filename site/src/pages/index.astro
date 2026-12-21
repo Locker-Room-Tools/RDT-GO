@@ -1,5 +1,6 @@
 ---
 import ProductLayout from '../ProductLayout.astro';
+import QuickInstall from '../QuickInstall.astro';
 import Journal from '../Journal.astro';
 import Wordmark from '../wordmark.svg';
 import Examples from '../Examples.astro';
@@ -21,8 +22,8 @@ const docs = base + 'docs/';
       <h1 aria-label="RDT Go"><Wordmark /></h1>
       <p>Build a Docker Compose stack from presets. Preview every change before writing a file.</p>
       <div class="actions">
-        <a class="primary" href={docs}>Get started <span>→</span></a>
-        <a href={docs + 'presets/'}>Browse presets <span>→</span></a>
+        <a class="primary" href={docs}>Quick start <span>→</span></a>
+        <QuickInstall />
       </div>
     </div>
     <div class="land">
@@ -38,6 +39,7 @@ const docs = base + 'docs/';
       <h2>Preview a service.</h2>
       <p>Pick a preset to see part of the generated Compose file. Try the command in an empty directory. You can run the preview without Docker.</p>
       <a href={docs + 'compose/'}>Explore Compose workflows <span>→</span></a>
+      <a href={docs + 'presets/'}>Browse presets <span>→</span></a>
     </div>
     <Examples />
   </section>
