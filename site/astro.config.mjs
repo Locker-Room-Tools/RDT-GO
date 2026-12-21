@@ -40,8 +40,14 @@ export default defineConfig({
       description: 'Learn how to build, preview and validate Docker Compose projects with RDT Go.',
       favicon: '/assets/rdt-logo.svg',
       social: [{ icon: 'github', label: 'GitHub', href: repo }],
-      customCss: ['./src/theme.css'],
+      customCss: ['./src/theme.css', './src/docs.css'],
+      pagefind: {
+        ranking: { metaWeights: { title: 12 }, termSimilarity: 15 },
+      },
       components: {
+        Header: './src/DocsHeader.astro',
+        PageTitle: './src/DocsTitle.astro',
+        MobileMenuFooter: './src/DocsFooter.astro',
         Head: './src/Head.astro',
         SiteTitle: './src/Brand.astro',
         ThemeProvider: './src/ThemeProvider.astro',
