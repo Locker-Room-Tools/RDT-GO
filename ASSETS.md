@@ -6,6 +6,7 @@ The [MIT license](LICENSE) covers RDT Go code. The following LRT Pixel Edition a
 
 | Artwork | Files |
 | --- | --- |
+| Product switcher | [Full-color symbols](site/public/products/) |
 | Documentation logo and favicon | [SVG](site/public/assets/rdt-logo.svg) |
 | Cargo Port and Hauler | [Day](site/public/cargo-port-light.png) · [Night](site/public/cargo-port-dark.png) |
 | Website lettering | [LRT](site/src/lrt.svg) · [RDT Go](site/src/wordmark.svg) |
