@@ -1,0 +1,13 @@
+---
+import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
+
+const group = Astro.locals.starlightRoute.sidebar.find(item =>
+  item.type === 'group' && item.entries.some(link => link.type === 'link' && link.isCurrent)
+);
+---
+{group && <p class="section" data-pagefind-ignore>{group.label}</p>}
+<PageTitle />
+
+<style>
+  .section { font-size: .84rem; font-weight: 600; color: var(--accent); }
+</style>
