@@ -18,6 +18,8 @@ test('Quick Install and the guide share commands and keep a plain installation l
   const overview = html('index.html');
   const docs = html('docs/index.html');
   assert.match(overview, /<dialog id="quick-install"/);
+  assert.match(overview, /All install methods →/);
+  assert.match(overview, /Continue setup →/);
   assert.ok(overview.includes('href="' + base + 'docs/install/"'));
   for (const id of ['unix','windows']) {
     const command = new RegExp('id="install-' + id + '"[\\s\\S]*?<code[^>]*>([\\s\\S]+?)</code>');
