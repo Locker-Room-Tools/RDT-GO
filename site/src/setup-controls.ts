@@ -1,3 +1,4 @@
+import { bindSetup } from '@locker-room-tools/web-kit/setup';
 for (const template of document.querySelectorAll<HTMLTemplateElement>('template[data-guide]')) {
   document.getElementById(template.dataset.guide!)?.replaceChildren(template.content);
 }
@@ -15,11 +16,9 @@ for (const setup of document.querySelectorAll<HTMLElement>('[data-setup]')) {
   const buttons = Array.from(controls.querySelectorAll('button'));
   const panels = setup.querySelectorAll<HTMLElement>('[data-option]');
   function select(id: string) {
-    for (const button of buttons) button.ariaPressed = String(button.value === id);
-    for (const panel of panels) panel.hidden = panel.dataset.option !== id;
     if (group === 'service') {
       const validation = integration?.querySelector('#integration-cli code');
-      const code = buttons.find(button => button.value === id)?.dataset.validation;
+      const code = setup.querySelector<HTMLElement>('[data-preset="' + CSS.escape(id) + '"]')?.dataset.validation;
       if (validation && code) validation.textContent = code;
     }
     if (group === 'integration' && packageChoice && packageChoice.value !== id) {
@@ -40,30 +39,12 @@ for (const setup of document.querySelectorAll<HTMLElement>('[data-setup]')) {
       }
     }
   }
-  for (const button of buttons) button.addEventListener('click', () => select(button.value));
   if (group === 'install' && packageChoice) {
     packageChoice.addEventListener('change', () => select(buttons.find(button => button.ariaPressed === 'true')!.value));
   }
   const requested = group === 'integration' ? packageChoice?.value :
     group === 'install' && location.hash === '#windows-powershell' ? 'windows' : params.get(group);
-  select(buttons.find(button => button.value === requested)?.value ?? buttons[0].value);
-  controls.hidden = false;
-  for (const panel of panels) {
-    const copy = panel.querySelector<HTMLButtonElement>('.copy')!;
-    const code = panel.querySelector('code')!;
-    const status = copy.querySelector('span')!;
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(code.textContent ?? '');
-        status.textContent = 'Copied';
-      } catch {
-        window.getSelection()?.selectAllChildren(code);
-        status.textContent = 'Selected';
-      }
-      setTimeout(() => { status.textContent = 'Copy'; }, 1800);
-    });
-  }
+  bindSetup(setup, { initial: requested, onSelect: select });
 }
 
 const sidebar = document.querySelector('.right-sidebar-panel .sl-container');

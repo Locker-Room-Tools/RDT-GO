@@ -20,6 +20,10 @@ Create your working branch from the latest upstream `dev`, in the repository or 
 
 Describe what changed, why it was needed, and how you verified it. Update the [user guides](docs/guide/) when a change affects how people use RDT.
 
+## Website
+
+Shared layouts, setup controls and release views come from [LRT Web Kit](https://github.com/Locker-Room-Tools/web-kit). Keep artwork, commands and release data in this repository. When upgrading, pin the exact published version in `site/` and commit both package files.
+
 ## Website release notes
 
 RDT Go reads the same `docs/releases/<tag>.md` file used to publish the GitHub Release. Publish as usual. The Pages workflow rebuilds after a successful Release workflow. The overview and changelog use the same published versions. Drafts stay private and pre-releases stay off the overview.
