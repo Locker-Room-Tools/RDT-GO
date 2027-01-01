@@ -18,6 +18,10 @@ on:
       - '.github/workflows/pages.yml'
   workflow_call:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -53,7 +57,7 @@ jobs:
             printf 'Expected Docker Compose %s, got %s.\n' "$RDT_CI_COMPOSE_VERSION" "$compose_version" >&2
             exit 1
           fi
-          make check
+          make -j2 check
 
   windows-tui:
     name: Windows terminal checks
